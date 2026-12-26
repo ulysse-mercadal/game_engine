@@ -1,5 +1,8 @@
-use crate::around::{middle_along_groups, middle_around};
+use crate::around::{is_on_border, middle_along_groups, middle_around};
+use crate::cloth::ClothFeel;
+use crate::cloth_work::{ClothPull, ClothShape, ClothStep, ClothWeb};
 use crate::sculpture::neighbors;
+use crate::surface::compute;
 use crate::{MeshColors, SculptEdit};
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
 use glam::{Mat3, Vec3, Vec4};
@@ -15,17 +18,31 @@ const PASS: f32 = 0.5;
 /// How many passes there are between two places that a filter can go back to.
 const STEP: usize = 10;
 
+/// How far cloth goes by itself each pass at most, as a part of the size of the mesh.
+const FARTHEST: f32 = 0.1;
+
 /// Gives the new place of each vertex, as if nothing was protected.
 pub type ShapeFilter = fn(&FilterInput) -> Vec<Vec3>;
 
 /// Gives the new color of a vertex or of a corner, as if it was not protected.
 pub type ColorFilter = fn(&ColorFilterInput) -> Vec4;
 
+/// What pulls the vertices of cloth.
+#[derive(Clone, Copy, Debug)]
+pub enum ClothFilter {
+    /// Gives the speed that a vertex takes each time.
+    Push(fn(&FilterInput, u32) -> Vec3),
+    /// The cloth gets larger, or smaller for an amount below 0.
+    Grow,
+}
+
 /// What a filter changes in a whole surface.
 #[derive(Clone, Copy, Debug)]
 pub enum FilterEffect {
     /// The places of the vertices.
     Shape(ShapeFilter),
+    /// The same, for a surface that moves as cloth. This is only for a filter that goes by passes.
+    Cloth(ClothFilter),
     /// Their colors.
     Color(ColorFilter),
 }
@@ -38,6 +55,8 @@ pub enum FilterWay {
     AtOnce,
     /// Pass after pass, each one from the surface that the one before left. The amount of a pass goes from 0 to a half.
     ByPasses,
+    /// The same, or passes that do the opposite for an amount below 0. Theirs is then below 0 too.
+    ByPassesBothWays,
 }
 
 /// What a filter starts from.
@@ -56,6 +75,8 @@ pub struct FilterInput<'a> {
     /// From the middle of the mesh to the corner of a box around it.
     pub size: f32,
     pub amount: f32,
+    /// Where things fall, with a length of 1.
+    pub down: Vec3,
     /// Another one gives another chance.
     pub seed: u32,
     /// See [`smoothed`](Self::smoothed).
@@ -82,6 +103,10 @@ pub struct SculptFilter {
     pub center: Vec3,
     /// See [`ColorFilterInput::chosen`].
     pub color: Vec4,
+    /// What the surface is made of for a filter that moves cloth.
+    pub cloth: ClothFeel,
+    /// Where things fall, with a length of 1.
+    pub down: Vec3,
     pub seed: u32,
     /// The directions that a vertex can go along.
     pub axes: [bool; 3],
@@ -112,6 +137,7 @@ struct Ground {
 /// What a filter changes, with the passes that are done.
 enum State {
     Shape(ShapeFilter, Passes<Shape>),
+    Cloth(ClothFilter, ClothWeb, Passes<Draped>),
     Color(ColorFilter, Passes<MeshColors>),
 }
 
@@ -121,6 +147,8 @@ struct Passes<T> {
     kept: Vec<T>,
     /// How many whole passes are done.
     done: usize,
+    /// Whether they do the opposite.
+    is_opposite: bool,
     /// After them.
     now: T,
 }
@@ -143,18 +171,60 @@ impl Shape {
     /// * `mesh` - Has the faces.
     /// * `topology` - What is around each element of the mesh.
     fn new(places: Vec<Vec3>, mesh: &EditMesh, topology: &Topology) -> Self {
-        let faces = in_parallel(mesh.count(Domain::Face), |face| {
-            let corners = mesh.face(face as u32);
-            let corners = corners.vertices().map(|vertex| places[vertex as usize]);
-            newell_normal(corners).normalize_or_zero()
-        });
-        let normals = in_parallel(places.len(), |vertex| {
-            let around = topology.vertex_faces(vertex as u32);
-            let normals = around.map(|face| faces[face as usize]);
-            normals.sum::<Vec3>().normalize_or_zero()
-        });
+        let normals = normals_of(&places, mesh, topology);
         Self { places, normals }
     }
+}
+
+/// Where a surface looks at each vertex, with a length of 1.
+///
+/// # Arguments
+///
+/// * `places` - Where the vertices are.
+/// * `mesh` - Has the faces.
+/// * `topology` - What is around each element of the mesh.
+fn normals_of(places: &[Vec3], mesh: &EditMesh, topology: &Topology) -> Vec<Vec3> {
+    let faces = in_parallel(mesh.count(Domain::Face), |face| {
+        let corners = mesh.face(face as u32);
+        let corners = corners.vertices().map(|vertex| places[vertex as usize]);
+        newell_normal(corners).normalize_or_zero()
+    });
+    in_parallel(places.len(), |vertex| {
+        let around = topology.vertex_faces(vertex as u32);
+        let normals = around.map(|face| faces[face as usize]);
+        normals.sum::<Vec3>().normalize_or_zero()
+    })
+}
+
+/// The whole surface as cloth that did not move yet.
+///
+/// # Arguments
+///
+/// * `filter` - Says what can move.
+/// * `mesh` - The surface.
+/// * `topology` - What is around each element of it.
+fn hung(filter: &SculptFilter, mesh: &EditMesh, topology: &Topology) -> (ClothWeb, Draped) {
+    let normals = normals_of(mesh.positions(), mesh, topology);
+    let mut web = ClothWeb::new(mesh.positions());
+    let mut cloth = ClothShape::new(mesh.positions());
+    let is_pinned = |vertex| filter.cloth.pins_border && is_on_border(topology, vertex);
+    let free = (0..).zip(filter.free.iter().copied());
+    let free: Vec<_> = free.filter(|(vertex, _)| !is_pinned(*vertex)).collect();
+    let new = web.loosen(&free);
+    web.link(mesh, topology, &new);
+    for vertex in new {
+        let twin = mesh.position(vertex).abs();
+        web.stir(&mut cloth, vertex, normals[vertex as usize], &[twin]);
+    }
+    (web, Draped { cloth, normals })
+}
+
+/// Cloth while it moves.
+#[derive(Clone)]
+struct Draped {
+    cloth: ClothShape,
+    /// Where the surface looks at each vertex, with a length of 1.
+    normals: Vec<Vec3>,
 }
 
 impl<T: Clone> Passes<T> {
@@ -167,6 +237,7 @@ impl<T: Clone> Passes<T> {
         Self {
             kept: vec![start.clone()],
             done: 0,
+            is_opposite: false,
             now: start,
         }
     }
@@ -189,9 +260,15 @@ impl<T: Clone> Passes<T> {
         if way == FilterWay::AtOnce {
             return pass(&self.now, amount);
         }
-        let passes = amount.max(0.0) * PASSES;
-        self.go_through(passes.floor() as usize, |now| next(pass(now, PASS)));
-        pass(&self.now, passes.fract() * PASS)
+        let is_opposite = way == FilterWay::ByPassesBothWays && amount < 0.0;
+        if is_opposite != self.is_opposite {
+            self.go_through(0, |now| now.clone());
+            self.is_opposite = is_opposite;
+        }
+        let whole = if is_opposite { -PASS } else { PASS };
+        let passes = (amount * whole.signum()).max(0.0) * PASSES;
+        self.go_through(passes.floor() as usize, |now| next(pass(now, whole)));
+        pass(&self.now, passes.fract() * whole)
     }
 
     /// Does whole passes, or takes them back. This starts again from what was kept before, for the user not to wait when
@@ -237,6 +314,10 @@ impl FilterWork {
                 let start = Shape::new(mesh.positions().to_vec(), &mesh, &topology);
                 State::Shape(effect, Passes::new(start))
             }
+            FilterEffect::Cloth(effect) => {
+                let (web, start) = hung(&filter, &mesh, &topology);
+                State::Cloth(effect, web, Passes::new(start))
+            }
             FilterEffect::Color(effect) => State::Color(effect, Passes::new(MeshColors::of(&mesh))),
         };
         Self {
@@ -266,6 +347,14 @@ impl FilterWork {
                 let next = |places| Shape::new(places, &ground.mesh, &ground.topology);
                 SculptEdit::Places(passes.go_to(way, amount, pass, next))
             }
+            State::Cloth(effect, web, passes) => {
+                let pass = |now: &Draped, amount| ground.draped(*effect, web, now, amount);
+                let next = |cloth: ClothShape| Draped {
+                    normals: normals_of(&cloth.places, &ground.mesh, &ground.topology),
+                    cloth,
+                };
+                SculptEdit::Places(passes.go_to(way, amount, pass, next).places)
+            }
             State::Color(effect, passes) => {
                 let pass = |now: &MeshColors, amount| ground.colored(*effect, now, amount);
                 SculptEdit::Colors(passes.go_to(way, amount, pass, |colors| colors))
@@ -283,27 +372,79 @@ impl Ground {
     /// * `now` - The surface before it.
     /// * `amount` - The one of this pass.
     fn moved(&self, effect: ShapeFilter, now: &Shape, amount: f32) -> Vec<Vec3> {
-        let new = effect(&FilterInput {
-            mesh: &self.mesh,
-            topology: &self.topology,
-            places: &now.places,
-            normals: &now.normals,
-            groups: &self.filter.groups,
-            center: self.filter.center,
-            size: self.size,
-            amount,
-            seed: self.filter.seed,
-            smooth: &self.smooth,
-        });
+        let new = effect(&self.input(&now.places, &now.normals, amount));
         let is_whole = self.filter.axes == [true; 3];
-        let axes = Vec3::from(self.filter.axes.map(|is_on| f32::from(u8::from(is_on))));
-        let kept = self.filter.to_axes.inverse() * Mat3::from_diagonal(axes) * self.filter.to_axes;
+        let kept = self.kept();
         in_parallel(new.len(), |vertex| {
             let place = now.places[vertex];
             let motion = (new[vertex] - place) * self.filter.free[vertex];
             let new = place + if is_whole { motion } else { kept * motion };
             if new.is_finite() { new } else { place }
         })
+    }
+
+    /// What a filter starts from for a pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `places` - Where each vertex is.
+    /// * `normals` - Where the surface looks there.
+    /// * `amount` - The one of the pass.
+    fn input<'a>(
+        &'a self,
+        places: &'a [Vec3],
+        normals: &'a [Vec3],
+        amount: f32,
+    ) -> FilterInput<'a> {
+        FilterInput {
+            mesh: &self.mesh,
+            topology: &self.topology,
+            places,
+            normals,
+            groups: &self.filter.groups,
+            center: self.filter.center,
+            size: self.size,
+            amount,
+            down: self.filter.down,
+            seed: self.filter.seed,
+            smooth: &self.smooth,
+        }
+    }
+
+    /// Keeps the part of a motion that goes along the axes of the filter.
+    fn kept(&self) -> Mat3 {
+        let axes = Vec3::from(self.filter.axes.map(|is_on| f32::from(u8::from(is_on))));
+        self.filter.to_axes.inverse() * Mat3::from_diagonal(axes) * self.filter.to_axes
+    }
+
+    /// The cloth after another pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `effect` - What the filter does.
+    /// * `web` - What holds the cloth together.
+    /// * `now` - The cloth before it.
+    /// * `amount` - The one of this pass. Its vertices only go a part of the way for one that is not whole.
+    fn draped(&self, effect: ClothFilter, web: &ClothWeb, now: &Draped, amount: f32) -> ClothShape {
+        let whole = PASS.copysign(amount);
+        let input = self.input(&now.cloth.places, &now.normals, whole);
+        let pull = |vertex| match effect {
+            ClothFilter::Push(speed) => ClothPull::Push(speed(&input, vertex)),
+            ClothFilter::Grow => ClothPull::Grow(whole / PASSES),
+        };
+        let step = ClothStep {
+            feel: &self.filter.cloth,
+            pulls: &compute(web.moving(), |vertex| (vertex, pull(vertex))),
+            axes: self.kept(),
+            farthest: self.size * FARTHEST,
+        };
+        let mut cloth = now.cloth.clone();
+        web.step(&mut cloth, &step);
+        if amount != whole {
+            let places = cloth.places.iter_mut().zip(&now.cloth.places);
+            places.for_each(|(place, before)| *place = before.lerp(*place, amount / whole));
+        }
+        cloth
     }
 
     /// The colors after another pass. What would have none keeps its own.

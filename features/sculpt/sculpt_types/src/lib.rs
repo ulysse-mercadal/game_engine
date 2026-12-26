@@ -4,6 +4,10 @@ mod area;
 mod area_volume;
 mod around;
 mod change;
+mod cloth;
+mod cloth_links;
+mod cloth_stroke;
+mod cloth_work;
 mod colors;
 mod dab;
 mod drawn;
@@ -37,13 +41,14 @@ mod transform;
 pub use area::{Area, AreaInput, Outline};
 pub use area_volume::{AreaForm, AreaStart, NoVolume};
 pub use change::SculptChange;
+pub use cloth::{ClothArea, ClothDrive, ClothFeel};
 pub use colors::MeshColors;
 pub use dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape};
 pub use drawn::{DrawnSource, DrawnSurface};
 pub use drawn_values::DrawnValues;
 pub use filter::{
-    ColorFilter, ColorFilterInput, FilterEffect, FilterInput, FilterWay, FilterWork, SculptFilter,
-    ShapeFilter,
+    ClothFilter, ColorFilter, ColorFilterInput, FilterEffect, FilterInput, FilterWay, FilterWork,
+    SculptFilter, ShapeFilter,
 };
 pub use fine::FineSurface;
 pub use fine_drawn::FineDrawn;
@@ -57,7 +62,7 @@ pub use pen::PenUse;
 pub use pivot::PivotInput;
 pub use plane::{Facing, SculptPlane};
 pub use sculpture::{SculptEdit, SculptInput, is_same_sculpture, is_same_view};
-pub use stroke::{Mark, MaskEffect, Reach, SculptBrush, SculptEffect, SculptStroke, smooth};
+pub use stroke::{Cloth, Mark, MaskEffect, Reach, SculptBrush, SculptEffect, SculptStroke, smooth};
 pub use surface::{SculptHit, SculptSurface};
 pub use symmetry::SculptSymmetry;
 pub use texture::{Laying, Pattern, SculptCamera, SculptTexture, TextureLook, top_for};

@@ -16,7 +16,9 @@ use scene_types::light_of;
 use sculpt_editor_types::{
     AreaTool, OwnUnit, SculptBrushKind, SculptFilterKind, area_tools, sculpt_brushes,
 };
-use sculpt_types::{Footprint, Paint, PenUse, Reach, SculptBrush, SculptPlane, SculptSymmetry};
+use sculpt_types::{
+    Cloth, ClothFeel, Footprint, Paint, PenUse, Reach, SculptBrush, SculptPlane, SculptSymmetry,
+};
 use std::collections::HashMap;
 use std::iter::repeat;
 
@@ -48,7 +50,7 @@ pub struct SculptSettings {
     pub adjusting: Option<Adjusting>,
     pub held: Held,
     pub area: AreaSettings,
-    filters: [FilterSettings; 2],
+    filters: [FilterSettings; Filtered::ALL.len()],
     /// What the filters and the handles work around.
     pub pivot: PivotSettings,
     /// Which way the handles go.
@@ -98,6 +100,8 @@ pub struct BrushSettings {
     /// See [`is_front_only`](SculptBrush::is_front_only).
     pub is_front_only: bool,
     pub plane: SculptPlane,
+    /// What the cloth is made of, for the brushes that move some.
+    pub cloth: ClothFeel,
     pub texture: BrushTexture,
     /// What only this brush has, in the order and the units of [`SculptBrushKind::own`].
     pub own: Vec<f32>,
@@ -173,6 +177,7 @@ impl BrushSettings {
             is_circle: false,
             is_front_only: false,
             plane: defaults.plane,
+            cloth: kind.cloth.map_or(ClothFeel::USUAL, |cloth| cloth.feel),
             texture: BrushTexture::default(),
             own: kind.own.iter().map(|setting| setting.start).collect(),
             is_inverted: defaults.is_inverted,
@@ -245,6 +250,10 @@ impl BrushSettings {
                 footprint => footprint,
             },
             grip: kind.grip,
+            cloth: kind.cloth.map(|cloth| Cloth {
+                feel: self.cloth,
+                ..cloth
+            }),
             paint: Paint::default(),
             passes: kind.passes,
             reads_start: kind.reads_start,
@@ -341,7 +350,7 @@ impl SculptSettings {
     pub fn may_use_pivot(&self) -> bool {
         matches!(
             self.held,
-            Held::Filter(Filtered::Shape) | Held::Transform(_)
+            Held::Filter(Filtered::Shape | Filtered::Cloth) | Held::Transform(_)
         )
     }
 

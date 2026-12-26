@@ -1,5 +1,6 @@
 //! What the user and AIs can do to sculpt.
 
+use crate::cloth_panel;
 use crate::colors::{of_screen, on_screen};
 use crate::cursor::Cursor;
 use crate::detail::StrokeDetail;
@@ -26,7 +27,7 @@ use sculpt_editor_types::{
     DetailUse, OwnSetting, OwnUnit, SculptBrushKind, sculpt_brushes, sculpt_guards,
 };
 use sculpt_types::{
-    DabPlace, FineSurface, Footprint, Guard, Pattern, PenUse, SculptBrush, SculptPlane,
+    ClothFeel, DabPlace, FineSurface, Footprint, Guard, Pattern, PenUse, SculptBrush, SculptPlane,
     SculptStroke, SculptSurface, SculptSymmetry, SculptTexture, TextureLook, is_same_sculpture,
 };
 use std::path::PathBuf;
@@ -43,6 +44,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
         .field(FieldLook::new("hardness", "Hardness").limits(0.0, 1.0))
         .field(FieldLook::new("smoothing", "Smoothing").limits(0.0, 1.0))
         .field(plane::look())
+        .field(cloth_panel::look())
         .field(symmetry_panel::look())
         .field(texture_panel::look())
         .field(FieldLook::new("spacing", "Spacing").at_least(0.0))
@@ -57,14 +59,17 @@ pub fn register(registrar: &mut EditorRegistrar) {
 pub struct Sculpt {
     /// The mesh, or the last selected object. It must be one that can be edited.
     pub object: Option<Entity>,
-    /// What to sculpt with. These add volume: `sculpt.draw`, `draw_sharp`, `clay`, `clay_strips`, `clay_thumb`, `layer`,
-    /// `inflate`, `blob`, `crease`, `soft_crease`. These flatten: `smooth`, `sharpen`, `flatten`, `scrape`, `fill`,
-    /// `two_planes`, `plateau`, `trim`. These pull: `grab`, `grab_flat`, `grab_silhouette`, `grab_elastic`, `snake`,
-    /// `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pose`, `border`, `pinch`. These protect from the others: `mask`,
-    /// `smooth_mask`. These put faces together: `group`, `relax_groups`. These leave the shape as it is: `density` changes
-    /// how fine the faces are, `slide` and `gather` move them. These change the colors over the material: `paint_soft`,
-    /// `paint_hard`, `paint_square`, `airbrush`, `blend_soft`, `blend_hard`, `blend_square`, `blur`, `smear`. They all
-    /// start with `sculpt.`. Other plugins can add more.
+    /// What to sculpt with. These add volume: `sculpt.draw`, `draw_sharp`, `clay`, `clay_strips`, `clay_thumb`,
+    /// `layer`, `inflate`, `blob`, `crease`, `soft_crease`. These flatten: `smooth`, `sharpen`, `flatten`, `scrape`,
+    /// `fill`, `two_planes`, `plateau`, `trim`. These pull: `grab`, `grab_flat`, `grab_silhouette`, `grab_elastic`,
+    /// `snake`, `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pose`, `border`, `pinch`. These move the surface as
+    /// cloth, that follows and folds: `cloth_drag`, `cloth_push`, `cloth_grab`, `cloth_grab_flat`, `cloth_grab_random`,
+    /// `cloth_gather`, `cloth_fold`, `cloth_inflate`, `cloth_grow`, `cloth_stretch`, `cloth_bend`, `cloth_bend_border`,
+    /// `cloth_twist_border`. These protect from the others: `mask`, `smooth_mask`. These put faces together: `group`,
+    /// `relax_groups`. These leave the shape as it is: `density` changes how fine the faces are, `slide` and `gather`
+    /// move them. These change the colors over the material: `paint_soft`, `paint_hard`, `paint_square`, `airbrush`,
+    /// `blend_soft`, `blend_hard`, `blend_square`, `blur`, `smear`. They all start with `sculpt.`. Other plugins can
+    /// add more.
     pub brush: String,
     /// Where the brush goes, in the world, in order. A brush that takes the surface along holds what is around the
     /// first one, and leaves it at the last one.
@@ -108,6 +113,9 @@ pub struct Sculpt {
     /// The plane that the brush pushes the surface to, and along which it does everything else. Without it, what the
     /// user chose.
     pub plane: Option<SculptPlane>,
+    /// What the cloth is made of, for the brushes that move some. Its mass only counts for those that push it: `cloth_drag`,
+    /// `cloth_push`, `cloth_gather`, `cloth_fold` and `cloth_inflate`. Without it, what the user chose.
+    pub cloth: Option<ClothFeel>,
     /// An image that changes how strong the brush is in each place. Without it, what the user chose.
     pub texture: Option<BrushTexture>,
     /// How the user sees the mesh, for a texture that is laid as they see it. Without it, from `eye` to the first point.
@@ -118,7 +126,8 @@ pub struct Sculpt {
     /// `crease`, `soft_crease` and `snake`: how much they tighten. `two_planes`: their angle in degrees. `plateau`: how
     /// far above, then below it reaches, in radiuses. `trim`: how deep it cuts, in radiuses. `grab_elastic` and
     /// `soft_snake`: how much volume they keep. `pose`: how soft the joint is, then how far it goes from the brush, in
-    /// radiuses. `border`: 0 bends it, 1 twists it, 2 makes it larger, 3 inflates it and 4 moves it. Without them, what the user chose.
+    /// radiuses. `border`: 0 bends it, 1 twists it, 2 makes it larger, 3 inflates it and 4 moves it.
+    /// `cloth_grab_random`: the size of the folds, in radiuses. Without them, what the user chose.
     pub own: Vec<f32>,
     /// How far the brush turned around the first point, in radians, counterclockwise from outside. Only for a brush
     /// that twists.
@@ -166,6 +175,7 @@ impl Default for Sculpt {
             is_circle: None,
             is_front_only: None,
             plane: None,
+            cloth: None,
             texture: None,
             view: None,
             seed: 0,
@@ -208,6 +218,7 @@ impl Sculpt {
             is_circle: Some(settings.is_circle),
             is_front_only: Some(settings.is_front_only),
             plane: Some(settings.plane),
+            cloth: kind.cloth.map(|_| settings.cloth),
             texture: Some(settings.texture.clone()),
             own: settings.own.clone(),
             symmetry: all.symmetry,
@@ -332,6 +343,7 @@ impl Sculpt {
         settings.is_circle = self.is_circle.unwrap_or(settings.is_circle);
         settings.is_front_only = self.is_front_only.unwrap_or(settings.is_front_only);
         settings.plane = self.plane.unwrap_or(settings.plane);
+        settings.cloth = self.cloth.unwrap_or(settings.cloth);
         for (own, given) in settings.own.iter_mut().zip(&self.own) {
             *own = *given;
         }
@@ -417,6 +429,10 @@ impl Sculpt {
             || self.own.iter().zip(kind.own).any(is_between);
         if self.own.len() > kind.own.len() || is_wrong {
             return Err(wrong_own(kind));
+        }
+        let is_valid = |feel: ClothFeel| kind.cloth.is_some() && feel.is_valid();
+        if !self.cloth.is_none_or(is_valid) {
+            return Err(ActionError::new(tr("This brush cannot move such cloth")));
         }
         let is_wrong = match &self.detail {
             Some(detail) => !kind.can_refine() || !detail.is_valid(),

@@ -19,6 +19,7 @@ mod painting;
 mod properties;
 mod scenes;
 mod sculpt_areas;
+mod sculpt_cloth;
 mod sculpt_detail;
 mod sculpt_filters;
 mod sculpt_levels;

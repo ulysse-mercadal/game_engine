@@ -2,7 +2,7 @@ use crate::dab::{Dab, DabPlace};
 use crate::fine::{FineSurface, FreeZone};
 use crate::{SculptStroke, SculptSurface};
 use edit_mesh_types::Domain;
-use glam::Vec3;
+use glam::{Mat3, Vec3};
 use mesh_detail_types::Detail;
 
 /// The same as on a [`SculptSurface`], but the triangles below the brush first get the size that the user wants. Only for
@@ -104,5 +104,6 @@ fn unturned(place: &DabPlace) -> Dab {
         share: 0.0,
         own: [0.0; 2],
         free: Vec3::ONE,
+        turn: Mat3::IDENTITY,
     }
 }

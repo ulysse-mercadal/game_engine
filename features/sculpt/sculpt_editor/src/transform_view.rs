@@ -137,7 +137,7 @@ impl Hand<'_, '_> {
             mirror: self.settings.symmetry.mirror,
             ..TransformSculpture::default()
         };
-        Some(WholeChange::Transform(Transforming {
+        Some(WholeChange::Transform(Box::new(Transforming {
             tool,
             transform: SculptTransform {
                 change: Affine3A::IDENTITY,
@@ -148,7 +148,7 @@ impl Hand<'_, '_> {
             free: read(&self.target.mesh, &topology, |input| input.free(None)),
             grip,
             pivot,
-        }))
+        })))
     }
 
     /// Where each vertex is once the mouse is somewhere. `None` where the mouse shows no point, or if nothing changes.
