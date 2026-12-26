@@ -1,3 +1,4 @@
+use crate::guards::GuardInUse;
 use crate::size::BrushSize;
 use crate::target::Space;
 use crate::texture::BrushTexture;
@@ -28,6 +29,8 @@ pub struct SculptSettings {
     /// What the user changed for each brush, by id.
     own: HashMap<String, BrushSettings>,
     pub symmetry: SculptSymmetry,
+    /// What all the brushes leave as it is.
+    pub guards: Vec<GuardInUse>,
     pub adjusting: Option<Adjusting>,
 }
 
@@ -73,6 +76,7 @@ impl Default for SculptSettings {
                 mirror: [true, false, false],
                 ..SculptSymmetry::NONE
             },
+            guards: Vec::new(),
             adjusting: None,
         }
     }

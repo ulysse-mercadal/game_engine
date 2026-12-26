@@ -1,6 +1,7 @@
 //! What the user and AIs can do to sculpt.
 
 use crate::cursor::Cursor;
+use crate::guards::{GuardInUse, guards_of};
 use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings};
 use crate::symmetry_panel;
@@ -17,9 +18,9 @@ use engine_api::ecs::{Component, Entity, Resource};
 use engine_api::{ResourceMap, Task};
 use glam::Vec3;
 use paint_editor_types::falloffs;
-use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
+use sculpt_editor_types::{SculptBrushKind, sculpt_brushes, sculpt_guards};
 use sculpt_types::{
-    DabPlace, Pattern, PenUse, SculptBrush, SculptPlane, SculptStroke, SculptSurface,
+    DabPlace, Guard, Pattern, PenUse, SculptBrush, SculptPlane, SculptStroke, SculptSurface,
     SculptSymmetry, SculptTexture, TextureLook, is_same_sculpture,
 };
 use std::path::PathBuf;
@@ -111,6 +112,8 @@ pub struct Sculpt {
     pub turn: f32,
     /// Where else the brush does the same, and which way it can move the surface. Without it, only what it touches moves.
     pub symmetry: SculptSymmetry,
+    /// What the brush leaves as it is. Without it, only the mask protects.
+    pub guards: Vec<GuardInUse>,
 }
 
 /// What an action sculpts with.
@@ -120,6 +123,7 @@ struct InHand {
     look: TextureLook,
     /// The image. `None` without one.
     file: Option<PathBuf>,
+    guards: Vec<Guard>,
 }
 
 impl Default for Sculpt {
@@ -149,6 +153,7 @@ impl Default for Sculpt {
             own: Vec::new(),
             turn: 0.0,
             symmetry: SculptSymmetry::NONE,
+            guards: Vec::new(),
         }
     }
 }
@@ -161,12 +166,12 @@ impl Sculpt {
     /// * `object` - What the user sculpts.
     /// * `kind` - The brush.
     /// * `settings` - What the user chose for it.
-    /// * `symmetry` - Where else it does the same.
+    /// * `all` - What they chose for all the brushes.
     pub fn new(
         object: Entity,
         kind: &SculptBrushKind,
         settings: &BrushSettings,
-        symmetry: SculptSymmetry,
+        all: &SculptSettings,
     ) -> Self {
         Self {
             object: Some(object),
@@ -183,7 +188,8 @@ impl Sculpt {
             plane: Some(settings.plane),
             texture: Some(settings.texture.clone()),
             own: settings.own.clone(),
-            symmetry,
+            symmetry: all.symmetry,
+            guards: all.guards.clone(),
             ..Self::default()
         }
     }
@@ -298,6 +304,7 @@ impl Sculpt {
         Ok(InHand {
             file: texture.file(ctx.world)?,
             look: texture.look(kind),
+            guards: guards_of(&sculpt_guards(ctx.extensions), &self.guards),
             brush: settings.held(kind, ctx.extensions, space, self.symmetry),
         })
     }
@@ -316,6 +323,7 @@ impl Sculpt {
         let pattern = hand.file.map(texture::read).transpose()?;
         let texture = pattern.map(|pattern| self.laid(pattern, hand.look, &target.space));
         let mut stroke = SculptStroke::new(hand.brush).with_texture(texture);
+        stroke = stroke.with_guards(hand.guards);
         let mut surface = SculptSurface::new(&target.mesh);
         for index in 0..self.points.len() {
             stroke.touch(&mut surface, target.space.dab(self.dab(index)));
@@ -356,6 +364,8 @@ impl Sculpt {
         if let Some(falloff) = falloff.filter(|falloff| !shapes.contains(falloff)) {
             return Err(unknown(falloff, &shapes));
         }
+        let known = sculpt_guards(ctx.extensions);
+        self.guards.iter().try_for_each(|used| used.check(&known))?;
         let object = ctx.object(self.object)?;
         let target = Target::find(ctx.world, Some(object));
         let target = target.map_err(|missing| ActionError::new(missing.help()))?;

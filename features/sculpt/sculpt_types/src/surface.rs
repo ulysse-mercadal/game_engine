@@ -7,9 +7,9 @@ use crate::places::{Bounds, Places, Zone};
 use crate::sculpture::neighbors;
 use edit_mesh_types::{AttributeValue, Domain, EditMesh, Topology, names};
 use glam::Vec3;
-use mesh_tools_types::{Ray, in_parallel};
+use mesh_tools_types::{Ray, in_parallel, parts};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Below this, starting threads takes longer than the work.
 const WORTH_THREADS: usize = 4096;
@@ -22,6 +22,8 @@ const WORTH_THREADS: usize = 4096;
 pub struct SculptSurface {
     mesh: EditMesh,
     topology: Arc<Topology>,
+    /// The part of each vertex, once something needs it.
+    parts: OnceLock<Vec<u32>>,
     /// Where each face looks.
     face_normals: Vec<Vec3>,
     /// Where the surface looks at each vertex.
@@ -69,6 +71,7 @@ impl SculptSurface {
         let mut surface = Self {
             mesh: mesh.clone(),
             topology,
+            parts: OnceLock::new(),
             face_normals: in_parallel(faces, |face| mesh.face_normal(face as u32)),
             normals: Vec::new(),
             seen_vertices: Marks::new(vertices),
@@ -167,6 +170,76 @@ impl SculptSurface {
         }
     }
 
+    /// The number of the part of the mesh that has a vertex. Two parts share nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn part(&self, vertex: u32) -> u32 {
+        self.parts.get_or_init(|| parts(&self.mesh))[vertex as usize]
+    }
+
+    /// The group of a face, or 0 for none.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    pub fn group(&self, face: u32) -> i32 {
+        self.groups().map_or(0, |groups| groups[face as usize])
+    }
+
+    /// How many edges each vertex is away from those that a condition is true for, up to a limit.
+    ///
+    /// # Arguments
+    ///
+    /// * `most` - The limit, that the vertices further away have too.
+    /// * `is_there` - The condition.
+    pub fn steps_to(&self, most: u32, is_there: impl Fn(u32) -> bool + Sync) -> Vec<u32> {
+        let count = self.mesh.count(Domain::Vertex);
+        let mut steps = in_parallel(count, |vertex| match is_there(vertex as u32) {
+            true => 0,
+            false => most,
+        });
+        let is_first = |vertex: &u32| steps[*vertex as usize] == 0;
+        let mut last: Vec<_> = (0..count as u32).filter(is_first).collect();
+        for step in 1..most {
+            let mut new = Vec::new();
+            for vertex in last.iter().flat_map(|vertex| self.neighbors(*vertex)) {
+                let known = &mut steps[vertex as usize];
+                if *known > step {
+                    *known = step;
+                    new.push(vertex);
+                }
+            }
+            last = new;
+        }
+        steps
+    }
+
+    /// Whether a vertex is on the border of the mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn is_on_border(&self, vertex: u32) -> bool {
+        let mut edges = self.topology.vertex_edges(vertex).iter();
+        edges.any(|edge| self.topology.edge_faces(*edge).count() == 1)
+    }
+
+    /// Whether a vertex is between two groups.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn is_between_groups(&self, vertex: u32) -> bool {
+        let mut groups = self
+            .topology
+            .vertex_faces(vertex)
+            .map(|face| self.group(face));
+        let first = groups.next();
+        groups.any(|group| Some(group) != first)
+    }
+
     /// The group of each face, or 0 for none. `None` if no face is in a group.
     pub fn groups(&self) -> Option<&[i32]> {
         self.mesh.values(Domain::Face, names::GROUP)
@@ -200,10 +273,7 @@ impl SculptSurface {
     pub fn along_groups(&self, vertex: u32) -> Option<Vec3> {
         let groups = self.groups()?;
         let edges = self.topology.vertex_edges(vertex).iter();
-        if edges
-            .clone()
-            .any(|edge| self.topology.edge_faces(*edge).count() == 1)
-        {
+        if self.is_on_border(vertex) {
             return None;
         }
         let on_border = edges.filter(|edge| {
