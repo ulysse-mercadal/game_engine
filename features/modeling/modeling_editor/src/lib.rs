@@ -145,6 +145,7 @@ fn workspace() -> Workspace {
 fn cage() -> ViewOverlay {
     ViewOverlay {
         label: "Edited mesh",
+        is_shown_at_first: true,
         pipeline: pipeline(include_str!("cage.json")),
     }
 }

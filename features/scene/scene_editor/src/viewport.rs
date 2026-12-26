@@ -36,8 +36,8 @@ pub struct SceneView {
     mode: Option<String>,
     /// Lines around the selected entities, and the axes.
     shows_marks: bool,
-    /// Labels of the overlays that the user hides.
-    hidden: HashSet<String>,
+    /// Labels of the overlays that the user showed or hid, unlike at first.
+    switched: HashSet<String>,
     under: Option<Under>,
     /// Where the row of lists scrolls, when it is too long for the view.
     row: Option<Rect>,
@@ -109,7 +109,7 @@ impl Default for SceneView {
             scroll: Scroll::default(),
             uses_scene_camera: false,
             mode: None,
-            hidden: HashSet::new(),
+            switched: HashSet::new(),
             shows_marks: true,
             under: None,
             row: None,
@@ -313,10 +313,15 @@ impl SceneView {
         let current = modes.find(|(label, _)| self.mode.as_deref() == Some(*label));
         request.pipeline = current.map(|(_, pipeline)| pipeline);
         let overlays = ctx.extensions.get::<ViewOverlays>();
-        let overlays = overlays.filter_map(|it| it.call(|it| (it.label, it.pipeline.clone())));
+        let overlays = overlays.filter_map(|it| {
+            it.call(|it| {
+                let is_shown = it.is_shown_at_first != self.switched.contains(it.label);
+                is_shown.then(|| it.pipeline.clone())
+            })
+        });
         let is_editing = ctx.game == GameState::Stopped;
-        let shown = overlays.filter(|(label, _)| is_editing && !self.hidden.contains(*label));
-        request.overlays = shown.map(|(_, pipeline)| pipeline).collect();
+        let shown = overlays.flatten().filter(|_| is_editing);
+        request.overlays = shown.collect();
         let is_alive = |entity: &Entity| ctx.world.is_alive(*entity);
         request.settings.insert(Highlight {
             selected: ctx.selection.entities().to_vec(),
@@ -489,14 +494,14 @@ impl SceneView {
     fn display_menu(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let button = view_list(ui, tr("Display"), "");
         menu_that_stays(&button, |ui| {
-            let labels = ctx.extensions.get::<ViewOverlays>();
-            let labels = labels.filter_map(|overlay| overlay.call(|it| it.label));
+            let overlays = ctx.extensions.get::<ViewOverlays>();
+            let overlays = overlays.filter_map(|it| it.call(|it| (it.label, it.is_shown_at_first)));
             let mut seen = HashSet::new();
-            for label in labels.filter(|label| seen.insert(*label)) {
-                let is_shown = !self.hidden.contains(label);
+            for (label, at_first) in overlays.filter(|(label, _)| seen.insert(*label)) {
+                let is_shown = at_first != self.switched.contains(label);
                 let is_clicked = Entry::new(tr(label)).toggle(is_shown).show(ui).clicked();
-                if is_clicked && !self.hidden.remove(label) {
-                    self.hidden.insert(label.to_owned());
+                if is_clicked && !self.switched.remove(label) {
+                    self.switched.insert(label.to_owned());
                 }
             }
             let marks = Entry::new(tr("Gizmos")).toggle(self.shows_marks);

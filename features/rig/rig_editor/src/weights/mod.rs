@@ -55,6 +55,7 @@ fn colors() -> ViewOverlay {
     let pipeline = Pipeline::from_text(include_str!("weights.json"));
     ViewOverlay {
         label: "Weights",
+        is_shown_at_first: true,
         pipeline: Arc::new(pipeline.expect("the file of the plugin is valid")),
     }
 }
