@@ -84,7 +84,7 @@ pub fn is_on_border(topology: &Topology, vertex: u32) -> bool {
 /// * `mesh` - The mesh.
 /// * `edge` - The edge.
 /// * `vertex` - The vertex at one end.
-fn other_end(mesh: &EditMesh, edge: u32, vertex: u32) -> u32 {
+pub(crate) fn other_end(mesh: &EditMesh, edge: u32, vertex: u32) -> u32 {
     let [a, b] = mesh.edges()[edge as usize];
     if a == vertex { b } else { a }
 }

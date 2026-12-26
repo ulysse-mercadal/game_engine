@@ -2,7 +2,7 @@ use crate::SculptChange;
 use crate::around::{is_on_border, middle_along_groups, middle_around};
 use crate::dab::VertexShape;
 use crate::marks::Marks;
-use crate::nearby::distance_to_triangle;
+use crate::nearby::{nearest, nearest_in_triangle};
 use crate::pieces::{Piece, cut};
 use crate::places::{Bounds, Places, Zone};
 use crate::sculpture::neighbors;
@@ -433,26 +433,30 @@ impl SculptSurface {
     pub fn nearest_face(&self, point: Vec3, radius: f32) -> Option<u32> {
         let center = point;
         let faces = self.places().faces(Zone::Ball { center, radius });
-        let distances = compute(&faces, |face| self.distance_from(point, face));
+        let positions = self.mesh.positions();
+        let distances = compute(&faces, |face| {
+            self.nearest_in_face(positions, point, face).distance(point)
+        });
         let near = distances.into_iter().zip(faces);
         let near = near.filter(|(distance, _)| *distance <= radius);
         let nearest = near.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         nearest.map(|(_, face)| face)
     }
 
-    /// How far a face is from a point.
+    /// The closest point of a face.
     ///
     /// # Arguments
     ///
-    /// * `point` - The point.
+    /// * `positions` - Where the vertices are.
+    /// * `point` - Where to look from.
     /// * `face` - The face.
-    fn distance_from(&self, point: Vec3, face: u32) -> f32 {
+    pub(crate) fn nearest_in_face(&self, positions: &[Vec3], point: Vec3, face: u32) -> Vec3 {
         let corners = self.mesh.face(face).vertices();
-        let corners: Vec<_> = corners.map(|vertex| self.position(vertex)).collect();
+        let corners: Vec<_> = corners.map(|vertex| positions[vertex as usize]).collect();
         let triangles = self.mesh.face_triangles(face).into_iter();
-        let distances =
-            triangles.map(|triangle| distance_to_triangle(point, triangle.map(|it| corners[it])));
-        distances.fold(f32::INFINITY, f32::min)
+        let places =
+            triangles.map(|triangle| nearest_in_triangle(point, triangle.map(|it| corners[it])));
+        nearest(point, places).unwrap_or(Vec3::INFINITY)
     }
 
     /// The vertices around a line without an end. Those that no visible face uses are left out.

@@ -1,5 +1,5 @@
 use crate::SculptSurface;
-use crate::nearby::distance_to_triangle;
+use crate::nearby::nearest_in_triangle;
 use crate::places::{Bounds, Zone};
 use crate::surface::SculptHit;
 use edit_mesh_types::{Domain, EditMesh, Mix, names};
@@ -338,7 +338,9 @@ impl FineSurface {
 /// * `corners` - The triangle.
 fn is_near(zone: &Zone, corners: [Vec3; 3]) -> bool {
     match zone {
-        Zone::Ball { center, radius } => distance_to_triangle(*center, corners) <= *radius,
+        Zone::Ball { center, radius } => {
+            nearest_in_triangle(*center, corners).distance(*center) <= *radius
+        }
         Zone::Line { .. } => zone.touches(&Bounds::around(corners.into_iter())),
     }
 }

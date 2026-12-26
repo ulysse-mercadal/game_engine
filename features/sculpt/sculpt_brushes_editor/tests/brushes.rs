@@ -37,6 +37,7 @@ fn held(kind: &SculptBrushKind, strength: f32) -> SculptBrush {
         effect: kind.effect,
         mark: kind.mark,
         reads_groups: kind.reads_groups,
+        slides: kind.slides,
         reach: kind.reach,
         footprint: kind.footprint,
         passes: kind.passes,
@@ -137,6 +138,27 @@ fn mirror(axes: [bool; 3]) -> SculptSymmetry {
     SculptSymmetry {
         mirror: axes,
         ..SculptSymmetry::NONE
+    }
+}
+
+/// The vertices move along the waves, and what is on the border stays on it.
+#[test]
+fn the_brushes_that_slide_keep_the_shape() {
+    let mesh = ground(0.6);
+    let height = |place: Vec3| 0.6 * (place.x * 1.3).sin() * (place.z * 0.9).cos();
+    for (id, strength) in [
+        ("sculpt.slide", 1.0),
+        ("sculpt.gather", 1.0),
+        ("sculpt.gather", -1.0),
+    ] {
+        let slid = stroke(&mesh, held(&kind(id), strength));
+        let moves = moves(&mesh, &slid);
+        let largest = moves.iter().map(|it| it.length()).fold(0.0, f32::max);
+        assert!(largest > 0.3, "{id} goes {largest}");
+        for place in slid.positions() {
+            let away = (place.y - height(*place)).abs();
+            assert!(away < 0.2, "{id} leaves the surface by {away}");
+        }
     }
 }
 
