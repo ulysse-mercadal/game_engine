@@ -44,7 +44,7 @@ pub struct Objects {
     pub instances: Vec<InstanceData>,
     pub entities: Arc<Vec<Entity>>,
     pub bounds: Arc<Vec<Sphere>>,
-    /// How many rows no group has anymore.
+    /// How many rows no group has anymore, with the times that an object had no mesh to draw: its group stays too.
     lost_rows: usize,
 }
 
@@ -111,8 +111,8 @@ impl Objects {
         std::iter::once(0..self.instances.len()).collect()
     }
 
-    /// The groups to draw. They are sorted, so that the same scene is always drawn in the same order, whatever
-    /// happened before: objects can have faces at the same place.
+    /// The groups to draw. They are sorted, so that faces of two materials at the same place do not change sides when
+    /// another object is added. In a group, the order depends on what happened before.
     pub fn groups(&self) -> impl Iterator<Item = &Group> {
         self.places.values().map(|index| &self.groups[*index])
     }
@@ -343,6 +343,7 @@ impl Objects {
             self.add_empty_group((&look.mesh, &look.material, mirrored, owner), uploaded)
         });
         let Some(bounds) = self.groups[index].uploaded.as_ref().map(|it| it.bounds) else {
+            self.lost_rows += 1;
             return;
         };
         if self.groups[index].room == self.groups[index].instances.len() {
@@ -550,12 +551,19 @@ fn sides(deformed: &DeformedMeshes) -> Sides {
 struct Rows(Vec<Range<usize>>);
 
 impl Rows {
-    /// Adds rows to the others.
+    /// Adds rows to the others. When there are too many parts, sending what is between them is faster than sorting them.
     ///
     /// # Arguments
     ///
     /// * `rows` - The rows.
     fn add(&mut self, rows: Range<usize>) {
+        const MOST: usize = 4096;
+        if self.0.len() == MOST {
+            let start = self.0.iter().map(|rows| rows.start).min();
+            let end = self.0.iter().map(|rows| rows.end).max();
+            self.0.clear();
+            self.0.extend(start.zip(end).map(|(start, end)| start..end));
+        }
         match self.0.last_mut().filter(|last| last.end == rows.start) {
             Some(last) => last.end = rows.end,
             None => self.0.push(rows),
