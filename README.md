@@ -205,6 +205,7 @@ without its modifiers, and without the pose of its bones.
 | Ctrl while sculpting | Do the opposite, such as dig instead of raise |
 | Shift while sculpting | Smooth |
 | Escape while sculpting | Take the stroke back |
+| B | Protect what is in a box, or go back to the brush |
 | Alt and the left button, middle or right button | Turn around the model, or slide the image |
 
 There are 33 brushes, in four families: those that add volume, those that smooth and flatten, those that pull, and
@@ -240,6 +241,21 @@ The menus over the view and the tab `Mask` change the whole mesh at once:
 | H, Shift+H | Hide the group below the mouse, or the others |
 | Alt+H | Show everything |
 | Page Up, Page Down | Show more, or less |
+
+The tools of the toolbar work on a part of the view, all through the mesh: they protect it, hide it, put it in a group,
+or flatten what is beside a line. The user draws a box, a lasso, a line or a polygon:
+
+| Key | While drawing |
+| --- | --- |
+| Ctrl, held first | Do the opposite, such as free instead of protect |
+| Space | Move the whole outline |
+| F | Take the other side of a line |
+| Ctrl | Turn a line step by step |
+| Enter, Backspace | Close a polygon, or take its last point back |
+| Escape | Give it up |
+
+A plugin adds such a tool with the extension point `SculptAreaTools`, and the ones that come with the editor are in
+`sculpt_areas_editor`.
 
 The block `Automatic protection` of the brush keeps a part of the surface for as long as a stroke lasts, without a mask:
 only the part of the mesh or the group where the stroke starts, the borders, the hollows or the bumps, or what looks

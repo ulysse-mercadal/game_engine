@@ -23,7 +23,9 @@ impl Panel for BrushesPanel {
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let mut all = sculpt_brushes(ctx.extensions);
         let settings = ctx.session.get_or_default::<SculptSettings>();
-        let current = settings.kind(ctx.extensions).map(|kind| kind.id);
+        let is_held = settings.area.held(ctx.extensions).is_none();
+        let current = settings.kind(ctx.extensions).filter(|_| is_held);
+        let current = current.map(|kind| kind.id);
         search(ui, tr("Search for a brush"), &mut self.wanted);
         ui.add_space(4.0);
         let wanted = self.wanted.trim().to_lowercase();
@@ -40,6 +42,7 @@ impl Panel for BrushesPanel {
                 let chosen = section(ui, id, tr(look.label), 0.0, content).flatten();
                 if let Some(chosen) = chosen {
                     settings.brush = chosen.to_owned();
+                    settings.area.tool = None;
                 }
             }
         });

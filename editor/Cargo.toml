@@ -145,6 +145,7 @@ scene_editor_types.workspace = true
 scene_types.workspace = true
 screw_modifier.workspace = true
 screw_modifier_editor.workspace = true
+sculpt_areas_editor.workspace = true
 sculpt_brushes_editor.workspace = true
 sculpt_commands_editor.workspace = true
 sculpt_editor.workspace = true

@@ -1963,6 +1963,7 @@ dependencies = [
  "scene_types",
  "screw_modifier",
  "screw_modifier_editor",
+ "sculpt_areas_editor",
  "sculpt_brushes_editor",
  "sculpt_commands_editor",
  "sculpt_editor",
@@ -5747,6 +5748,19 @@ dependencies = [
  "memmap2",
  "smithay-client-toolkit 0.19.2",
  "tiny-skia 0.11.4",
+]
+
+[[package]]
+name = "sculpt_areas_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "sculpt_editor_types",
+ "sculpt_types",
 ]
 
 [[package]]

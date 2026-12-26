@@ -24,6 +24,28 @@ pub fn look() -> FieldLook {
 /// * `symmetry` - What the user chose.
 pub fn fields(ui: &mut Ui, symmetry: &mut SculptSymmetry) {
     axes(ui, tr("Mirror"), &mut symmetry.mirror);
+    motion_fields(ui, symmetry);
+    around_fields(ui, symmetry);
+}
+
+/// The same, for what does not move along the surface: only the other sides and the copies around an axis count.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `symmetry` - What the user chose.
+pub fn side_fields(ui: &mut Ui, symmetry: &mut SculptSymmetry) {
+    axes(ui, tr("Mirror"), &mut symmetry.mirror);
+    around_fields(ui, symmetry);
+}
+
+/// Which way the surface moves, and how far the same is done again.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `symmetry` - What the user chose.
+fn motion_fields(ui: &mut Ui, symmetry: &mut SculptSymmetry) {
     axes(ui, tr("Lock"), &mut symmetry.locked);
     axes(ui, tr("Repeat"), &mut symmetry.repeated);
     let distance = Number {
@@ -42,6 +64,15 @@ pub fn fields(ui: &mut Ui, symmetry: &mut SculptSymmetry) {
             }
         }
     }
+}
+
+/// How many times the same is done around each axis.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `symmetry` - What the user chose.
+fn around_fields(ui: &mut Ui, symmetry: &mut SculptSymmetry) {
     let summary = symmetry.copies.map(|it| it.to_string()).join(SEPARATOR);
     let fold = Fold::new(ui.scope_id().with("around"), tr("Around an axis"));
     fold.closed(&summary).show(ui, |ui| {
