@@ -6,7 +6,7 @@ use crate::other_side::Symmetry;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
-use glam::{Affine3A, Mat3, Vec3};
+use glam::{Affine3A, BVec3, Mat3, Vec3};
 use mesh_tools_types::{Fade, Nearest, Selection, smooth, smooth_in_place, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::BinaryHeap;
@@ -427,6 +427,12 @@ pub struct SmoothVertices {
     pub factor: f32,
     /// How many times it is done.
     pub repeat: u32,
+    /// Moves the vertices along X.
+    pub x: bool,
+    /// Moves them along Y.
+    pub y: bool,
+    /// Moves them along Z.
+    pub z: bool,
 }
 
 impl Default for SmoothVertices {
@@ -434,6 +440,9 @@ impl Default for SmoothVertices {
         Self {
             factor: 0.5,
             repeat: 1,
+            x: true,
+            y: true,
+            z: true,
         }
     }
 }
@@ -442,16 +451,36 @@ impl Operation for SmoothVertices {
     /// They go further as the mouse leaves the middle, and the wheel does it again.
     fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
         let (factor, repeat) = smoother(self.factor, self.repeat, gesture);
-        Self { factor, repeat }
+        Self {
+            factor,
+            repeat,
+            ..*self
+        }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let amount = |vertex| f32::from(selection.vertices[vertex as usize]) * self.factor;
-        let mut mesh = mesh.clone();
-        smooth(&mut mesh, amount, self.repeat.min(1000));
-        Ok(mesh)
+        let mut smoothed = mesh.clone();
+        smooth(&mut smoothed, amount, self.repeat.min(1000));
+        Ok(only_along(mesh, smoothed, [self.x, self.y, self.z]))
     }
+}
+
+/// The mesh whose vertices only moved along some axes.
+///
+/// # Arguments
+///
+/// * `before` - The mesh before they moved.
+/// * `after` - The same mesh once they did.
+/// * `axes` - Whether they can move along X, Y and Z.
+fn only_along(before: &EditMesh, mut after: EditMesh, axes: [bool; 3]) -> EditMesh {
+    if axes != [true; 3] {
+        let axes = BVec3::from_array(axes);
+        let places = after.positions_mut().iter_mut().zip(before.positions());
+        places.for_each(|(place, old)| *place = Vec3::select(axes, *place, *old));
+    }
+    after
 }
 
 /// How much a gesture smooths, and how many times.
@@ -475,6 +504,12 @@ pub struct SmoothInPlace {
     pub factor: f32,
     /// How many times it is done.
     pub repeat: u32,
+    /// Moves the vertices along X.
+    pub x: bool,
+    /// Moves them along Y.
+    pub y: bool,
+    /// Moves them along Z.
+    pub z: bool,
 }
 
 impl Default for SmoothInPlace {
@@ -482,6 +517,9 @@ impl Default for SmoothInPlace {
         Self {
             factor: 1.0,
             repeat: 5,
+            x: true,
+            y: true,
+            z: true,
         }
     }
 }
@@ -490,15 +528,19 @@ impl Operation for SmoothInPlace {
     /// See [`SmoothVertices`].
     fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
         let (factor, repeat) = smoother(self.factor, self.repeat, gesture);
-        Self { factor, repeat }
+        Self {
+            factor,
+            repeat,
+            ..*self
+        }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let factor = self.factor.clamp(0.0, 1.0);
         let amount = |vertex| f32::from(selection.vertices[vertex as usize]) * factor;
-        let mut mesh = mesh.clone();
-        smooth_in_place(&mut mesh, amount, self.repeat.min(1000));
-        Ok(mesh)
+        let mut smoothed = mesh.clone();
+        smooth_in_place(&mut smoothed, amount, self.repeat.min(1000));
+        Ok(only_along(mesh, smoothed, [self.x, self.y, self.z]))
     }
 }

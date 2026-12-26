@@ -12,7 +12,7 @@ use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
     Drawn, Given, Gizmo, Grab, Handle, HeldTool, Lesson, MeshTool, MeshToolLook, MeshTools,
-    MotionHandle, StartMotion, Target, ToolChoices,
+    MotionHandle, StartMotion, Switch, Target, ToolChoices,
 };
 use modeling_types::Gesture;
 use scene_editor_types::Projection;
@@ -82,6 +82,11 @@ impl<'a> Example<'a> {
         let all = own.chain([&self.look.shortcuts]);
         let mut all = all.chain(same.map(|entry| &entry.shortcuts));
         all.find(|keys| !keys.is_empty()).map_or(&[], Vec::as_slice)
+    }
+
+    /// The keys that change the settings of its operation while the mouse moves.
+    pub fn switches(&self) -> &'static [Switch] {
+        self.choice.as_ref().map_or(&[], |it| it.entry.switches)
     }
 
     /// What the mouse pulls. `None` if it is not there, or if the plugin of the operation is gone.

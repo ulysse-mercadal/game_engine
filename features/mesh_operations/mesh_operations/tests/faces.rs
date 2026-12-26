@@ -375,10 +375,12 @@ fn a_smoothed_ball_keeps_its_size() {
     let smooth = SmoothInPlace {
         factor: 1.0,
         repeat: 20,
+        ..SmoothInPlace::default()
     };
     let shrinks = SmoothVertices {
         factor: 1.0,
         repeat: 20,
+        ..SmoothVertices::default()
     };
     let kept = volume(&smooth.apply(&ball).unwrap());
     let shrunk = volume(&shrinks.apply(&ball).unwrap());

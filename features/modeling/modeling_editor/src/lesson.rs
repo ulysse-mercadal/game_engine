@@ -18,7 +18,7 @@ use engine_api::Assets;
 use engine_api::ecs::{Entity, World};
 use glam::Vec3;
 use light_types::DirectionalLight;
-use modeling_editor_types::{Lesson, MODELING, Sketch, color_of};
+use modeling_editor_types::{Lesson, MODELING, Sketch, Switch, color_of};
 use modeling_types::{EditedMesh, MeshDetails};
 use render_api::Pipeline;
 use scene_editor_types::{BoxSide, ViewBox};
@@ -93,7 +93,8 @@ impl ViewBox for LessonBox {
             .data(|data| data.get_temp::<Help>(id))
             .unwrap_or_default();
         if help_state.is_open {
-            ui.scope(|ui| help(ui, &example.lesson));
+            let switches = example.switches();
+            ui.scope(|ui| help(ui, &example.lesson, switches));
         }
         bulb(ui, &picture, &mut help_state);
         ui.data_mut(|data| data.insert_temp(id, help_state));
@@ -162,7 +163,8 @@ impl LessonBox {
 ///
 /// * `ui` - The box.
 /// * `lesson` - Has the texts.
-fn help(ui: &mut Ui, lesson: &Lesson) {
+/// * `switches` - The keys of the operation.
+fn help(ui: &mut Ui, lesson: &Lesson, switches: &[Switch]) {
     const LINE: f32 = 7.0;
     let theme = Theme::of(ui);
     let purpose = RichText::new(tr(lesson.purpose)).font(semibold(12.0));
@@ -171,16 +173,16 @@ fn help(ui: &mut Ui, lesson: &Lesson) {
     let stroke = Stroke::new(1.0, theme.line);
     ui.painter().hline(line.x_range(), line.center().y, stroke);
     ui.spacing_mut().item_spacing.y = 1.0;
-    for (index, keys) in lesson.keys.iter().enumerate() {
-        let is_last = index + 1 == lesson.keys.len();
-        keys.show(
-            ui,
-            if is_last {
-                size::ROW + 2.0 * BULB_MARGIN
-            } else {
-                0.0
-            },
-        );
+    let (last, others) = match lesson.keys.split_last() {
+        Some((last, others)) => (Some(last), others),
+        None => (None, &[][..]),
+    };
+    let switches = switches.iter().map(|switch| &switch.help);
+    for keys in others.iter().chain(switches) {
+        keys.show(ui, 0.0);
+    }
+    if let Some(last) = last {
+        last.show(ui, size::ROW + 2.0 * BULB_MARGIN);
     }
     ui.add_space(BULB_MARGIN);
 }

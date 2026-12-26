@@ -3,11 +3,11 @@
 use crate::lessons;
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Modifiers};
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, KeyPart};
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{
-    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Target, fade_field,
-    menus, sections,
+    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Switch, Target,
+    fade_field, menus, sections,
 };
 
 /// The setting that changes what is around the selection.
@@ -24,6 +24,23 @@ pub const EXTRUDE: &str = "mesh_operations.extrude";
 
 /// The tool that bevels, which edges and vertices share.
 const BEVEL: &str = "mesh_operations.bevel";
+
+const NO_OVERLAP: Switch = Switch::new(&[KeyPart::Key(Key::C)], "clamps", "Avoid overlaps");
+
+const BEVEL_KEYS: &[Switch] = &[
+    Switch::new(&[KeyPart::Key(Key::M)], "measured", "Measures otherwise"),
+    NO_OVERLAP,
+];
+
+const INSET_KEYS: &[Switch] = &[
+    Switch::new(&[KeyPart::Key(Key::I)], "each_face", "Each face alone"),
+    Switch::new(&[KeyPart::Key(Key::O)], "goes_out", "Around the selection"),
+    Switch::new(
+        &[KeyPart::Key(Key::B)],
+        "follows_borders",
+        "Along open borders",
+    ),
+];
 
 /// The tool that smooths, with two ways to do it.
 const SMOOTH: &str = "mesh_operations.smooth";
@@ -231,6 +248,18 @@ fn duplicate() -> OperationLook {
         )
 }
 
+/// Adds the axes that vertices can move along.
+///
+/// # Arguments
+///
+/// * `look` - The operation.
+fn with_axes(look: OperationLook) -> OperationLook {
+    let axes = [("x", "X"), ("y", "Y"), ("z", "Z")];
+    let axes = axes.map(|(name, label)| FieldLook::new(name, label));
+    let look = axes.into_iter().fold(look, OperationLook::field);
+    look.group("Axes", &["x", "y", "z"])
+}
+
 fn smooth() -> OperationLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
     let tool = MeshToolLook::new(SMOOTH, "Smooth out", Icon::Smooth, &sections::DEFORM, 10)
@@ -239,7 +268,7 @@ fn smooth() -> OperationLook {
         .held_as(tool)
         .handle(MotionHandle::Size)
         .by_mouse(&["factor"]);
-    OperationLook::new("mesh.smooth")
+    with_axes(OperationLook::new("mesh.smooth"))
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
         .entry(held.follows_mouse())
@@ -252,7 +281,7 @@ fn smooth_in_place() -> OperationLook {
         .handle(MotionHandle::Size)
         .by_mouse(&["factor"])
         .follows_mouse();
-    OperationLook::new("mesh.smooth_in_place")
+    with_axes(OperationLook::new("mesh.smooth_in_place"))
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
         .entry(entry)
@@ -315,7 +344,8 @@ fn bevel_vertices() -> OperationLook {
         .way_of(BEVEL)
         .handle(MotionHandle::Size)
         .by_mouse(&["width"]);
-    bevel_fields(OperationLook::new("mesh.bevel_vertices")).entry(entry.follows_mouse())
+    bevel_fields(OperationLook::new("mesh.bevel_vertices"))
+        .entry(entry.switched_by(&[NO_OVERLAP]).follows_mouse())
 }
 
 fn bevel_edges() -> OperationLook {
@@ -326,7 +356,14 @@ fn bevel_edges() -> OperationLook {
         .held_as(tool)
         .handle(MotionHandle::Size)
         .by_mouse(&["width"]);
-    bevel_fields(OperationLook::new("mesh.bevel_edges")).entry(entry.follows_mouse())
+    let measured = FieldLook::new("measured", "Width of").variants(&[
+        ("Offset", "Each side"),
+        ("Width", "The whole cut"),
+        ("Depth", "The depth"),
+    ]);
+    bevel_fields(OperationLook::new("mesh.bevel_edges"))
+        .field(measured)
+        .entry(entry.switched_by(BEVEL_KEYS).follows_mouse())
 }
 
 fn loop_cut() -> OperationLook {
@@ -386,7 +423,10 @@ fn inset() -> OperationLook {
         .field(length("thickness", "Thickness").at_least(0.0))
         .field(length("depth", "Depth"))
         .field(FieldLook::new("each_face", "Each face alone"))
-        .entry(entry.follows_mouse())
+        .field(FieldLook::new("goes_out", "Around the selection"))
+        .field(FieldLook::new("follows_borders", "Along open borders"))
+        .field(FieldLook::new("is_even", "Evenly"))
+        .entry(entry.switched_by(INSET_KEYS).follows_mouse())
 }
 
 fn extrude_faces() -> OperationLook {
