@@ -1,12 +1,11 @@
 //! Moves vertices from where they are around a point.
 
-use crate::select::random;
 use crate::transform::{Spread, moved};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
 use glam::{Mat3, Vec2, Vec3};
-use mesh_tools_types::{Selection, thickness_directions};
+use mesh_tools_types::{Selection, random, thickness_directions};
 use modeling_types::{Gesture, Limit, Operation, OperationError};
 use std::f32::consts::TAU;
 

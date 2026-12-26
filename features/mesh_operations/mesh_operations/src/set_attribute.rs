@@ -34,7 +34,9 @@ impl Given {
         match name {
             names::SEAM | names::SHARP | names::SMOOTH => matches!(self, Self::Mark(_)),
             names::MATERIAL | names::STRENGTH => matches!(self, Self::Whole(_)),
-            names::CREASE | names::BEVEL_WEIGHT => matches!(self, Self::Number(_)),
+            names::CREASE | names::BEVEL_WEIGHT | names::THICKNESS => {
+                matches!(self, Self::Number(_))
+            }
             _ => true,
         }
     }

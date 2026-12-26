@@ -1,3 +1,4 @@
+use crate::needed::NeededFiles;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
 use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, World, catch_panic};
 use engine_api::{Assets, Extensions, Task, Tasks};
@@ -26,6 +27,7 @@ pub(crate) struct Shapes {
     kinds: u64,
     /// Whether the last update changed [`ModifiedMeshes`].
     has_new_meshes: bool,
+    needed: NeededFiles,
     /// What was computed ahead of time, when a game runs.
     ready: Option<Ready>,
 }
@@ -93,7 +95,11 @@ impl Shapes {
     ///
     /// * `world` - The one with the objects.
     fn update(&mut self, world: &mut World) {
-        self.read_steps(world);
+        let has_new_files = self.needed.take(world);
+        self.read_steps(world, has_new_files);
+        let steps = self.steps.values().flat_map(|steps| steps.iter());
+        let files = steps.flat_map(|step| step.files().iter().map(String::as_str));
+        self.needed.read(world, &files.collect());
         let objects = self.objects(world);
         self.compute(world);
         self.has_new_meshes = self.show(world, &objects);
@@ -104,14 +110,16 @@ impl Shapes {
     /// # Arguments
     ///
     /// * `world` - The one with the objects.
-    fn read_steps(&mut self, world: &World) {
+    /// * `has_new_files` - Whether a file that a modifier needs was just read.
+    fn read_steps(&mut self, world: &World, has_new_files: bool) {
         let Some(extensions) = world.resource::<Extensions>() else {
             return;
         };
         let since = self.seen;
         let kinds = extensions.revision::<Modifiers>();
         let mut items = extensions.get::<Modifiers>();
-        let is_changed = kinds != self.kinds
+        let is_changed = has_new_files
+            || kinds != self.kinds
             || is_changed::<StackedModifier>(world, since)
             || is_changed::<ChildOf>(world, since)
             || is_changed::<EditableMesh>(world, since)
@@ -224,7 +232,8 @@ impl Shapes {
                     shape.replace(done, &mut assets);
                 }
             }
-            if shape.running.is_none() && !shape.is_up_to_date() {
+            let waits = shape.wanted.recipe.waits_for_files();
+            if shape.running.is_none() && !waits && !shape.is_up_to_date() {
                 let (name, wanted) = (name.clone(), shape.wanted.clone());
                 let before = shape.done.clone();
                 let ready = self.ready.as_ref().map(|ready| ready.file.clone());

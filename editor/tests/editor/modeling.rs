@@ -438,6 +438,18 @@ fn a_late_result_does_not_replace_another_mesh() {
     assert_eq!(counts(&mut window), plane);
 }
 
+/// Adds a modifier that makes something new, from the menu of the panel.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+/// * `name` - The name of the modifier.
+fn add_modifier(window: &mut Window, name: &str) {
+    for entry in ["Ajouter un modificateur", "Génération", name] {
+        click(window, entry);
+    }
+}
+
 /// The mesh that is edited stays the same until a modifier is applied.
 #[test]
 fn modifiers_are_stacked_then_applied() {
@@ -450,8 +462,7 @@ fn modifiers_are_stacked_then_applied() {
     };
     assert_eq!(drawn(&mut window), 6);
     for name in ["Subdivision", "Répétition"] {
-        click(&mut window, "Ajouter un modificateur");
-        click(&mut window, name);
+        add_modifier(&mut window, name);
         assert_eq!(main_object(&mut window), object);
     }
     let subdivided = drawn(&mut window);
@@ -543,8 +554,7 @@ fn saving_the_scene_computes_the_meshes_for_the_game() {
     window.hover_at(OVER);
     press(&mut window, Modifiers::SHIFT, Key::A);
     click(&mut window, "Cube");
-    click(&mut window, "Ajouter un modificateur");
-    click(&mut window, "Subdivision");
+    add_modifier(&mut window, "Subdivision");
     let object = main_object(&mut window);
     let path = window.state().world().get::<EditableMesh>(object);
     let path = path.unwrap().path.clone();
@@ -688,8 +698,7 @@ fn told(window: &Window, label: &str) -> Option<String> {
 fn a_closed_modifier_tells_what_it_does() {
     let mut window = edit_cube();
     for name in ["Subdivision", "Biseau"] {
-        click(&mut window, "Ajouter un modificateur");
-        click(&mut window, name);
+        add_modifier(&mut window, name);
     }
     assert_eq!(told(&window, "Biseau"), None);
     assert_eq!(
@@ -706,8 +715,7 @@ fn a_closed_modifier_tells_what_it_does() {
 #[test]
 fn the_axes_of_a_mirror_are_in_one_field() {
     let mut window = edit_cube();
-    click(&mut window, "Ajouter un modificateur");
-    click(&mut window, "Miroir");
+    add_modifier(&mut window, "Miroir");
     let axes = |window: &Window| {
         let world = window.state().world();
         let value = world
@@ -773,8 +781,7 @@ fn an_axis_changes_alone_for_several_mirrors() {
 fn a_closed_modifier_tells_its_error() {
     let mut window = edit_cube();
     let object = main_object(&mut window);
-    click(&mut window, "Ajouter un modificateur");
-    click(&mut window, "Booléen");
+    add_modifier(&mut window, "Booléen");
     let modifier = only_modifier(&window);
     let value = serde_json::json!({ "object": object });
     let world = window.state_mut().world_mut();

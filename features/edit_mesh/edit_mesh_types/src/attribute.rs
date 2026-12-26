@@ -17,6 +17,9 @@ pub mod names {
     pub const CREASE: &str = "crease";
     /// Edges, `f32` from 0 to 1: how much bevels take them.
     pub const BEVEL_WEIGHT: &str = "bevel_weight";
+    /// Vertices, `f32` above zero: how thick the skin around them is, for those that have one of 1. It
+    /// is 1 too where the value is 0.
+    pub const THICKNESS: &str = "thickness";
     /// Faces, `bool`: light goes smoothly to the neighbors that are smooth too.
     pub const SMOOTH: &str = "smooth";
     /// Corners: the two opposite ones that the cut of a face with four sides goes through when it is

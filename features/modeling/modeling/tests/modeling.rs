@@ -79,6 +79,25 @@ impl Modifier for Take {
     }
 }
 
+/// Moves every vertex as far as a file says.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "test.read")]
+struct Read(String);
+
+impl Modifier for Read {
+    fn files(&self) -> Vec<String> {
+        vec![self.0.clone()]
+    }
+
+    fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
+        let distance = places.file(&self.0)?.len() as f32;
+        let mut mesh = mesh.clone();
+        let vertices = mesh.positions_mut().iter_mut();
+        vertices.for_each(|position| position.x += distance);
+        Ok(mesh)
+    }
+}
+
 struct PushPlugin;
 
 impl LogicPlugin for PushPlugin {
@@ -89,6 +108,7 @@ impl LogicPlugin for PushPlugin {
     fn register(&self, registrar: &mut LogicRegistrar) {
         provide_modifier::<Push>(registrar);
         provide_modifier::<Take>(registrar);
+        provide_modifier::<Read>(registrar);
     }
 }
 
@@ -675,4 +695,36 @@ fn a_modifier_remembers_its_work_when_its_settings_change() {
     it.update();
     assert_eq!(it.x(object), 6.0);
     assert_eq!(*times.lock().unwrap(), 2);
+}
+
+#[test]
+fn a_modifier_follows_the_files_that_it_needs() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    let modifier = (
+        Read("size.txt".to_owned()),
+        StackedModifier::default(),
+        ChildOf(object),
+    );
+    let modifier = it.world().spawn(modifier).unwrap();
+    it.update();
+    assert_eq!(it.x(object), 0.0);
+    assert!(it.modified(object).errors[&modifier].contains("size.txt"));
+    for length in [3, 5] {
+        std::fs::write(it.folder.path().join("size.txt"), vec![0; length]).unwrap();
+        it.world().resource_mut::<Assets>().unwrap().files_changed();
+        it.update();
+        assert_eq!(it.x(object), length as f32);
+        assert!(it.modified(object).errors.is_empty());
+    }
+    let key = |it: &Fixture| {
+        let recipe = Recipe::read(it.engine.world(), object).unwrap();
+        let steps = describe(it.engine.world(), &recipe).unwrap();
+        ReadyKey::new(&recipe.source).with_steps(&steps)
+    };
+    let before = key(&it);
+    std::fs::write(it.folder.path().join("size.txt"), [1; 5]).unwrap();
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_ne!(key(&it), before);
 }
