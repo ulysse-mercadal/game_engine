@@ -1,5 +1,5 @@
 use bevy_reflect::Reflect;
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{Domain, EditMesh, names};
 use glam::{BVec3, Vec3};
 use mesh_tools_types::Nearest;
 
@@ -31,52 +31,67 @@ impl Symmetry {
     /// How far from its place a vertex of the other side can be.
     const CLOSE: f32 = 1e-4;
 
-    /// Gives the vertices of the other side the places of those that moved.
+    /// Gives the vertices of the other side the places of those that moved. Returns the selected vertices, with
+    /// those that follow one of them.
     ///
-    /// The side that leads is the one where most of the selection is. If the user selected both, the other
-    /// one still goes the opposite way.
+    /// If the user selected a vertex and the opposite one, the one that leads is on the side towards which the
+    /// selection is, on the whole. The other one goes the opposite way. Hidden vertices do not follow.
     ///
     /// # Arguments
     ///
     /// * `old` - The mesh before the change.
     /// * `new` - The same mesh with vertices that moved.
     /// * `selected` - Whether each vertex is selected.
-    pub(crate) fn follow(self, old: &EditMesh, new: &mut EditMesh, selected: &[bool]) {
+    pub(crate) fn follow(self, old: &EditMesh, new: &mut EditMesh, selected: &[bool]) -> Vec<bool> {
         let axes = BVec3::new(self.x, self.y, self.z);
+        let mut follows = selected.to_vec();
         if !axes.any() {
-            return;
+            return follows;
         }
         let before = old.positions();
+        let hidden = old.values::<bool>(Domain::Vertex, names::HIDDEN);
         let after = new.positions_mut();
         let chosen = before.iter().zip(selected).filter(|(_, is_in)| **is_in);
         let sum: Vec3 = chosen.map(|(place, _)| *place).sum();
-        let side = Vec3::select(
-            sum.cmplt(Vec3::splat(-Self::CLOSE)),
-            Vec3::NEG_ONE,
-            Vec3::ONE,
-        );
-        let moves =
-            |vertex: usize, after: &[Vec3]| selected[vertex] || before[vertex] != after[vertex];
-        let known = (0..before.len()).filter(|vertex| moves(*vertex, after));
-        let leaders: Vec<_> = known
-            .map(|vertex| (before[vertex], vertex as u32))
-            .collect();
-        if self.stays_on_side {
-            for (place, vertex) in &leaders {
-                let new = &mut after[*vertex as usize];
-                *new = on_side(*place * side, *new * side, axes) * side;
+        let is_below = sum.cmplt(Vec3::splat(-Self::CLOSE));
+        let side = Vec3::select(is_below, Vec3::NEG_ONE, Vec3::ONE);
+        let to_side = |place: Vec3| {
+            let is_across = axes & (place * side).cmplt(Vec3::splat(-Self::CLOSE));
+            Vec3::select(is_across, Vec3::NEG_ONE, Vec3::ONE)
+        };
+        let moves = |vertex: &usize| selected[*vertex] || before[*vertex] != after[*vertex];
+        let moving = (0..before.len()).filter(moves);
+        let moving = moving.map(|vertex| (before[vertex] * to_side(before[vertex]), vertex as u32));
+        let is_there = |(_, vertex): &(Vec3, u32)| to_side(before[*vertex as usize]) == Vec3::ONE;
+        let (mut leaders, mut others): (Vec<_>, Vec<_>) = moving.partition(is_there);
+        let known = Nearest::new(leaders.clone());
+        others.retain(|(place, _)| known.find(*place, Self::CLOSE).is_none());
+        leaders.append(&mut others);
+        let places = leaders.iter().map(|(place, vertex)| {
+            let to_side = to_side(before[*vertex as usize]);
+            let new = after[*vertex as usize] * to_side;
+            match self.stays_on_side {
+                true => on_side(*place * side, new * side, axes) * side,
+                false => new,
             }
-        }
-        let leaders = Nearest::new(leaders);
+        });
+        let places: Vec<_> = places.collect();
+        let ranks = leaders.iter().zip(0..);
+        let ranks = Nearest::new(ranks.map(|((place, _), rank)| (*place, rank)).collect());
         for (vertex, place) in before.iter().enumerate() {
-            let follows = axes & (*place * side).cmplt(Vec3::splat(-Self::CLOSE));
-            let mirror = Vec3::select(follows, Vec3::NEG_ONE, Vec3::ONE);
-            if follows.any()
-                && let Some(leader) = leaders.find(*place * mirror, Self::CLOSE)
-            {
-                after[vertex] = after[leader as usize] * mirror;
+            let is_still = !selected[vertex] && hidden.is_some_and(|hidden| hidden[vertex]);
+            let mirror = to_side(*place);
+            let rank = ranks.find(*place * mirror, Self::CLOSE);
+            let Some(rank) = rank.filter(|_| !is_still) else {
+                continue;
+            };
+            let leader = leaders[rank as usize].1 as usize;
+            if leader == vertex || to_side(before[leader]) != mirror {
+                after[vertex] = places[rank as usize] * mirror;
+                follows[vertex] |= selected[leader];
             }
         }
+        follows
     }
 }
 

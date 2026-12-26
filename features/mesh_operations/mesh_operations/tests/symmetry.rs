@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
 use mesh_operations::{Move, PushAlongNormals, Rotate, Spread, Symmetry};
 use mesh_testing::cube;
@@ -144,4 +144,54 @@ fn what_is_around_follows_on_both_sides() {
         let below = moved.positions().iter().filter(below).count();
         assert!(below > 0, "{fade:?}");
     }
+}
+
+#[test]
+fn what_follows_merges_too() {
+    let mesh = selecting(|place| place == Vec3::ONE);
+    let one = Move {
+        offset: Vec3::Z * -2.0,
+        merge_closer_than: 0.01,
+        symmetry: across_x(),
+        ..Move::default()
+    };
+    let moved = one.apply(&mesh).unwrap();
+    assert_eq!(moved.count(Domain::Vertex), 6);
+    assert_even(&moved);
+}
+
+#[test]
+fn hidden_vertices_do_not_follow() {
+    let mut mesh = selecting(|place| place.x > 0.0);
+    let places = mesh.positions().to_vec();
+    let hidden = mesh.values_mut::<bool>(Domain::Vertex, names::HIDDEN);
+    let hidden = hidden.iter_mut().zip(&places);
+    hidden.for_each(|(is_hidden, place)| *is_hidden = place.x < 0.0);
+    let one = Move {
+        offset: Vec3::Y,
+        symmetry: across_x(),
+        ..Move::default()
+    };
+    let moved = one.apply(&mesh).unwrap();
+    let changed = places.iter().zip(moved.positions());
+    let changed = changed.filter(|(old, new)| old != new);
+    assert!(changed.clone().all(|(old, _)| old.x > 0.0));
+    assert_eq!(changed.count(), 4);
+}
+
+/// Each selected vertex leads, whatever side it is on.
+#[test]
+fn vertices_of_both_sides_lead_at_once() {
+    let right = Vec3::ONE;
+    let left = Vec3::new(-1.0, -1.0, 1.0);
+    let mesh = selecting(|place| place == right || place == left);
+    let one = Move {
+        offset: Vec3::new(0.0, 0.0, 0.5),
+        symmetry: across_x(),
+        ..Move::default()
+    };
+    let moved = one.apply(&mesh).unwrap();
+    assert_even(&moved);
+    let high = moved.positions().iter().filter(|place| place.z == 1.5);
+    assert_eq!(high.count(), 4);
 }
