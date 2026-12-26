@@ -1,4 +1,5 @@
 use editor_api::egui::{Key, Modifiers, Pos2, Ui};
+use scene_editor_types::ToolKey;
 use std::ops::RangeInclusive;
 
 /// The sizes that a brush can have, in points.
@@ -125,6 +126,14 @@ pub fn resizing(ui: &Ui) -> f32 {
 pub fn resized(ui: &Ui, radius: f32) -> f32 {
     (radius * resizing(ui)).clamp(*RADIUS.start(), *RADIUS.end())
 }
+
+/// The keys that change every brush, for [`ViewTool::keys`](scene_editor_types::ViewTool::keys).
+pub const BRUSH_KEYS: [ToolKey; 4] = [
+    ToolKey::new(Modifiers::NONE, Key::F, "Size of the brush"),
+    ToolKey::new(Modifiers::SHIFT, Key::F, "Strength of the brush"),
+    ToolKey::new(Modifiers::NONE, Key::OpenBracket, "Smaller brush"),
+    ToolKey::new(Modifiers::NONE, Key::CloseBracket, "Larger brush"),
+];
 
 /// Whether the user just pressed a key with exactly these modifiers, not while writing nor
 /// while a button of the mouse is down.

@@ -9,16 +9,17 @@ use editor_api::egui::{
     Align, Align2, Area, Frame, Image, Key, Layout, Order, PointerButton, Pos2, Rect, Response,
     ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
-use editor_api::ui_kit::{Entry, Icon, Theme, menu, menu_that_stays, size, tr};
+use editor_api::ui_kit::{Entry, Icon, Theme, menu, menu_at_pointer, menu_that_stays, size, tr};
 use editor_api::{
     GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, WorldView, is_shortcut_pressed,
 };
+use engine_api::Extension;
 use engine_api::ecs::Entity;
-use engine_api::{Extension, ResourceMap};
 use glam::Vec2;
 use scene_editor_types::{
-    BoxSide, Projection, ToolContext, ToolSettings, ToolView, ViewBar, ViewBox, ViewBoxes,
-    ViewButtons, ViewDisplays, ViewMode, ViewModeUse, ViewModes, ViewOverlays, view_list,
+    BoxSide, FOCUS, Projection, RENDER, ToolContext, ToolSettings, ToolView, ViewBar, ViewBox,
+    ViewBoxes, ViewButtons, ViewDisplays, ViewMode, ViewModeUse, ViewModes, ViewOverlays,
+    view_list,
 };
 use scene_render_types::{Highlight, camera_viewpoint};
 use scene_types::Camera as SceneCamera;
@@ -50,14 +51,12 @@ pub struct SceneView {
 struct ModeLine {
     label: &'static str,
     usage: ViewModeUse,
-    key: Option<Key>,
 }
 
 impl ModeLine {
     const PROJECT: Self = Self {
         label: PROJECT_MODE,
         usage: ViewModeUse::Work,
-        key: Some(Key::Num1),
     };
 
     /// The line of a way to draw that a plugin brings.
@@ -69,7 +68,6 @@ impl ModeLine {
         Self {
             label: mode.label,
             usage: mode.usage,
-            key: mode.key,
         }
     }
 }
@@ -149,15 +147,16 @@ impl Panel for SceneView {
         }
         let area = response.rect;
         let viewpoint = (!self.uses_scene_camera).then(|| self.orbit.viewpoint());
-        if !is_still {
-            self.mode_keys(ui, &response, tool, ctx);
-        }
+        let is_free = !is_still && response.contains_pointer();
+        let opens = is_free && is_pressed(ui, ctx, tool, RENDER);
+        self.mode_menu_at_pointer(ui, opens, ctx);
         let mut request = self.request(ui, area, viewpoint, ctx);
         if let Some(tool) = tool.filter(|_| ctx.game == GameState::Stopped) {
             let view = ToolView {
                 world: ctx.world,
                 selection: ctx.selection,
                 session: ctx.session,
+                extensions: ctx.extensions,
             };
             tool.call(|tool| tool.view_settings(&view, &mut request.settings));
         }
@@ -283,8 +282,8 @@ impl SceneView {
                 false => self.orbit.turn(fingers),
             }
             self.orbit.zoom(scrolled.closer);
-            let mut keys = [Key::F, Key::Period].into_iter();
-            let wants_focus = keys.any(|key| is_pressed(ui, ctx.session, tool, key));
+            let mut keys = FOCUS.into_iter();
+            let wants_focus = keys.any(|key| is_pressed(ui, ctx, tool, key));
             let around = || bounds_of_all(ctx.world, ctx.extensions, ctx.selection.entities());
             if let Some((center, radius)) = wants_focus.then(around).flatten() {
                 self.orbit.focus(center, radius);
@@ -328,31 +327,6 @@ impl SceneView {
             hovered: ctx.selection.hovered().filter(is_alive),
         });
         request
-    }
-
-    /// Changes the way to draw, with one number for each.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The view.
-    /// * `response` - The view, with what the mouse does in it.
-    /// * `tool` - The current tool. `None` to select.
-    /// * `ctx` - What the panel can read and change.
-    fn mode_keys(&mut self, ui: &Ui, response: &Response, tool: Option<&Item>, ctx: &PanelContext) {
-        if !response.contains_pointer() {
-            return;
-        }
-        if is_pressed(ui, ctx.session, tool, Key::Num1) {
-            self.mode = None;
-        }
-        for mode in ctx.extensions.get::<ViewModes>() {
-            let mode = mode.call(|mode| (mode.key, mode.label.to_owned()));
-            if let Some((Some(key), label)) = mode
-                && is_pressed(ui, ctx.session, tool, key)
-            {
-                self.mode = Some(label);
-            }
-        }
     }
 
     /// The row of lists at the top left of the image. It scrolls when the view is narrow.
@@ -449,21 +423,50 @@ impl SceneView {
     /// * `ui` - Where to draw it.
     /// * `ctx` - What the panel can read and change.
     fn mode_menu(&mut self, ui: &mut Ui, ctx: &PanelContext) {
-        let modes = ctx.extensions.get::<ViewModes>();
-        let mut modes: Vec<_> = modes.filter_map(|mode| mode.call(ModeLine::of)).collect();
-        if modes.is_empty() {
-            return;
+        let modes = modes(ctx);
+        if modes.len() > 1 {
+            let button = view_list(ui, tr("Render"), tr(self.shown_mode(&modes)));
+            let button = button.on_hover_text(RENDER.symbol_or_name());
+            menu(&button, |ui| self.mode_lines(ui, &modes));
         }
-        modes.push(ModeLine::PROJECT);
+    }
+
+    /// The same list under the mouse, for its key.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `opens` - Whether to open it now.
+    /// * `ctx` - What the panel can read and change.
+    fn mode_menu_at_pointer(&mut self, ui: &Ui, opens: bool, ctx: &PanelContext) {
+        let modes = modes(ctx);
+        let opens = opens && modes.len() > 1;
+        let id = ui.scope_id().with("ways to draw");
+        menu_at_pointer(ui, id, opens, |ui| self.mode_lines(ui, &modes));
+    }
+
+    /// The label of the current way to draw.
+    ///
+    /// # Arguments
+    ///
+    /// * `modes` - All the ways to draw.
+    fn shown_mode(&self, modes: &[ModeLine]) -> &'static str {
         let is_current = |mode: &&ModeLine| self.mode.as_deref() == Some(mode.label);
         let shown = modes.iter().find(is_current);
-        let shown = shown.map_or(PROJECT_MODE, |mode| mode.label);
-        let button = view_list(ui, tr("Render"), tr(shown));
-        menu(&button, |ui| {
-            self.mode_entries(ui, &modes, ViewModeUse::Work, shown);
-            Entry::separator(ui);
-            self.mode_entries(ui, &modes, ViewModeUse::Check, shown);
-        });
+        shown.map_or(PROJECT_MODE, |mode| mode.label)
+    }
+
+    /// The ways to draw, with a line between each use.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The list.
+    /// * `modes` - All the ways to draw.
+    fn mode_lines(&mut self, ui: &mut Ui, modes: &[ModeLine]) {
+        let shown = self.shown_mode(modes);
+        self.mode_entries(ui, modes, ViewModeUse::Work, shown);
+        Entry::separator(ui);
+        self.mode_entries(ui, modes, ViewModeUse::Check, shown);
     }
 
     /// The ways to draw for the same use.
@@ -476,8 +479,7 @@ impl SceneView {
     /// * `shown` - The label of the current one.
     fn mode_entries(&mut self, ui: &mut Ui, modes: &[ModeLine], usage: ViewModeUse, shown: &str) {
         for mode in modes.iter().filter(|mode| mode.usage == usage) {
-            let key = mode.key.map_or("", |key| key.symbol_or_name());
-            let entry = Entry::new(tr(mode.label)).shortcut(key);
+            let entry = Entry::new(tr(mode.label));
             if entry.checked(mode.label == shown).show(ui).clicked() {
                 self.mode = (mode.label != PROJECT_MODE).then(|| mode.label.to_owned());
             }
@@ -872,12 +874,28 @@ fn select_clicked(ui: &Ui, ctx: &mut PanelContext, under: Option<Entity>) {
 /// # Arguments
 ///
 /// * `ui` - The view.
-/// * `session` - What the editor remembers.
+/// * `ctx` - What the panel can read.
 /// * `tool` - The current tool. `None` to select.
 /// * `key` - The key.
-fn is_pressed(ui: &Ui, session: &ResourceMap, tool: Option<&Item>, key: Key) -> bool {
-    let is_used = tool.and_then(|tool| tool.call(|tool| tool.uses_key(key, session)));
-    !is_used.unwrap_or(false) && is_shortcut_pressed(ui, key)
+fn is_pressed(ui: &Ui, ctx: &PanelContext, tool: Option<&Item>, key: Key) -> bool {
+    let view = ToolView {
+        world: ctx.world,
+        selection: ctx.selection,
+        session: ctx.session,
+        extensions: ctx.extensions,
+    };
+    is_shortcut_pressed(ui, key) && !tool.is_some_and(|tool| tools::reads(tool, &view, key))
+}
+
+/// Every way to draw, with the one of the project.
+///
+/// # Arguments
+///
+/// * `ctx` - What the panel can read.
+fn modes(ctx: &PanelContext) -> Vec<ModeLine> {
+    let modes = ctx.extensions.get::<ViewModes>();
+    let modes = modes.filter_map(|mode| mode.call(ModeLine::of));
+    modes.chain([ModeLine::PROJECT]).collect()
 }
 
 /// Gives the mouse and the keys to the game, while it runs.

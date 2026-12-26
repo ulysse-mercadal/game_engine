@@ -1,4 +1,3 @@
-use editor_api::egui::Key;
 use render_api::Pipeline;
 use std::sync::Arc;
 
@@ -12,8 +11,6 @@ pub struct ViewMode {
     /// What the user reads.
     pub label: &'static str,
     pub usage: ViewModeUse,
-    /// Selects it while the mouse is over the view.
-    pub key: Option<Key>,
     pub pipeline: Arc<Pipeline>,
 }
 

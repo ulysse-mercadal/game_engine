@@ -1,6 +1,5 @@
 //! Lists the ways to look at a scene in its view.
 
-use editor_api::egui::Key;
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
@@ -23,27 +22,22 @@ impl EditorPlugin for DebugViewEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
-        for (label, pipeline) in [
-            ("Solid", include_str!("solid.json")),
-            ("Material preview", include_str!("material_preview.json")),
+        let (work, check) = (ViewModeUse::Work, ViewModeUse::Check);
+        for (label, usage, pipeline) in [
+            ("Solid", work, include_str!("solid.json")),
+            (
+                "Material preview",
+                work,
+                include_str!("material_preview.json"),
+            ),
+            ("Unlit", check, include_str!("unlit.json")),
+            ("Wireframe", check, include_str!("wireframe.json")),
+            ("Normals", check, include_str!("normals.json")),
+            ("Depth", check, include_str!("depth.json")),
         ] {
             registrar.provide::<ViewModes>(Box::new(ViewMode {
                 label,
-                usage: ViewModeUse::Work,
-                key: None,
-                pipeline: read(pipeline),
-            }));
-        }
-        for (label, key, pipeline) in [
-            ("Unlit", Key::Num2, include_str!("unlit.json")),
-            ("Wireframe", Key::Num3, include_str!("wireframe.json")),
-            ("Normals", Key::Num4, include_str!("normals.json")),
-            ("Depth", Key::Num5, include_str!("depth.json")),
-        ] {
-            registrar.provide::<ViewModes>(Box::new(ViewMode {
-                label,
-                usage: ViewModeUse::Check,
-                key: Some(key),
+                usage,
                 pipeline: read(pipeline),
             }));
         }

@@ -12,3 +12,4 @@ workspace = true
 editor_api.workspace = true
 engine_api.workspace = true
 paint_types.workspace = true
+scene_editor_types.workspace = true

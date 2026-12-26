@@ -4833,6 +4833,7 @@ dependencies = [
  "editor_api",
  "engine_api",
  "paint_types",
+ "scene_editor_types",
 ]
 
 [[package]]

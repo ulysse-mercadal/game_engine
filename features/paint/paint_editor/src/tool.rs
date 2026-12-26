@@ -3,13 +3,13 @@ use crate::hand::{Hand, Painting, Place, Shown, to_vec};
 use crate::settings::{PaintSettings, Source};
 use crate::surface::{Scene, Surfaces, as_canvases};
 use crate::target::{Missing, Target};
-use editor_api::egui::{Align2, FontId, Key, Pos2, Ui, vec2};
+use editor_api::egui::{Align2, FontId, Key, Modifiers, Pos2, Ui, vec2};
 use editor_api::ui_kit::{Icon, Theme, tr};
-use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
+use paint_editor_types::BRUSH_KEYS;
 use paint_types::Canvas;
-use scene_editor_types::{Projection, ToolContext, ViewTool};
+use scene_editor_types::{Projection, ToolContext, ToolKey, ToolView, ViewTool};
 
 /// Paints on the selected object. A click on another object selects it.
 pub struct PaintTool;
@@ -39,8 +39,12 @@ impl ViewTool for PaintTool {
         Some(WORKSPACE)
     }
 
-    fn uses_key(&self, key: Key, _: &ResourceMap) -> bool {
-        [Key::F, Key::X].contains(&key)
+    fn keys(&self, _: &ToolView) -> Vec<ToolKey> {
+        let own = [
+            ToolKey::new(Modifiers::NONE, Key::X, "Swap the two colors"),
+            ToolKey::new(Modifiers::SHIFT, Key::X, "Take the color under the mouse"),
+        ];
+        BRUSH_KEYS.into_iter().chain(own).collect()
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {

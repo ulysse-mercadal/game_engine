@@ -1,6 +1,5 @@
 {
   " (changed)": " (modifié)",
-  "1 to 5": "1 à 5",
   "A file name cannot contain / \\ : * ? \" < > |, or start with a dot.": "Un nom de fichier ne peut pas contenir / \\ : * ? \" < > |, ni commencer par un point.",
   "A scene already has this name: it will be replaced.": "Une scène a déjà ce nom : elle sera remplacée.",
   "A value could not be restored: {error}": "Une valeur n'a pas pu revenir : {error}",

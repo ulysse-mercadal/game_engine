@@ -13,7 +13,7 @@
   "Ctrl + click on a bone paints this one instead": "Ctrl + clic sur un os pour peindre celui-ci",
   "Detach from the bones": "Détacher des os",
   "Draw": "Peindre",
-  "E adds a bone after the selected one": "E ajoute un os après celui qui est sélectionné",
+  "Shift+B adds a bone after the selected one": "Maj+B ajoute un os après celui qui est sélectionné",
   "Falloff": "Atténuation",
   "Make the mesh editable": "Rendre le maillage modifiable",
   "New bone": "Nouvel os",
