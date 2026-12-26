@@ -5,7 +5,7 @@ use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
 use render_api::Pipeline;
-use scene_editor_types::{ViewMode, ViewModes};
+use scene_editor_types::{ViewMode, ViewModeUse, ViewModes};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -22,15 +22,37 @@ impl EditorPlugin for DebugViewEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
-        for (label, key, pipeline) in [
-            ("Unlit", Key::Num2, include_str!("unlit.json")),
-            ("Wireframe", Key::Num3, include_str!("wireframe.json")),
-            ("Normals", Key::Num4, include_str!("normals.json")),
-            ("Depth", Key::Num5, include_str!("depth.json")),
+        for (label, help, key, pipeline) in [
+            (
+                "Unlit",
+                "Only the colors",
+                Key::Num2,
+                include_str!("unlit.json"),
+            ),
+            (
+                "Wireframe",
+                "Only the edges",
+                Key::Num3,
+                include_str!("wireframe.json"),
+            ),
+            (
+                "Normals",
+                "Where each face looks",
+                Key::Num4,
+                include_str!("normals.json"),
+            ),
+            (
+                "Depth",
+                "Light in front, dark far away",
+                Key::Num5,
+                include_str!("depth.json"),
+            ),
         ] {
             let pipeline = Pipeline::from_text(pipeline).expect("the pipeline is valid");
             registrar.provide::<ViewModes>(Box::new(ViewMode {
                 label,
+                help,
+                usage: ViewModeUse::Check,
                 key: Some(key),
                 pipeline: Arc::new(pipeline),
             }));

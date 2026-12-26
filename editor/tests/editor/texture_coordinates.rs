@@ -299,7 +299,7 @@ fn a_gesture_keeps_the_mouse_and_the_keys() {
     window.hover_at(outside);
     window.run_steps(2);
     press(&mut window, Modifiers::NONE, Key::Num2);
-    let menu = window.get_by_role_and_label(Role::ComboBox, "Mode de rendu");
+    let menu = window.get_by_role_and_label(Role::ComboBox, "Rendu");
     assert_eq!(menu.value().unwrap(), "Éclairé");
     click_at(&mut window, outside);
     assert_ne!(places(&window), before);
@@ -509,12 +509,12 @@ fn faces_are_chosen_in_the_view_then_unfolded_from_there() {
     no_message(&window);
 }
 
-/// The view has the tools of the workspace "Modeling" there, and thus what hides the things that they draw.
+/// The view has the tools of the workspace "Modeling" there, and thus the lists of what they do.
 #[test]
-fn what_is_seen_of_the_mesh_is_chosen_there_too() {
+fn the_lists_of_the_mesh_are_there_too() {
     let mut window = open_mesh(squares());
     let is_there = |window: &Window| {
-        let button = window.query_by_role_and_label(Role::ComboBox, "Affichage");
+        let button = window.query_by_role_and_label(Role::Button, "Sélection");
         button.is_some()
     };
     assert!(is_there(&window));

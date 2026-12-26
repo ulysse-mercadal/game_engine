@@ -36,7 +36,7 @@ fn symmetrize() -> OperationLook {
         .field(axis())
         .field(FieldLook::new("keeps", "Side to copy").variants(sides))
         .field(length("merge_closer_than", "Merge closer than").at_least(0.0))
-        .entry(OperationEntry::new("Make symmetric", &menus::MESH))
+        .entry(OperationEntry::new("Make symmetric", &menus::MIRROR))
 }
 
 fn snap_to_symmetry() -> OperationLook {
@@ -49,7 +49,7 @@ fn snap_to_symmetry() -> OperationLook {
         .field(axis())
         .field(FieldLook::new("follows", "Side that stays").variants(sides))
         .field(length("closer_than", "Closer than").at_least(0.0))
-        .entry(OperationEntry::new("Repair the symmetry", &menus::MESH))
+        .entry(OperationEntry::new("Repair the symmetry", &menus::MIRROR))
 }
 
 fn mirror() -> OperationLook {

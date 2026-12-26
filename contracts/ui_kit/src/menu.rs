@@ -1,9 +1,10 @@
-use crate::paint::{line_text, pill, text_width};
-use crate::{Icon, SMALL, Theme, size};
-use egui::containers::menu::{SubMenu, menu_style};
+use crate::paint::{line_text, text_width};
+use crate::{CHEVRON, Icon, SMALL, Theme, size};
+use egui::containers::menu::{MenuConfig, SubMenu, menu_style};
 use egui::{
     Align, Align2, FontId, Frame, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind,
-    Pos2, Rect, Response, Role, ScrollArea, Sense, SetOpenCommand, Ui, WidgetInfo, pos2, vec2,
+    Pos2, Rect, Response, Role, ScrollArea, Sense, SetOpenCommand, Stroke, Ui, UiKind, UiStackInfo,
+    Vec2, WidgetInfo, pos2, vec2,
 };
 
 /// Opens a menu below a button when it is clicked.
@@ -14,6 +15,24 @@ use egui::{
 /// * `content` - What draws the entries.
 pub fn menu(button: &Response, content: impl FnOnce(&mut Ui)) {
     show(Popup::menu(button), content);
+}
+
+/// Opens a menu below a button when it is clicked, for things that the user turns on and off. It stays open until
+/// they click beside it or press Escape.
+///
+/// # Arguments
+///
+/// * `button` - The button.
+/// * `content` - What draws the entries.
+pub fn menu_that_stays(button: &Response, content: impl FnOnce(&mut Ui)) {
+    let behavior = PopupCloseBehavior::CloseOnClickOutside;
+    let config = MenuConfig::new().close_behavior(behavior);
+    let info = UiStackInfo::new(UiKind::Menu);
+    let info = info.with_tag_value(MenuConfig::MENU_CONFIG_TAG, config);
+    let popup = Popup::menu(button).gap(4.0).info(info);
+    popup
+        .close_behavior(behavior)
+        .show(|ui| entries(ui, content));
 }
 
 /// Opens a menu where the right button of the mouse is clicked.
@@ -166,6 +185,11 @@ pub struct Entry<'a> {
     label: &'a str,
     icon: Option<Icon>,
     is_checked: bool,
+    /// Whether it is on, for one that the user turns on and off.
+    is_on: Option<bool>,
+    help: &'a str,
+    value: &'a str,
+    opens_menu: bool,
     shortcut: String,
     is_enabled: bool,
 }
@@ -185,6 +209,10 @@ impl<'a> Entry<'a> {
             label,
             icon: None,
             is_checked: false,
+            is_on: None,
+            help: "",
+            value: "",
+            opens_menu: false,
             shortcut: String::new(),
             is_enabled: true,
         }
@@ -207,6 +235,36 @@ impl<'a> Entry<'a> {
     /// * `is_checked` - Whether it is chosen.
     pub fn checked(mut self, is_checked: bool) -> Self {
         self.is_checked = is_checked;
+        self
+    }
+
+    /// Shows a round box, for something that is on or off whatever the other entries are.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_on` - Whether it is on.
+    pub fn toggle(mut self, is_on: bool) -> Self {
+        self.is_on = Some(is_on);
+        self
+    }
+
+    /// Writes what the entry is for, below the label.
+    ///
+    /// # Arguments
+    ///
+    /// * `help` - A few words.
+    pub fn help(mut self, help: &'a str) -> Self {
+        self.help = help;
+        self
+    }
+
+    /// Writes what is chosen in the menu that the entry opens.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The choice.
+    pub fn value(mut self, value: &'a str) -> Self {
+        self.value = value;
         self
     }
 
@@ -245,8 +303,9 @@ impl<'a> Entry<'a> {
     ///
     /// * `ui` - Where to draw. It is in a menu.
     /// * `content` - What draws the other entries.
-    pub fn show_menu(self, ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    pub fn show_menu(mut self, ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
         let ink = Theme::of(ui).muted;
+        self.opens_menu = true;
         let response = self.show(ui);
         let end = pos2(response.rect.right() - PADDING, response.rect.center().y);
         Icon::ChevronRight.paint(ui, end, SMALL, ink);
@@ -259,45 +318,135 @@ impl<'a> Entry<'a> {
     ///
     /// * `ui` - Where to draw.
     fn draw(&self, ui: &mut Ui) -> Response {
+        let (area, response) = ui.allocate_exact_size(self.space(ui), Sense::click());
+        response.widget_info(|| self.info());
         let theme = Theme::of(ui);
-        let (font, numbers) = (FontId::proportional(12.0), FontId::monospace(11.0));
-        let shortcut = match self.shortcut.is_empty() {
-            true => 0.0,
-            false => 24.0 + text_width(ui, &self.shortcut, numbers.clone()),
+        if self.is_enabled && (response.hovered() || response.has_focus()) {
+            let radius = size::MENU_ENTRY / 2.0;
+            ui.painter().rect_filled(area, radius, theme.hover);
+        }
+        let (ink, faint) = match self.is_enabled {
+            true => (theme.text, theme.muted),
+            false => (theme.disabled, theme.disabled),
         };
-        let content = ICON_SPACE + text_width(ui, self.label, font.clone()) + shortcut + PADDING;
+        self.mark(ui, pos2(area.left() + 17.0, area.center().y));
+        let label = area.with_min_x(area.left() + ICON_SPACE);
+        let (font, small) = (FontId::proportional(12.0), FontId::proportional(11.0));
+        let align = Align2::LEFT_CENTER;
+        if self.help.is_empty() {
+            line_text(ui, label, self.label, font, ink, align);
+        } else {
+            let (label, help) = label
+                .shrink2(vec2(0.0, 4.0))
+                .split_top_bottom_at_fraction(0.5);
+            line_text(ui, label, self.label, font, ink, align);
+            line_text(ui, help, self.help, small, faint, align);
+        }
+        let (right, font) = self.right();
+        let place = area.with_max_x(area.right() - self.right_margin());
+        line_text(ui, place, right, font, faint, Align2::RIGHT_CENTER);
+        response
+    }
+
+    /// The room that the entry takes.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    fn space(&self, ui: &Ui) -> Vec2 {
+        let label = text_width(ui, self.label, FontId::proportional(12.0));
+        let help = text_width(ui, self.help, FontId::proportional(11.0));
+        let (right, font) = self.right();
+        let right = match right.is_empty() {
+            true => self.right_margin(),
+            false => 24.0 + text_width(ui, right, font) + self.right_margin(),
+        };
+        let content = ICON_SPACE + label.max(help) + right;
         let width = match ui.is_sizing_pass() {
             true => content.max(140.0),
             false => ui.available_width().max(content),
         };
-        let space = vec2(width, size::MENU_ENTRY);
-        let (area, response) = ui.allocate_exact_size(space, Sense::click());
-        response.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::Button, self.is_enabled, self.label);
-            info.selected = self.is_checked.then_some(true);
-            info
-        });
-        if self.is_enabled && (response.hovered() || response.has_focus()) {
-            pill(ui, area, theme.hover);
+        let help = if self.help.is_empty() { 0.0 } else { 12.0 };
+        vec2(width, size::MENU_ENTRY + help)
+    }
+
+    /// What is written on the right, and how.
+    fn right(&self) -> (&str, FontId) {
+        match self.value.is_empty() {
+            true => (&self.shortcut, FontId::monospace(11.0)),
+            false => (self.value, FontId::proportional(12.0)),
         }
-        let ink = if self.is_enabled {
-            theme.text
-        } else {
-            theme.disabled
+    }
+
+    /// The room on the right of what is written there, with the arrow of the menu that opens.
+    fn right_margin(&self) -> f32 {
+        match self.opens_menu {
+            true => PADDING + 14.0,
+            false => PADDING,
+        }
+    }
+
+    /// What screen readers say.
+    fn info(&self) -> WidgetInfo {
+        let role = match self.is_on {
+            Some(_) => Role::CheckBox,
+            None => Role::Button,
         };
-        let mark = pos2(area.left() + 17.0, area.center().y);
-        if self.is_checked {
-            Icon::Check.paint(ui, mark, SMALL, theme.green_text);
-        } else if let Some(icon) = self.icon {
-            icon.paint(ui, mark, SMALL, ink);
+        let mut info = WidgetInfo::labeled(role, self.is_enabled, self.label);
+        info.selected = self.is_on.or(self.is_checked.then_some(true));
+        info
+    }
+
+    /// Draws what is on the left: whether the entry is chosen or on, or else its icon.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `center` - The middle.
+    fn mark(&self, ui: &Ui, center: Pos2) {
+        const RADIUS: f32 = 7.0;
+        let theme = Theme::of(ui);
+        match (self.is_on, self.icon) {
+            (Some(true), _) => {
+                ui.painter().circle_filled(center, RADIUS, theme.green);
+                Icon::Check.paint(ui, center, CHEVRON, theme.on_green);
+            }
+            (Some(false), _) => {
+                let line = Stroke::new(1.0, theme.outline);
+                ui.painter().circle_stroke(center, RADIUS - 0.5, line);
+            }
+            (None, _) if self.is_checked => {
+                Icon::Check.paint(ui, center, SMALL, theme.green_text);
+            }
+            (None, Some(icon)) => {
+                let ink = match self.is_enabled {
+                    true => theme.text,
+                    false => theme.disabled,
+                };
+                icon.paint(ui, center, SMALL, ink);
+            }
+            (None, None) => {}
         }
-        let label = area.with_min_x(area.left() + ICON_SPACE);
-        line_text(ui, label, self.label, font, ink, Align2::LEFT_CENTER);
-        let right = area.with_max_x(area.right() - PADDING);
-        let color = if self.is_enabled { theme.muted } else { ink };
-        let align = Align2::RIGHT_CENTER;
-        line_text(ui, right, &self.shortcut, numbers, color, align);
-        response
+    }
+
+    /// Writes what a menu is for, or the title of a group of entries.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `text` - A few words.
+    pub fn title(ui: &mut Ui, text: &str) {
+        let font = FontId::proportional(11.0);
+        let content = text_width(ui, text, font.clone()) + 2.0 * PADDING;
+        let width = match ui.is_sizing_pass() {
+            true => content,
+            false => ui.available_width().max(content),
+        };
+        let (area, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+        let area = area.shrink2(vec2(PADDING, 0.0));
+        let ink = Theme::of(ui).muted;
+        line_text(ui, area, text, font, ink, Align2::LEFT_CENTER);
     }
 
     /// Draws a line between two groups of entries.

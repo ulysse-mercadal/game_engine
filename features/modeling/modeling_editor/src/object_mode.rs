@@ -2,12 +2,13 @@
 
 use crate::add_mesh::add_by_key;
 use crate::keys::{self, is_pressed};
-use crate::menus::{Line, bar, button, buttons, entries, menus_at_pointer, shortcuts};
+use crate::lists::Asked;
+use crate::menus::{Line, menus_at_pointer, shortcuts};
 use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::{Kind, ObjectDrag};
 use crate::state::Modeling;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
-use editor_api::ui_kit::{Entry, Icon, menu, tr};
+use editor_api::ui_kit::Icon;
 use modeling_editor_types::{WorkOn, menus};
 use scene_editor_types::{DeleteObjects, DuplicateObjects, ToolContext};
 
@@ -76,7 +77,7 @@ pub const OBJECT_ENTRIES: [ObjectEntry; 6] = [
     },
 ];
 
-/// Adds and changes objects, from the bar, the keys or a menu. The view selects them by
+/// Adds and changes objects, from the lists, the keys or a menu. The view selects them by
 /// itself.
 ///
 /// # Arguments
@@ -85,27 +86,22 @@ pub const OBJECT_ENTRIES: [ObjectEntry; 6] = [
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
 /// * `is_over` - Whether the mouse is over the view, and the keys are for it.
-pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, is_over: bool) {
+/// * `asked` - What the user clicked in a list.
+pub fn change_objects(
+    ui: &mut Ui,
+    ctx: &mut ToolContext,
+    state: &mut Modeling,
+    is_over: bool,
+    asked: Option<Asked>,
+) {
     add_by_key(ui, ctx, None, is_over);
     let mut lines = Line::all(Vec::new(), ctx.extensions, WorkOn::Objects);
     lines.retain(|line| !line.is_in(&menus::ADD));
-    let mut bar = bar(ui, ctx);
-    let all = lines.iter().cloned();
-    let (of_object, others): (Vec<_>, Vec<_>) = all.partition(|line| line.is_in(&menus::OBJECT));
-    let mut chosen = buttons(&mut bar, &others);
-    let mut asked = None;
-    if !ctx.selection.entities().is_empty() {
-        menu(&button(&mut bar, menus::OBJECT.label), |ui| {
-            for entry in &OBJECT_ENTRIES {
-                let line = Entry::new(tr(entry.label)).icon(entry.icon);
-                let line = line.shortcut(keys::name(ui, entry.shortcuts));
-                if line.show(ui).clicked() {
-                    asked = Some((entry.action, entry.label));
-                }
-            }
-            chosen = entries(ui, &of_object, menus::OBJECT.id).or(chosen.take());
-        });
-    }
+    let (chosen, asked) = match asked {
+        Some(Asked::Line(line)) => (Some(line), None),
+        Some(Asked::Object(action, label)) => (None, Some((action, label))),
+        None => (None, None),
+    };
     if is_over {
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
     }

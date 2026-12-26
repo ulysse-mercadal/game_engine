@@ -3,12 +3,12 @@
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use editor_api::egui::{Id, Ui};
-use editor_api::ui_kit::{Icon, Number, Property, check_row, number, section, tr, window_below};
+use editor_api::ui_kit::{Entry, Number, Property, number, tr};
 use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, PanelContext};
 use engine_api::ecs::{Component, Resource};
 use modeling_editor_types::MODELING;
 use modeling_types::MeshDetails;
-use scene_editor_types::{ViewButton, view_menu_button, view_toggle};
+use scene_editor_types::ViewDisplay;
 
 /// What the user wants to see. It is in the session.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -99,7 +99,6 @@ const COUNTS: Toggle = Toggle {
     asked: |it| &mut it.counts,
 };
 
-/// It has a button in the view.
 const LESSONS: Toggle = Toggle {
     name: "lessons",
     label: "Example of the tool",
@@ -195,18 +194,17 @@ fn toggles() -> impl Iterator<Item = &'static Toggle> {
 }
 
 impl Toggle {
-    /// A box to check.
+    /// A line that is on or off.
     ///
     /// # Arguments
     ///
-    /// * `ui` - The window.
+    /// * `ui` - The list.
     /// * `display` - What is shown now.
     /// * `change` - Gets what the user changes.
     fn ui(&self, ui: &mut Ui, display: &mut Display, change: &mut ChangeDisplay) {
-        let label = tr(self.label);
         let is_shown = *(self.shown)(display);
-        let field = |ui: &mut Ui| check_row(ui, label, is_shown);
-        if Property::new(label).show(ui, field).0 {
+        let entry = Entry::new(tr(self.label)).toggle(is_shown);
+        if entry.show(ui).clicked() {
             *(self.asked)(change) = Some(!is_shown);
         }
     }
@@ -244,31 +242,19 @@ pub fn action() -> ActionLook<ChangeDisplay> {
     look.field(FieldLook::new("normal_length", LENGTH).unit("m"))
 }
 
-/// Shows or hides the examples of the tools. What the user chose stays the next times that they open the editor.
-pub struct LessonButton;
-
-impl ViewButton for LessonButton {
-    fn order(&self) -> i32 {
-        90
-    }
-
-    fn workspace(&self) -> Option<&str> {
-        Some(MODELING)
-    }
-
-    fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        if ctx.session.get::<KeptLessons>().is_none() {
-            ctx.session.insert(KeptLessons);
-            let kept = ui.data_mut(|data| data.get_persisted(kept_lessons()));
-            let shown = &mut ctx.session.get_or_default::<Display>().lessons;
-            *shown = kept.unwrap_or(*shown);
-        }
-        let is_shown = ctx.session.get_or_default::<Display>().lessons;
-        let mut is_on = is_shown;
-        view_toggle(ui, Icon::Help, tr(LESSONS.label), &mut is_on);
-        if is_on != is_shown {
-            show_lessons(ui, ctx, is_on);
-        }
+/// Reads whether the user wants the examples of the tools, once. What they chose stays the next times that they
+/// open the editor.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the editor.
+/// * `ctx` - What has the choice.
+pub fn read_kept_lessons(ui: &Ui, ctx: &mut PanelContext) {
+    if ctx.session.get::<KeptLessons>().is_none() {
+        ctx.session.insert(KeptLessons);
+        let kept = ui.data_mut(|data| data.get_persisted(kept_lessons()));
+        let shown = &mut ctx.session.get_or_default::<Display>().lessons;
+        *shown = kept.unwrap_or(*shown);
     }
 }
 
@@ -297,10 +283,10 @@ pub fn show_lessons(ui: &Ui, ctx: &mut PanelContext, is_on: bool) {
     });
 }
 
-/// Opens the window where the user chooses what they see.
-pub struct DisplayButton;
+/// What the user can see of the mesh that they edit, in the list of what is drawn over the scene.
+pub struct DisplayEntries;
 
-impl ViewButton for DisplayButton {
+impl ViewDisplay for DisplayEntries {
     fn order(&self) -> i32 {
         10
     }
@@ -310,37 +296,36 @@ impl ViewButton for DisplayButton {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
+        const WIDTH: f32 = 210.0;
         let mut display = *ctx.session.get_or_default::<Display>();
         let mut change = ChangeDisplay::default();
-        let label = tr(LABEL);
-        let button = view_menu_button(ui, Icon::Visible, label, label);
-        window_below(&button, |ui| window(ui, &mut display, &mut change));
+        COUNTS.ui(ui, &mut display, &mut change);
+        LESSONS.ui(ui, &mut display, &mut change);
+        Entry::separator(ui);
+        for (title, toggles) in GROUPS {
+            let mut shown = toggles.iter().map(|it| *(it.shown)(&mut display));
+            let count = shown.by_ref().filter(|is_shown| *is_shown).count();
+            let value = if count == 0 {
+                String::new()
+            } else {
+                count.to_string()
+            };
+            Entry::new(tr(title)).value(&value).show_menu(ui, |ui| {
+                ui.set_max_width(WIDTH);
+                for toggle in toggles {
+                    toggle.ui(ui, &mut display, &mut change);
+                }
+                if title == NORMALS {
+                    change.normal_length = length(ui, display.details.normal_length);
+                }
+            });
+        }
+        if let Some(is_on) = change.lessons.take() {
+            show_lessons(ui, ctx, is_on);
+        }
         if change != ChangeDisplay::default() {
             ctx.commands.act(&change);
         }
-    }
-}
-
-/// The options.
-///
-/// # Arguments
-///
-/// * `ui` - The window.
-/// * `display` - What is shown now.
-/// * `change` - Gets what the user changes.
-fn window(ui: &mut Ui, display: &mut Display, change: &mut ChangeDisplay) {
-    const WIDTH: f32 = 280.0;
-    ui.set_width(WIDTH);
-    COUNTS.ui(ui, display, change);
-    for (title, toggles) in GROUPS {
-        section(ui, Id::unique(title), tr(title), 0.0, |ui| {
-            for toggle in toggles {
-                toggle.ui(ui, display, change);
-            }
-            if title == NORMALS {
-                change.normal_length = length(ui, display.details.normal_length);
-            }
-        });
     }
 }
 
@@ -348,7 +333,7 @@ fn window(ui: &mut Ui, display: &mut Display, change: &mut ChangeDisplay) {
 ///
 /// # Arguments
 ///
-/// * `ui` - The window.
+/// * `ui` - The list.
 /// * `now` - The length.
 fn length(ui: &mut Ui, now: f32) -> Option<f32> {
     let look = Number {
