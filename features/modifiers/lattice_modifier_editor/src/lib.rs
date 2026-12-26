@@ -54,10 +54,14 @@ fn look() -> ComponentLook {
 
 /// How the operation that makes a cage is shown.
 fn make_cage() -> OperationLook {
-    let count = |name, label| FieldLook::new(name, label).limits(2.0, 64.0);
+    let count = |name, label| FieldLook::new(name, label).limits(2.0, 32.0);
     OperationLook::new(add::MAKE_CAGE)
         .field(count("columns", "Points along X"))
         .field(count("rows", "Points along Y"))
         .field(count("layers", "Points along Z"))
-        .entry(OperationEntry::new("Cage", &menus::ADD).icon(Icon::Cage))
+        .entry(
+            OperationEntry::new("Cage", &menus::ADD)
+                .icon(Icon::Cage)
+                .for_objects(),
+        )
 }

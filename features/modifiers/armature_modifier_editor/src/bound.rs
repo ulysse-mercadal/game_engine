@@ -25,12 +25,11 @@ pub struct BoundBone {
 }
 
 impl BoundModifier for BoundArmature {
+    const TARGET: &'static str = "skeleton";
+    const REST: &'static str = "bones";
+
     fn target(&self) -> Option<Entity> {
         self.skeleton
-    }
-
-    fn is_bound(&self) -> bool {
-        !self.bones.is_empty()
     }
 
     fn bind(&mut self, target: &BindTarget) -> Result<(), ActionError> {
@@ -57,5 +56,13 @@ impl BoundModifier for BoundArmature {
 
     fn release(&mut self) {
         self.bones.clear();
+    }
+
+    fn move_rest(&mut self, by: Affine3A) {
+        for bone in &mut self.bones {
+            bone.rest = by * bone.rest;
+            let ends = bone.ends.iter_mut();
+            ends.for_each(|end| *end = by.transform_point3(*end));
+        }
     }
 }

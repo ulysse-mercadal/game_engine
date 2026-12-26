@@ -1,12 +1,14 @@
 use crate::targets::several_with_mesh;
 use crate::{line, provide, shortcut};
 use bevy_reflect::Reflect;
+use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
-use engine_api::{CommandError, DespawnAll};
-use modeling_editor_types::{InSteps, Steps, ancestors, menus};
+use engine_api::{CommandError, DespawnAll, SetComponent};
+use modeling_editor_types::{InSteps, ModifierBinding, Steps, ancestors, menus};
+use vertex_points_types::VertexPoint;
 
 /// Adds the tool.
 ///
@@ -45,9 +47,10 @@ impl Action for Join {
         let Some(last) = objects.pop() else {
             return Ok(());
         };
+        let bindings = ModifierBinding::all(ctx.extensions);
         let change = InSteps {
             objects: vec![last],
-            change: move |steps: &mut Steps| join(steps, &objects, last),
+            change: move |steps: &mut Steps| join(steps, &objects, last, &bindings),
         };
         ctx.commands.run(tr("Join"), change);
         Ok(())
@@ -61,7 +64,14 @@ impl Action for Join {
 /// * `steps` - What makes the changes.
 /// * `objects` - Those that leave.
 /// * `last` - The one that stays.
-fn join(steps: &mut Steps, objects: &[Entity], last: Entity) -> Result<(), CommandError> {
+/// * `bindings` - How modifiers remember other objects.
+fn join(
+    steps: &mut Steps,
+    objects: &[Entity],
+    last: Entity,
+    bindings: &[ModifierBinding],
+) -> Result<(), CommandError> {
+    move_points(steps, objects, last)?;
     let old_place = steps.place(last);
     empty(steps, objects, last)?;
     let place = steps.place(last);
@@ -74,12 +84,45 @@ fn join(steps: &mut Steps, objects: &[Entity], last: Entity) -> Result<(), Comma
         true => stored.mesh.as_ref().clone(),
         false => stored.mesh.placed(to_last * old_place),
     };
+    if place != old_place {
+        steps.move_bound(last, to_last * old_place, bindings)?;
+    }
     for object in objects {
         let mesh = steps.mesh(*object)?.mesh;
         joined = joined.joined(&mesh, to_last * steps.place(*object));
     }
     steps.replace(&stored.path, joined)?;
     steps.run(DespawnAll(objects.to_vec())).map(drop)
+}
+
+/// Gives their new numbers to the vertices that points are on: those of each object come after the ones
+/// before.
+///
+/// # Arguments
+///
+/// * `steps` - What makes the changes.
+/// * `objects` - Those that leave.
+/// * `last` - The one that stays, whose vertices are the first ones.
+fn move_points(steps: &mut Steps, objects: &[Entity], last: Entity) -> Result<(), CommandError> {
+    let mut before = steps.mesh(last)?.mesh.count(Domain::Vertex) as u32;
+    for object in objects {
+        for child in steps.children(*object) {
+            let point = steps
+                .world
+                .get::<VertexPoint>(child)
+                .map(|point| point.clone());
+            let Some(mut point) = point else {
+                continue;
+            };
+            point
+                .vertices
+                .iter_mut()
+                .for_each(|vertex| *vertex += before);
+            steps.run(SetComponent::new(child, &point))?;
+        }
+        before += steps.mesh(*object)?.mesh.count(Domain::Vertex) as u32;
+    }
+    Ok(())
 }
 
 /// Takes what is below objects that leave, and puts it below the one that stays. This one goes out

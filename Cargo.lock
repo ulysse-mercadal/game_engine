@@ -4535,6 +4535,7 @@ dependencies = [
  "modeling_types",
  "scene_editor_types",
  "scene_types",
+ "vertex_points_types",
 ]
 
 [[package]]

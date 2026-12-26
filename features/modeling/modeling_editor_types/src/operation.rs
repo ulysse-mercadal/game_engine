@@ -44,6 +44,8 @@ pub struct OperationEntry {
     pub click: Option<(PointerButton, Modifiers)>,
     /// Only while the user selects these elements.
     pub selects: Option<Domain>,
+    /// Only to add an object, and not while the user edits a mesh.
+    pub is_for_objects: bool,
     /// The settings that are not the usual ones.
     pub preset: Vec<(&'static str, Value)>,
     /// Whether the user moves the mouse to choose the settings, then clicks.
@@ -271,6 +273,7 @@ impl OperationEntry {
             shortcuts: Vec::new(),
             click: None,
             selects: None,
+            is_for_objects: false,
             preset: Vec::new(),
             follows_mouse: false,
             target: None,
@@ -310,6 +313,13 @@ impl OperationEntry {
     #[must_use]
     pub fn shortcut(mut self, modifiers: Modifiers, key: Key) -> Self {
         self.shortcuts.push(KeyboardShortcut::new(modifiers, key));
+        self
+    }
+
+    /// See [`is_for_objects`](Self::is_for_objects).
+    #[must_use]
+    pub fn for_objects(mut self) -> Self {
+        self.is_for_objects = true;
         self
     }
 

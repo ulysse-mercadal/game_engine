@@ -7,8 +7,8 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity, World};
 use engine_api::{CommandError, SetComponent};
-use glam::{DVec3, Vec3};
-use modeling_editor_types::{Cursor, InSteps, OperationMenu, Steps, menus};
+use glam::{Affine3A, DVec3, Vec3};
+use modeling_editor_types::{Cursor, InSteps, ModifierBinding, OperationMenu, Steps, menus};
 use scene_types::Transform;
 use std::collections::HashSet;
 
@@ -76,12 +76,14 @@ impl Action for SetOrigin {
         let objects = ctx.objects(&self.objects)?;
         let cursor = ctx.session.get_or_default::<Cursor>().0;
         let (changed, to) = (with_mesh(ctx, &self.objects)?, self.to);
+        let bindings = ModifierBinding::all(ctx.extensions);
         let change = move |steps: &mut Steps| {
             let mut done = HashSet::new();
             for object in changed {
                 let path = steps.mesh(object)?.path;
                 if done.insert(path) {
-                    set_origin(steps, object, to, cursor)?;
+                    let origin = Origin { to, cursor };
+                    origin.set(steps, object, &bindings)?;
                 }
             }
             Ok(())
@@ -92,43 +94,52 @@ impl Action for SetOrigin {
     }
 }
 
-/// Changes the origin of an object, and of the others that have the same mesh.
-///
-/// # Arguments
-///
-/// * `steps` - What makes the changes.
-/// * `object` - The object.
-/// * `to` - Where the origin goes.
-/// * `cursor` - Where the cursor is in the world.
-fn set_origin(
-    steps: &mut Steps,
-    object: Entity,
+/// Where the origin of an object goes.
+struct Origin {
     to: OriginTo,
+    /// Where the cursor is in the world.
     cursor: Vec3,
-) -> Result<(), CommandError> {
-    let stored = steps.mesh(object)?;
-    let origin = match to {
-        OriginTo::Middle | OriginTo::MeshToOrigin => middle(&stored.mesh),
-        OriginTo::Mass => center_of_mass(&stored.mesh),
-        OriginTo::Cursor => steps.place(object).inverse().transform_point3(cursor),
-    };
-    if !origin.is_finite() {
-        return Err(CommandError::new("the object is flat"));
-    }
-    let mut mesh = stored.mesh.as_ref().clone();
-    let places = mesh.positions_mut().iter_mut();
-    places.for_each(|place| *place -= origin);
-    steps.replace(&stored.path, mesh)?;
-    if to == OriginTo::MeshToOrigin {
-        return Ok(());
-    }
-    for user in users(steps.world, &stored.path) {
-        shift(steps, user, |place| place.rotation * (place.scale * origin))?;
-        for child in steps.children(user) {
-            shift(steps, child, |_| -origin)?;
+}
+
+impl Origin {
+    /// Changes the origin of an object, and of the others that have the same mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `steps` - What makes the changes.
+    /// * `object` - The object.
+    /// * `bindings` - How modifiers remember other objects.
+    fn set(
+        &self,
+        steps: &mut Steps,
+        object: Entity,
+        bindings: &[ModifierBinding],
+    ) -> Result<(), CommandError> {
+        let stored = steps.mesh(object)?;
+        let origin = match self.to {
+            OriginTo::Middle | OriginTo::MeshToOrigin => middle(&stored.mesh),
+            OriginTo::Mass => center_of_mass(&stored.mesh),
+            OriginTo::Cursor => steps.place(object).inverse().transform_point3(self.cursor),
+        };
+        if !origin.is_finite() {
+            return Err(CommandError::new("the object is flat"));
         }
+        let mut mesh = stored.mesh.as_ref().clone();
+        let places = mesh.positions_mut().iter_mut();
+        places.for_each(|place| *place -= origin);
+        steps.replace(&stored.path, mesh)?;
+        if self.to == OriginTo::MeshToOrigin {
+            return Ok(());
+        }
+        for user in users(steps.world, &stored.path) {
+            steps.move_bound(user, Affine3A::from_translation(-origin), bindings)?;
+            shift(steps, user, |place| place.rotation * (place.scale * origin))?;
+            for child in steps.children(user) {
+                shift(steps, child, |_| -origin)?;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Moves an object from its parent. It keeps its rotation and its scale.
@@ -216,7 +227,6 @@ fn is_closed(mesh: &EditMesh) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Affine3A;
     use mesh_testing::{cube, grid};
 
     #[test]

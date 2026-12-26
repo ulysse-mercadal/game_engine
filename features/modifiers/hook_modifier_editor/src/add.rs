@@ -18,8 +18,11 @@ use serde_json::json;
 use std::sync::Arc;
 
 const HOOKS: OperationMenu = OperationMenu::new("modeling.hooks", "Hooks", 32)
-    .opened_with(&[KeyboardShortcut::new(Modifiers::COMMAND, Key::H)])
+    .opened_with(&[KeyboardShortcut::new(Modifiers::CTRL, Key::H)])
     .inside(&menus::VERTEX);
+
+const TO_NEW: &str = "Hook to a new object";
+const TO_SELECTED: &str = "Hook to the other selected object";
 
 /// The operation that puts what is selected in a group.
 const ASSIGN: &str = "mesh.assign_group";
@@ -30,15 +33,12 @@ const ASSIGN: &str = "mesh.assign_group";
 ///
 /// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
-    registrar.action(ActionLook::<AddHook>::new("Hook to a new object"));
+    registrar.action(ActionLook::<AddHook>::new(TO_NEW));
     let to_selected = AddHook {
         uses_selected: true,
         ..AddHook::default()
     };
-    let lines = [
-        ("Hook to a new object", AddHook::default()),
-        ("Hook to the other selected object", to_selected),
-    ];
+    let lines = [(TO_NEW, AddHook::default()), (TO_SELECTED, to_selected)];
     for (label, action) in lines {
         let line = MenuAction::new(label, &HOOKS, action).only_on(WorkOn::Mesh);
         registrar.provide::<MenuActions>(Box::new(line));
@@ -79,7 +79,12 @@ impl Action for AddHook {
         let middle = middle(&target.mesh)?;
         let other = self.other(ctx, object)?;
         let name = other.and_then(|other| Some(ctx.world.get::<Name>(other)?.0.clone()));
-        let name = name.unwrap_or_else(|| tr("Hook").to_owned());
+        let hook = tr("Hook");
+        let name = name.map_or_else(|| hook.to_owned(), |name| format!("{hook} {name}"));
+        let label = match other {
+            Some(_) => TO_SELECTED,
+            None => TO_NEW,
+        };
         let group = free_name(target.mesh.weights().groups(), &name);
         let hooked = Hooked {
             name,
@@ -91,7 +96,7 @@ impl Action for AddHook {
             objects: vec![object],
             change: move |steps: &mut Steps| hooked.hook(steps, object),
         };
-        ctx.commands.run(tr("Hook to a new object"), change);
+        ctx.commands.run(tr(label), change);
         Ok(())
     }
 }

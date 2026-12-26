@@ -18,7 +18,7 @@ mod start_motion;
 mod steps;
 
 pub use actions::MakeMeshEditable;
-pub use binding::{BindTarget, BoundModifier, ModifierBinding, ModifierBindings};
+pub use binding::{BindTarget, BoundModifier, ModifierBinding, ModifierBindings, with_settings};
 pub use cursor::{CopiedNormal, Cursor};
 pub use kept::KeptSettings;
 pub use last::LastOperation;
@@ -29,7 +29,7 @@ pub use mesh_tool::{
     ToolStep,
 };
 pub use modifier::{ModifierLook, ModifierLooks, fade_field};
-pub use operate::{AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts};
+pub use operate::{AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts, new_mesh};
 pub use operation::{
     Given, OperationEntry, OperationLook, OperationLooks, OperationMenu, Target, menus,
 };
