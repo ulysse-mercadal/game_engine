@@ -1,4 +1,4 @@
-use crate::{GpuImage, GpuMaterial, ImageKey, Level, MaterialKey};
+use crate::{GpuImage, GpuMaterial, ImageKey, Level, MaterialKey, Occluder};
 use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::{Entity, Resource};
 use glam::Vec3;
@@ -50,8 +50,10 @@ pub struct Batch {
     pub material: Arc<GpuMaterial>,
     /// Which part of [`SceneMeshes::instances`].
     pub instances: Range<u32>,
-    /// Those that the eye may see. The others can still have a shadow.
+    /// Those that are in the image, even behind others. The rest can still have a shadow.
     pub visible: Vec<Range<u32>>,
+    /// Those that the eye may see: the ones above, without most of those that others hide.
+    pub shown: Vec<Range<u32>>,
     /// A negative scale turned them inside out, so the front of their triangles is on
     /// the other side.
     pub mirrored: bool,
@@ -66,6 +68,8 @@ pub struct GpuMesh {
     pub index_count: u32,
     /// The whole mesh, then its lighter versions. Empty while there are none.
     pub levels: Arc<[Level]>,
+    /// What it hides. `None` if that is not known.
+    pub occluder: Option<Arc<Occluder>>,
     /// Around the vertices.
     pub bounds: Sphere,
     /// The [origin](engine_api::Assets::origin) of the asset, which stays the same while its vertices change in
