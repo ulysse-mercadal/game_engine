@@ -12,6 +12,7 @@ use engine_api::ecs::{Component, Entity};
 use glam::{Vec2, Vec3};
 use sculpt_editor_types::{AreaShape, AreaTool, area_tools};
 use sculpt_types::{Area, AreaInput, AreaStart, Outline, SculptSymmetry};
+use std::sync::Arc;
 
 /// Does something to the part of a sculpture that is behind an outline, such as protecting it. It goes through the whole
 /// mesh, however far its surface is.
@@ -162,8 +163,8 @@ impl SculptArea {
             ..start
         });
         let options: Vec<_> = self.options.iter().map(|it| *it as usize).collect();
-        let work = move |mesh: &EditMesh, topology: &Topology| {
-            let mut mesh = mesh.clone();
+        let work = move |mesh: &Arc<EditMesh>, topology: &Arc<Topology>| {
+            let mut mesh = EditMesh::clone(mesh);
             let object = edited(&mut mesh, topology, |sculpture| {
                 (tool.change)(&AreaInput {
                     sculpture,

@@ -6,7 +6,7 @@ use edit_mesh_types::{
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, Prepared};
 use engine_api::ecs::{Entity, Resource};
-use engine_api::{Assets, SetComponent, Task};
+use engine_api::{Assets, ResourceMap, SetComponent, Task};
 use modeling_editor_types::{InSteps, Steps};
 use modeling_types::free_path;
 use scene_types::Name;
@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 /// Makes the new sculpture from the old mesh, and from what is around each of its elements. Or says why it cannot, with
 /// a sentence to translate.
-pub type Work = Box<dyn FnOnce(&EditMesh, &Topology) -> Result<Changed, &'static str> + Send>;
+pub type Work =
+    Box<dyn FnOnce(&Arc<EditMesh>, &Arc<Topology>) -> Result<Changed, &'static str> + Send>;
 
 /// What a sculpture becomes.
 #[derive(Clone)]
@@ -45,6 +46,47 @@ struct Ready {
     after: Result<Changed, &'static str>,
 }
 
+impl Ready {
+    /// Whether it is what an action does to an object now.
+    ///
+    /// # Arguments
+    ///
+    /// * `action` - The action.
+    /// * `target` - The object.
+    fn is_for<A: Action + PartialEq>(&self, action: &A, target: &Target) -> bool {
+        self.action.downcast_ref() == Some(action)
+            && self.object == target.object
+            && Arc::ptr_eq(&self.before, &target.mesh)
+    }
+}
+
+/// Keeps what an action does, for it not to compute it again: the user already saw it.
+///
+/// # Arguments
+///
+/// * `session` - Where the action finds it.
+/// * `action` - The action, that comes next.
+/// * `object` - What it changes.
+/// * `before` - The mesh of this object.
+/// * `after` - What it becomes.
+pub fn know<A: Action + Clone + Sync>(
+    session: &mut ResourceMap,
+    action: &A,
+    object: Entity,
+    before: Arc<EditMesh>,
+    after: &EditMesh,
+) {
+    session.insert(Ready {
+        action: Box::new(action.clone()),
+        object,
+        before,
+        after: Ok(Changed {
+            mesh: after.clone(),
+            object: None,
+        }),
+    });
+}
+
 impl Job {
     /// Starts the work in the background, for [`finish`](Self::finish) not to wait.
     ///
@@ -69,6 +111,17 @@ impl Job {
         })
     }
 
+    /// Whether the result of an action is known already, for it not to be prepared.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What runs the action.
+    /// * `action` - The action.
+    pub fn is_ready<A: Action + PartialEq>(&self, ctx: &ActionContext, action: &A) -> bool {
+        let ready = ctx.session.get::<Ready>();
+        ready.is_some_and(|ready| ready.is_for(action, &self.target))
+    }
+
     /// Changes the mesh of the scene, with what was prepared if it is still for the same mesh.
     ///
     /// # Arguments
@@ -90,14 +143,9 @@ impl Job {
             work,
         } = self;
         let ready = ctx.session.remove::<Ready>();
-        let is_it = |it: &Ready| {
-            it.action.downcast_ref() == Some(action)
-                && it.object == target.object
-                && Arc::ptr_eq(&it.before, &target.mesh)
-        };
-        let changed = match ready.filter(is_it) {
+        let changed = match ready.filter(|ready| ready.is_for(action, &target)) {
             Some(ready) => ready.after,
-            None => work(&target.mesh, &Topology::new(&target.mesh)),
+            None => work(&target.mesh, &Arc::new(Topology::new(&target.mesh))),
         };
         let Changed { mesh, object } = changed.map_err(|reason| ActionError::new(tr(reason)))?;
         if let Some(piece) = object {
@@ -152,8 +200,7 @@ fn divide(ctx: &mut ActionContext, label: &str, target: &Target, rest: EditMesh,
 ///
 /// * `mesh` - The mesh.
 /// * `topology` - What is around each element of the mesh.
-/// * `edit` - Says what it becomes. It is given what the sculpture is, without a face that the user points at and with a
-///   seed of 0.
+/// * `edit` - Says what it becomes, see [`read`].
 ///
 /// # Errors
 ///
@@ -163,9 +210,21 @@ pub fn edited(
     topology: &Topology,
     edit: impl FnOnce(SculptInput) -> Result<SculptEdit, &'static str>,
 ) -> Result<Option<EditMesh>, &'static str> {
+    let edit = read(mesh, topology, edit)?;
+    Ok(apply(mesh, topology, edit))
+}
+
+/// Gives what a sculpture is, without a face that the user points at, with a seed and a thickness of 0.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - What is around each element of the mesh.
+/// * `use_it` - What needs it.
+pub fn read<T>(mesh: &EditMesh, topology: &Topology, use_it: impl FnOnce(SculptInput) -> T) -> T {
     let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
     let hidden = hidden.map_or_else(|| vec![false; mesh.count(Domain::Face)], <[bool]>::to_vec);
-    let edit = edit(SculptInput {
+    use_it(SculptInput {
         mesh,
         topology,
         mask: &mask_of(mesh),
@@ -174,8 +233,7 @@ pub fn edited(
         face: None,
         seed: 0,
         thickness: 0.0,
-    })?;
-    Ok(apply(mesh, topology, edit))
+    })
 }
 
 /// Changes a mesh. What is put away keeps its mask. Returns what goes in another object, if something does.

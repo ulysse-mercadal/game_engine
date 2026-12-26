@@ -19,6 +19,7 @@ mod painting;
 mod properties;
 mod scenes;
 mod sculpt_areas;
+mod sculpt_filters;
 mod sculpting;
 mod selection;
 mod shortcuts;

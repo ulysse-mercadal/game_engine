@@ -264,6 +264,11 @@ closed, except to join a volume.
 A plugin adds such a tool with the extension point `SculptAreaTools`, and the ones that come with the editor are in
 `sculpt_areas_editor`.
 
+The tool `Filter` changes the shape of the whole mesh: it smooths, evens the faces, inflates, or brings out the details.
+Dragging to the right makes it stronger, dragging to the left does the opposite for the filters that have one, and
+Escape gives it up. It leaves what is protected or hidden. A plugin adds one with the extension point `SculptFilters`,
+and the ones that come with the editor are in `sculpt_filters_editor`.
+
 The block `Automatic protection` of the brush keeps a part of the surface for as long as a stroke lasts, without a mask:
 only the part of the mesh or the group where the stroke starts, the borders, the hollows or the bumps, or what looks
 elsewhere. A plugin adds a protection with the extension point `SculptGuards`, and the ones that come with the editor

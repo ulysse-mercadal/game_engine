@@ -9,6 +9,9 @@ mod brushes_panel;
 mod change;
 mod command_menu;
 mod cursor;
+mod filter;
+mod filter_settings;
+mod filter_view;
 mod gesture;
 mod guards;
 mod hand;
@@ -37,7 +40,9 @@ use engine_api::Manifest;
 use paint_editor_types::Falloffs;
 use render_api::Pipeline;
 use scene_editor_types::{ViewButtons, ViewOverlay, ViewOverlays, ViewTools};
-use sculpt_editor_types::{SculptAreaTools, SculptBrushes, SculptCommands, SculptGuards};
+use sculpt_editor_types::{
+    SculptAreaTools, SculptBrushes, SculptCommands, SculptFilters, SculptGuards,
+};
 use std::sync::Arc;
 use tool::SculptTool;
 use toolbar::SculptButtons;
@@ -67,6 +72,7 @@ impl EditorPlugin for SculptEditor {
         registrar.extension_point::<SculptCommands>();
         registrar.extension_point::<SculptGuards>();
         registrar.extension_point::<SculptAreaTools>();
+        registrar.extension_point::<SculptFilters>();
         registrar.extension_point::<Falloffs>();
         registrar.workspace(
             Workspace::new(WORKSPACE, "Sculpture", Icon::Bump)
@@ -90,6 +96,7 @@ impl EditorPlugin for SculptEditor {
         registrar.provide::<ToolbarParts>(Box::new(SculptButtons));
         registrar.action(change::look());
         registrar.action(area::look());
+        registrar.action(filter::look());
     }
 }
 

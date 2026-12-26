@@ -1,4 +1,3 @@
-use crate::actions::{Sculpt, Sculpted};
 use crate::target::Target;
 use edit_mesh_types::{EditMesh, Topology, names};
 use editor_api::WorldView;
@@ -155,12 +154,9 @@ impl Sculptor {
         MoveDrawn::default()
     }
 
-    /// Ends a stroke: the surface becomes a mesh. Returns it, or `None` if nothing changed.
-    ///
-    /// # Arguments
-    ///
-    /// * `action` - What makes the same stroke.
-    pub fn keep(&mut self, action: &Sculpt) -> Option<Sculpted> {
+    /// Makes a mesh of the surface once the user moved it. Returns the mesh before and this one, or `None` if nothing
+    /// changed.
+    pub fn keep(&mut self) -> Option<[Arc<EditMesh>; 2]> {
         let clay = self.clay.as_mut()?;
         if is_same_sculpture(clay.surface.mesh(), &clay.mesh) {
             return None;
@@ -168,11 +164,7 @@ impl Sculptor {
         clay.surface.tidy();
         let after = Arc::new(clay.surface.mesh().clone());
         let before = std::mem::replace(&mut clay.mesh, after.clone());
-        Some(Sculpted {
-            action: action.clone(),
-            before,
-            after,
-        })
+        Some([before, after])
     }
 }
 

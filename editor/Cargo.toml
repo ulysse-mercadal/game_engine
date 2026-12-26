@@ -149,6 +149,7 @@ sculpt_areas_editor.workspace = true
 sculpt_brushes_editor.workspace = true
 sculpt_commands_editor.workspace = true
 sculpt_editor.workspace = true
+sculpt_filters_editor.workspace = true
 sculpt_guards_editor.workspace = true
 sculpt_view.workspace = true
 shader_pass.workspace = true
