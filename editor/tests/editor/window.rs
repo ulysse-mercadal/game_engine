@@ -75,6 +75,7 @@ pub fn editor(project: &Project) -> Editor {
         &curve_modifiers::ENGINE_PLUGIN,
         &skeleton::ENGINE_PLUGIN,
         &rig::ENGINE_PLUGIN,
+        &notes::ENGINE_PLUGIN,
         &material::ENGINE_PLUGIN,
     ];
     let panels = [
@@ -94,6 +95,7 @@ pub fn editor(project: &Project) -> Editor {
         &draw_tools_editor::EDITOR_PLUGIN,
         &measure_tool_editor::EDITOR_PLUGIN,
         &transform_tools_editor::EDITOR_PLUGIN,
+        &notes_editor::EDITOR_PLUGIN,
         &array_modifier_editor::EDITOR_PLUGIN,
         &bevel_modifier_editor::EDITOR_PLUGIN,
         &boolean_modifier_editor::EDITOR_PLUGIN,

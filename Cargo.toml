@@ -83,6 +83,9 @@ cut_tools_editor = { path = "features/mesh_tools/cut_tools_editor" }
 draw_tools_editor = { path = "features/mesh_tools/draw_tools_editor" }
 measure_tool_editor = { path = "features/mesh_tools/measure_tool_editor" }
 transform_tools_editor = { path = "features/mesh_tools/transform_tools_editor" }
+notes = { path = "features/notes/notes" }
+notes_editor = { path = "features/notes/notes_editor" }
+notes_types = { path = "features/notes/notes_types" }
 object_tools_editor = { path = "features/modeling/object_tools_editor" }
 modeling_types = { path = "features/modeling/modeling_types" }
 array_modifier = { path = "features/modifiers/array_modifier" }

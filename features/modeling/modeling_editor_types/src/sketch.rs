@@ -54,7 +54,7 @@ impl<'a> Sketch<'a> {
     /// # Arguments
     ///
     /// * `lines` - The ends of each line.
-    fn lines(&self, lines: &[[Pos2; 2]]) {
+    pub fn lines(&self, lines: &[[Pos2; 2]]) {
         let border = Stroke::new(3.5, Color32::from_black_alpha(140));
         for stroke in [border, Stroke::new(1.5, self.color)] {
             let lines = lines.iter().map(|ends| Shape::line_segment(*ends, stroke));

@@ -12,10 +12,11 @@ use engine_api::{Assets, Command, Tasks};
 use glam::{Mat3, Quat, Vec3};
 use measure_tool_editor::Rulers;
 use mesh_tools_types::{Selection, active};
-use modeling_editor_types::{Cursor, LastOperation};
+use modeling_editor_types::{Cursor, HeldTool, LastOperation};
 use modeling_types::{
     ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
 };
+use notes_types::Notes;
 use scene_editor_types::ToolSettings;
 use scene_types::{GlobalTransform, Hidden, MeshInstance, Transform};
 use std::f32::consts::FRAC_PI_2;
@@ -1381,4 +1382,110 @@ fn an_arrow_moves_a_mesh_along_its_axis() {
     let moved = after.position(0) - before.position(0);
     assert!(moved.y > 0.05, "{moved}");
     assert_eq!([moved.x, moved.z], [0.0; 2]);
+}
+
+/// The notes of the scene.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn notes(window: &mut Window) -> Vec<Notes> {
+    let world = window.state_mut().world();
+    let notes = world.query::<&Notes>();
+    notes.iter().cloned().collect()
+}
+
+#[test]
+fn notes_are_drawn_and_erased_on_a_mesh() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    click(&mut window, "Dessiner une note");
+    let start = CENTER + vec2(-60.0, 0.0);
+    drag(&mut window, start, vec2(120.0, 0.0));
+    let drawn = notes(&mut window);
+    assert_eq!((drawn.len(), drawn[0].strokes.len()), (1, 1));
+    assert!(drawn[0].strokes[0].points.len() > 3);
+    let is_on_cube = |point: &Vec3| (point.abs().max_element() - 0.5).abs() < 1e-3;
+    assert!(drawn[0].strokes[0].points.iter().all(is_on_cube));
+    click(&mut window, "Note droite");
+    drag(&mut window, start + vec2(0.0, 40.0), vec2(120.0, 0.0));
+    assert_eq!(notes(&mut window)[0].strokes.len(), 2);
+    click(&mut window, "Gommer les notes");
+    drag(&mut window, CENTER + vec2(0.0, -30.0), vec2(0.0, 40.0));
+    let erased = notes(&mut window);
+    assert_eq!(erased[0].strokes.len(), 3);
+    undo(&mut window);
+    assert_eq!(notes(&mut window)[0].strokes.len(), 2);
+    undo(&mut window);
+    undo(&mut window);
+    assert!(notes(&mut window).is_empty());
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}
+
+#[test]
+fn a_polygon_note_closes_on_its_first_corner() {
+    let mut window = edit_cube();
+    click(&mut window, "Note en polygone");
+    let corners = [vec2(0.0, 0.0), vec2(50.0, 0.0), vec2(50.0, 50.0)];
+    for corner in corners.into_iter().chain([corners[0]]) {
+        drag(&mut window, CENTER + corner, vec2(0.0, 0.0));
+    }
+    let drawn = notes(&mut window);
+    let points = &drawn[0].strokes[0].points;
+    assert!(points[0].distance(points[points.len() - 1]) < 1e-4);
+}
+
+#[test]
+fn edges_follow_a_note() {
+    let mut window = edit_cube();
+    let follow = |window: &mut Window| align(window, "Suivre une note");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    let before = mesh(&mut window);
+    follow(&mut window);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    click(&mut window, "Note droite");
+    drag(&mut window, CENTER, vec2(80.0, 0.0));
+    follow(&mut window);
+    let line = notes(&mut window)[0].strokes[0].points.clone();
+    let after = mesh(&mut window);
+    let is_on_line = |place: &Vec3| line.iter().any(|point| point.distance(*place) < 0.1);
+    assert!(after.positions().iter().any(is_on_line));
+}
+
+#[test]
+fn the_selection_is_extruded_to_the_mouse() {
+    let mut window = edit_cube();
+    let before = counts(&mut window);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::ALT, Key::A);
+    let place = CENTER + vec2(200.0, 0.0);
+    window.hover_at(place);
+    window.event(Event::ModifiersChanged(Modifiers::COMMAND));
+    for is_pressed in [true, false] {
+        window.event(Event::PointerButton {
+            pos: place,
+            button: PointerButton::Secondary,
+            pressed: is_pressed,
+            modifiers: Modifiers::COMMAND,
+        });
+        window.run_steps(2);
+    }
+    assert_eq!(counts(&mut window)[0], before[0] + 1);
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+}
+
+#[test]
+fn a_button_over_the_view_does_not_start_the_tool_that_is_held() {
+    let mut window = edit_cube();
+    for (label, id) in [
+        ("Dessiner une note", "notes.free"),
+        ("Note droite", "notes.straight"),
+        ("Gommer les notes", "notes.eraser"),
+    ] {
+        click(&mut window, label);
+        let held = window.state_mut().session().get::<HeldTool>().copied();
+        assert_eq!(held.and_then(|held| held.id), Some(id));
+    }
+    assert!(notes(&mut window).is_empty());
 }

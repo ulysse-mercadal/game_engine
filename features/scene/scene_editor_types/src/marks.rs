@@ -23,6 +23,8 @@ pub trait ViewMark: Send + Sync {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
     pub entity: Entity,
+    /// Red, green and blue, linear. The one of the text without it. What is selected has its own.
+    pub color: Option<Vec3>,
     pub lines: Vec<[Vec3; 2]>,
 }
 
