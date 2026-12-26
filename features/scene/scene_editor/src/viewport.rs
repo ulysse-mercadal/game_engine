@@ -12,12 +12,12 @@ use editor_api::ui_kit::{Entry, Icon, Theme, menu, size, tr};
 use editor_api::{
     GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, WorldView, is_shortcut_pressed,
 };
-use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
+use engine_api::{Extension, ResourceMap};
 use glam::Vec2;
 use scene_editor_types::{
-    Projection, ToolContext, ToolSettings, ToolView, ViewBar, ViewBoxes, ViewButtons, ViewModes,
-    ViewOverlays, view_menu_button,
+    BoxSide, Projection, ToolContext, ToolSettings, ToolView, ViewBar, ViewBox, ViewBoxes,
+    ViewButtons, ViewModes, ViewOverlays, view_menu_button, view_toggle,
 };
 use scene_render_types::{Highlight, camera_viewpoint};
 use scene_types::Camera as SceneCamera;
@@ -337,7 +337,7 @@ impl SceneView {
         self.camera_menu(&mut ui);
         if ctx.game == GameState::Stopped {
             self.overlay_toggles(&mut ui, ctx);
-            overlay::toggle(&mut ui, Icon::Gizmo, tr("Gizmos"), &mut self.shows_marks);
+            view_toggle(&mut ui, Icon::Gizmo, tr("Gizmos"), &mut self.shows_marks);
             plugin_buttons(&mut ui, ctx);
         }
         let height = ui.min_rect().bottom() - area.top() + BELOW;
@@ -435,7 +435,7 @@ impl SceneView {
             }
             seen.push(label);
             let mut is_shown = !self.hidden.contains(label);
-            overlay::toggle(ui, icon, tr(label), &mut is_shown);
+            view_toggle(ui, icon, tr(label), &mut is_shown);
             match is_shown {
                 true => _ = self.hidden.remove(label),
                 false => _ = self.hidden.insert(label.to_owned()),
@@ -653,7 +653,8 @@ fn plugin_buttons(ui: &mut Ui, ctx: &mut PanelContext) {
     }
 }
 
-/// The boxes that plugins put in the bottom right corner of the view, over the line that tells what a tool does.
+/// The boxes that plugins put in the bottom corners of the view, over the line that tells what a tool does. If
+/// there is no room for both corners, only the right one has its boxes.
 /// The mouse does nothing to the view there.
 ///
 /// # Arguments
@@ -662,35 +663,86 @@ fn plugin_buttons(ui: &mut Ui, ctx: &mut PanelContext) {
 /// * `area` - Where the view is in the window.
 /// * `ctx` - What they can read and change.
 fn plugin_boxes(ui: &Ui, area: Rect, ctx: &mut PanelContext) {
-    const WIDTH: f32 = 300.0;
-    const MARGIN: f32 = 10.0;
-    const HINT: f32 = 44.0;
-    const INSIDE: f32 = 6.0;
-    const SMALLEST: f32 = 40.0;
     let extensions = ctx.extensions;
     let is_there = |only| ctx.workspace.uses(Some(only));
-    let boxes = extensions.get::<ViewBoxes>().filter(|it| {
-        it.call(|it| it.workspace().is_none_or(is_there) && it.is_shown(ctx)) == Some(true)
+    let boxes = extensions.get::<ViewBoxes>().filter_map(|it| {
+        let side = it.call(|it| {
+            let is_shown = it.workspace().is_none_or(is_there) && it.is_shown(ctx);
+            is_shown.then(|| it.side())
+        })??;
+        Some((side, it))
     });
     let boxes: Vec<_> = boxes.collect();
     let bars = ctx.session.get_or_default::<ViewBar>().height + ViewBar::AXES;
+    let area = area.with_min_y(area.top() + bars);
+    let is_used = |side| boxes.iter().any(|(of, _)| *of == side);
+    let both = width_of(BoxSide::Left) + width_of(BoxSide::Right) + 3.0 * BOX_MARGIN;
+    let is_narrow = area.width() < both && is_used(BoxSide::Right);
+    let sides = [BoxSide::Left, BoxSide::Right].into_iter();
+    for side in sides.filter(|side| !is_narrow || *side == BoxSide::Right) {
+        let boxes = boxes.iter().filter(|(of, _)| *of == side);
+        let boxes: Vec<_> = boxes.map(|(_, it)| it).collect();
+        if !boxes.is_empty() {
+            side_boxes(ui, area, ctx, side, &boxes);
+        }
+    }
+}
+
+/// How far the boxes are from the sides of the view.
+const BOX_MARGIN: f32 = 10.0;
+
+/// How wide the boxes of a corner are.
+///
+/// # Arguments
+///
+/// * `side` - The corner.
+fn width_of(side: BoxSide) -> f32 {
+    match side {
+        BoxSide::Left => 264.0,
+        BoxSide::Right => 300.0,
+    }
+}
+
+/// The boxes of a corner, if there is room for them.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `area` - Where they can be.
+/// * `ctx` - What they can read and change.
+/// * `side` - The corner.
+/// * `boxes` - The boxes, from top to bottom.
+fn side_boxes(
+    ui: &Ui,
+    area: Rect,
+    ctx: &mut PanelContext,
+    side: BoxSide,
+    boxes: &[&Extension<dyn ViewBox>],
+) {
+    const INSIDE: f32 = 6.0;
+    const SMALLEST: f32 = 40.0;
+    let (pivot, corner, below) = match side {
+        BoxSide::Left => (Align2::LEFT_BOTTOM, area.left_bottom(), ViewBar::LINES),
+        BoxSide::Right => (Align2::RIGHT_BOTTOM, area.right_bottom(), ViewBar::HINT),
+    };
     let space = vec2(
-        WIDTH.min(area.width() - 2.0 * MARGIN),
-        area.height() - bars - HINT,
+        width_of(side).min(area.width() - 2.0 * BOX_MARGIN),
+        area.height() - below,
     );
-    if boxes.is_empty() || space.min_elem() <= SMALLEST {
+    if space.min_elem() <= SMALLEST {
         return;
     }
-    let corner = Area::new(ui.scope_id().with("boxes"))
+    let inwards = BOX_MARGIN * -pivot.to_sign().x;
+    let place = Area::new(ui.scope_id().with(("boxes", side)))
         .order(Order::Middle)
         .sense(Sense::click_and_drag())
-        .pivot(Align2::RIGHT_BOTTOM)
-        .fixed_pos(area.right_bottom() - vec2(MARGIN, HINT));
+        .pivot(pivot)
+        .fixed_pos(corner + vec2(inwards, -below));
     let frame = Frame::new()
         .fill(Theme::of(ui).panel)
         .corner_radius(10)
         .inner_margin(INSIDE);
-    corner.show(ui.ctx(), |ui| {
+    place.show(ui.ctx(), |ui| {
         ui.set_max_height(space.y);
         let scroll = ScrollArea::vertical().max_height(space.y);
         scroll.min_scrolled_height(0.0).show(ui, |ui| {

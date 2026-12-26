@@ -8,13 +8,13 @@ use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::{Ui, vec2};
 use editor_api::{FieldKind, FieldLook};
 use engine_api::ecs::{Resource, Value};
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
     Cursor, Gizmo, Handle, MeshToolContext, MotionHandle, Pivot, Sketch, Target, ToolStep, along,
-    on_screen, readable_length, use_handles,
+    readable_length, use_handles,
 };
-use scene_editor_types::{ToolContext, ToolSettings};
+use scene_editor_types::{Projection, ToolContext, ToolSettings};
 use std::sync::Arc;
 
 /// Where the handles of the last frame were. Going through a large mesh at each frame would be slow. It is in
@@ -30,7 +30,7 @@ pub struct KnownAnchor {
 
 /// The point that an operation takes as the middle of the selection.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Around {
+pub enum Around {
     Selection,
     /// The one that the user chose, with the 3D cursor in the mesh.
     Pivot {
@@ -42,7 +42,7 @@ enum Around {
 
 /// Where handles are, in the mesh.
 #[derive(Clone, Debug, PartialEq)]
-struct Anchor {
+pub struct Anchor {
     center: Vec3,
     /// Where the selection looks.
     normal: Vec3,
@@ -83,7 +83,7 @@ impl Anchor {
     /// * `mesh` - The mesh.
     /// * `around` - The point to take as the middle.
     /// * `kind` - The handles.
-    fn of(mesh: &EditMesh, around: Around, kind: MotionHandle) -> Option<Self> {
+    pub fn of(mesh: &EditMesh, around: Around, kind: MotionHandle) -> Option<Self> {
         let selection = Selection::of(mesh);
         selection.elements(Domain::Vertex).next()?;
         Some(Self {
@@ -103,51 +103,64 @@ impl Anchor {
             },
         })
     }
+
+    /// The point that the operation is around, in the mesh.
+    pub fn center(&self) -> Vec3 {
+        self.center
+    }
+}
+
+/// How an image shows the handles.
+#[derive(Clone, Copy)]
+pub struct Seen<'a> {
+    pub projection: &'a Projection,
+    /// Whether they are along the axes of the object.
+    pub is_local: bool,
+    /// Their size, where 1 is the one of the view.
+    pub size: f32,
 }
 
 /// The handles of an operation.
 ///
 /// # Arguments
 ///
-/// * `ctx` - Where the user works.
+/// * `seen` - How to show them.
 /// * `kind` - What to show.
-/// * `edited` - The mesh.
-/// * `anchor` - Where the handles are in it.
-fn handles(
-    ctx: &mut ToolContext,
-    kind: MotionHandle,
-    edited: &Edited,
-    anchor: &Anchor,
-) -> Vec<Handle> {
-    let in_world = |place: &Vec3| edited.place.transform_point3(*place);
-    let forward = ctx.projection.forward();
-    let depth = |place: &Vec3| place.dot(forward);
+/// * `place` - Where the object of the mesh is.
+/// * `anchor` - Where the handles are in the mesh.
+pub fn handles(seen: Seen, kind: MotionHandle, place: &Affine3A, anchor: &Anchor) -> Vec<Handle> {
+    let in_world = |it: &Vec3| place.transform_point3(*it);
+    let forward = seen.projection.forward();
+    let depth = |it: &Vec3| it.dot(forward);
     let places = anchor.places.iter().map(in_world);
     let closest = places.min_by(|a, b| depth(a).total_cmp(&depth(b)));
     let center = closest.unwrap_or_else(|| in_world(&anchor.center));
-    let Some(unit) = on_screen(ctx, center, 1.0) else {
+    let Some(unit) = seen.projection.length_at(center) else {
         return Vec::new();
     };
-    let is_local = ctx.session.get_or_default::<ToolSettings>().is_local;
     let gizmo = Gizmo {
         center,
-        place: edited.place,
+        place: *place,
         eye: -forward,
-        unit,
-        is_local,
-        grows_local: is_local,
+        unit: unit * seen.size,
+        is_local: seen.is_local,
+        grows_local: seen.is_local,
     };
     match kind {
         MotionHandle::Move => gizmo.handles_of(Some("mesh.move")),
         MotionHandle::Pull => {
-            let out = edited.place.transform_vector3(anchor.normal);
+            let out = place.transform_vector3(anchor.normal);
             let out = out.try_normalize().filter(|_| anchor.has_faces);
             let mut handles = gizmo.handles_of(Some("mesh.move"));
             let out = out.filter(|out| !is_on_axis(&gizmo, *out));
             handles.extend(out.and_then(|out| gizmo.arrow(out, None)));
             handles
         }
-        MotionHandle::Size => vec![gizmo.circle()],
+        MotionHandle::Size => {
+            let mut circle = gizmo.circle();
+            circle.motion.is_straight = true;
+            vec![circle]
+        }
         MotionHandle::Middle | MotionHandle::Closest => vec![gizmo.middle()],
         MotionHandle::AlongEdge => Vec::new(),
     }
@@ -213,13 +226,17 @@ pub fn use_operation(
         around,
         anchor: Anchor::of(&edited.mesh, around, kind),
     });
+    let seen = Seen {
+        projection: ctx.projection,
+        is_local: ctx.session.get_or_default::<ToolSettings>().is_local,
+        size: 1.0,
+    };
     let anchor = known.anchor.as_ref();
-    let handles = anchor.map(|anchor| handles(ctx, kind, edited, anchor));
+    let handles = anchor.map(|anchor| handles(seen, kind, &edited.place, anchor));
     let mut handles = handles.unwrap_or_default();
     ctx.session.insert(known);
     for handle in &mut handles {
         handle.motion.operation = choice.look.id();
-        handle.motion.is_straight = kind == MotionHandle::Size;
     }
     let mut ctx = MeshToolContext {
         tool: ctx,
@@ -241,50 +258,77 @@ pub fn show_pulled(ui: &Ui, ctx: &ToolContext, drag: &Drag) {
     if !motion.is_held() {
         return;
     }
-    if let Some((ends, place)) = on_edge(drag) {
-        let sketch = Sketch::new(ui, ctx, Sketch::DRAWN);
-        sketch.line(ends);
-        sketch.dot(place, 4.5);
+    let edited = drag.before();
+    let on_edge = on_edge(drag.choice(), drag.settings(), &edited.mesh, &edited.place);
+    if let Some(on_edge) = on_edge {
+        on_edge.show(&Sketch::new(ui, ctx, Sketch::DRAWN));
     }
-    if let Some(text) = value(drag) {
+    if let Some(text) = value(drag.choice(), drag.settings()) {
         const ABOVE: f32 = 26.0;
         let place = motion.pointer() - vec2(0.0, ABOVE);
         Sketch::new(ui, ctx, Sketch::STILL).text_on_screen(place, &text);
     }
 }
 
-/// The edge that the operation slides along, and where it is on it. `None` for another operation, or until there
-/// is an edge.
+/// The edge that an operation slides along, in the world.
+pub struct OnEdge {
+    ends: [Vec3; 2],
+    /// Where the operation is on it.
+    place: Vec3,
+}
+
+impl OnEdge {
+    /// Draws it.
+    ///
+    /// # Arguments
+    ///
+    /// * `sketch` - What draws.
+    pub fn show(&self, sketch: &Sketch) {
+        sketch.line(self.ends);
+        sketch.dot(self.place, 4.5);
+    }
+}
+
+/// The edge that an operation slides along. `None` for another operation, or until there is an edge.
 ///
 /// # Arguments
 ///
-/// * `drag` - The operation.
-fn on_edge(drag: &Drag) -> Option<([Vec3; 2], Vec3)> {
-    let choice = drag.choice();
+/// * `choice` - The operation.
+/// * `settings` - Its settings now.
+/// * `mesh` - The mesh before the operation.
+/// * `object` - Where the object of the mesh is.
+pub fn on_edge(
+    choice: &Choice,
+    settings: &Value,
+    mesh: &EditMesh,
+    object: &Affine3A,
+) -> Option<OnEdge> {
     let is_it = choice.entry.handle == Some(MotionHandle::AlongEdge);
     let Some(Target::Edge(setting)) = choice.entry.target.filter(|_| is_it) else {
         return None;
     };
-    let (edited, settings) = (drag.before(), drag.settings());
     let edge = settings.get(setting)?.as_u64()? as usize;
-    let ends = edited.mesh.edges().get(edge)?;
-    let ends = ends.map(|end| edited.place.transform_point3(edited.mesh.position(end)));
+    let ends = mesh.edges().get(edge)?;
+    let ends = ends.map(|end| object.transform_point3(mesh.position(end)));
     let slide = settings.get("slide")?.as_f64()? as f32;
     let cuts = settings.get("cuts")?.as_f64()? as f32;
-    Some((ends, ends[0].lerp(ends[1], 0.5 + slide / (cuts + 1.0))))
+    Some(OnEdge {
+        ends,
+        place: ends[0].lerp(ends[1], 0.5 + slide / (cuts + 1.0)),
+    })
 }
 
 /// What the mouse gives now to the operation, to read beside it.
 ///
 /// # Arguments
 ///
-/// * `drag` - The operation.
-fn value(drag: &Drag) -> Option<String> {
-    let choice = drag.choice();
+/// * `choice` - The operation.
+/// * `settings` - Its settings now.
+pub fn value(choice: &Choice, settings: &Value) -> Option<String> {
     let name = *choice.entry.by_mouse.first()?;
     let mut fields = choice.look.settings.fields.iter();
     let look = fields.find(|field| field.name == name)?;
-    let value = drag.settings().get(name)?;
+    let value = settings.get(name)?;
     if let Some(number) = value.as_f64() {
         return Some(readable(number as f32, look));
     }

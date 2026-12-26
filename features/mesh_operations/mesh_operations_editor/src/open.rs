@@ -1,6 +1,7 @@
 //! What opens the surface, or cuts it by a line or by another surface.
 
 use crate::change::length;
+use crate::lessons;
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
@@ -19,7 +20,8 @@ pub fn looks() -> Vec<OperationLook> {
         Icon::Extend,
         &sections::CUT,
         60,
-    );
+    )
+    .taught_by(lessons::RIP_EXTEND);
     vec![
         OperationLook::new("mesh.connect_path").entry(path),
         rip(),
@@ -48,7 +50,8 @@ fn vertex(label: &'static str) -> OperationEntry {
 }
 
 fn rip() -> OperationLook {
-    let tool = MeshToolLook::new("mesh_operations.rip", "Rip", Icon::Rip, &sections::CUT, 50);
+    let tool = MeshToolLook::new("mesh_operations.rip", "Rip", Icon::Rip, &sections::CUT, 50)
+        .taught_by(lessons::RIP);
     let fill = vertex("Rip and fill").shortcut(Modifiers::ALT, Key::V);
     OperationLook::new("mesh.rip")
         .field(length("offset", "Distance"))

@@ -2,6 +2,7 @@
 //! other plugins: operations and modifiers.
 
 mod add_mesh;
+mod aimed;
 mod analysis;
 mod area;
 mod cursor;
@@ -15,6 +16,8 @@ mod held_tool;
 mod hint;
 mod keys;
 mod last_operation;
+mod lesson;
+mod lesson_play;
 mod magnet;
 mod menus;
 mod mesh_actions;
@@ -104,7 +107,9 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<ToolbarParts>(Box::new(magnet::MagnetToggle));
         registrar.provide::<ViewButtons>(Box::new(display::DisplayButton));
         registrar.provide::<ViewButtons>(Box::new(analysis::AnalysisButton));
+        registrar.provide::<ViewButtons>(Box::new(display::LessonButton));
         registrar.provide::<ViewBoxes>(Box::new(last_operation::LastOperationBox));
+        registrar.provide::<ViewBoxes>(Box::new(lesson::LessonBox::default()));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
         registrar.provide::<ViewMarks>(Box::new(wires::WireMarks));
@@ -131,10 +136,23 @@ fn workspace() -> Workspace {
 
 /// The vertices, the edges and the faces of the mesh that the user edits.
 fn cage() -> ViewOverlay {
-    let pipeline = Pipeline::from_text(include_str!("cage.json"));
     ViewOverlay {
         label: "Edited mesh",
         icon: Icon::Vertex,
-        pipeline: Arc::new(pipeline.expect("the file of the plugin is valid")),
+        pipeline: pipeline(include_str!("cage.json")),
     }
+}
+
+/// A pipeline of the plugin.
+///
+/// # Arguments
+///
+/// * `text` - Its file.
+///
+/// # Panics
+///
+/// Panics if the file is not valid.
+fn pipeline(text: &str) -> Arc<Pipeline> {
+    let pipeline = Pipeline::from_text(text);
+    Arc::new(pipeline.expect("the file of the plugin is valid"))
 }
