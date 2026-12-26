@@ -1368,6 +1368,11 @@ fn a_line_cuts_a_mesh_in_two() {
     click(&mut window, "Couper en deux");
     drag(&mut window, CORNER + vec2(-250.0, 60.0), vec2(500.0, 0.0));
     let after = counts(&mut window);
+    assert_eq!(after, [before[0] + 3, before[1] + 5, before[2] + 2]);
+    undo(&mut window);
+    click_box(&mut window, "Couper à travers le maillage");
+    drag(&mut window, CORNER + vec2(-250.0, 60.0), vec2(500.0, 0.0));
+    let after = counts(&mut window);
     assert_eq!(after, [before[0] + 4, before[1] + 8, before[2] + 4]);
 }
 

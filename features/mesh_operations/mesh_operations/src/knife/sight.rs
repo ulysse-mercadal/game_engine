@@ -5,6 +5,8 @@ use mesh_tools_types::MeshRays;
 
 /// What is this close to a point does not hide it, as a part of the distances around it.
 const SAME: f32 = 1e-5;
+/// A face that looks this little to the user is only a line for them, as a cosine.
+const EDGE_ON: f32 = 1e-4;
 
 /// An eye, or a direction for a view without perspective.
 #[derive(Clone, Copy, Debug)]
@@ -120,6 +122,31 @@ impl Sight {
             * SAME;
         let hit = rays.hit(from, direction, start..distance - near);
         hit.is_none_or(|hit| hit.face == face)
+    }
+
+    /// Whether a face looks to the user, or away from them. It is only a line in the image if it does not.
+    ///
+    /// # Arguments
+    ///
+    /// * `normal` - Where the face looks, of length 1.
+    /// * `point` - A point of the face.
+    pub fn is_across(&self, normal: Vec3, point: Vec3) -> bool {
+        self.to(point).normalize_or_zero().dot(normal).abs() > EDGE_ON
+    }
+
+    /// Whether nothing hides a line of a face, or a part of it.
+    ///
+    /// # Arguments
+    ///
+    /// * `rays` - The surface.
+    /// * `face` - The face, which hides nothing.
+    /// * `ends` - The ends of the line.
+    pub fn sees_line(&self, rays: &MeshRays, face: u32, ends: [Vec3; 2]) -> bool {
+        let [from, to] = ends;
+        let mut places = [0.5, 0.1, 0.9, 0.3, 0.7]
+            .map(|part| from.lerp(to, part))
+            .into_iter();
+        places.any(|place| self.sees(rays, face, place))
     }
 
     /// Where a point is in the image. The size of the image does not matter. `None` if the point is
