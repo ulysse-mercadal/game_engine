@@ -1,4 +1,5 @@
 use crate::shared::{across, rate};
+use crate::{border, pose};
 use editor_api::ui_kit::Icon;
 use glam::{Quat, Vec3};
 use sculpt_editor_types::{
@@ -32,7 +33,7 @@ const VOLUME: OwnSetting = OwnSetting {
 };
 
 /// The brushes that take the surface along.
-pub const ALL: [SculptBrushKind; 11] = [
+pub const ALL: [SculptBrushKind; 13] = [
     SculptBrushKind {
         id: "sculpt.grab",
         label: "Grab",
@@ -148,6 +149,29 @@ pub const ALL: [SculptBrushKind; 11] = [
         ..HOLDS
     },
     SculptBrushKind {
+        id: "sculpt.pose",
+        label: "Pose",
+        help: "Bends a limb at its joint",
+        plane_use: PlaneUse::Nothing,
+        icon: Icon::Bone,
+        effect: pose::turn,
+        grip: Some(pose::grip),
+        ways: Some(["Bend the limb", "Twist the limb"]),
+        own: &pose::OWN,
+        ..HOLDS
+    },
+    SculptBrushKind {
+        id: "sculpt.border",
+        label: "Open border",
+        help: "Changes a whole open border",
+        plane_use: PlaneUse::Normal,
+        icon: Icon::Border,
+        effect: border::change,
+        grip: Some(border::grip),
+        own: &border::OWN,
+        ..HOLDS
+    },
+    SculptBrushKind {
         id: "sculpt.twist",
         label: "Twist around",
         help: "Turns in place",
@@ -179,12 +203,7 @@ fn twist(sample: &SculptSample, dab: &Dab) -> Vec3 {
     if dab.normal == Vec3::ZERO {
         return Vec3::ZERO;
     }
-    let way = if dab.normal.dot(dab.place.view) < 0.0 {
-        -1.0
-    } else {
-        1.0
-    };
-    let angle = way * dab.place.turn * dab.strength * sample.weight;
+    let angle = dab.turn_around(dab.normal) * dab.strength * sample.weight;
     let offset = sample.now.position - dab.place.center;
     let turned = Quat::from_axis_angle(dab.normal, angle) * offset;
     (turned - offset) / sample.weight

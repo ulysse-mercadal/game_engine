@@ -186,6 +186,7 @@ impl BrushSettings {
                 Footprint::Ball if self.is_circle => Footprint::Circle,
                 footprint => footprint,
             },
+            grip: kind.grip,
             passes: kind.passes,
             reads_start: kind.reads_start,
             reads_groups: kind.reads_groups,
@@ -193,7 +194,10 @@ impl BrushSettings {
             builds_up: self.builds_up || !kind.can_build_up,
             pen: self.pen,
             hardness: self.hardness,
-            smoothing: self.smoothing,
+            smoothing: match kind.grip {
+                Some(_) => 0.0,
+                None => self.smoothing,
+            },
             is_front_only: self.is_front_only,
             plane: self.plane,
             own: self.own_values(kind, space),
@@ -222,7 +226,7 @@ impl BrushSettings {
         for ((value, setting), given) in values.iter_mut().zip(kind.own).zip(given) {
             let given = given.copied().unwrap_or(setting.start);
             *value = match setting.unit {
-                OwnUnit::Share => given,
+                OwnUnit::Share | OwnUnit::Choice(_) => given,
                 OwnUnit::Length => space.length(given),
                 OwnUnit::Angle => given.to_radians(),
             };

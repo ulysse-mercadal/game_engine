@@ -2,6 +2,7 @@ use crate::SculptChange;
 use crate::SculptSurface;
 use crate::dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape, plane_of, way_along};
 use crate::footprint::Footprint;
+use crate::grip::{GripEffect, GripInput, Gripped};
 use crate::groups::new_group;
 use crate::guard::{Guard, Guards};
 use crate::pen::PenUse;
@@ -58,6 +59,9 @@ pub struct SculptBrush {
     pub effect: SculptEffect,
     pub reach: Reach,
     pub footprint: Footprint,
+    /// What finds the vertices that it holds, if it is not its footprint. They then stay together: all of them count, on
+    /// both sides, however hard the user pushes a pen.
+    pub grip: Option<GripEffect>,
     /// What it changes in place of moving the surface, if it does not.
     pub mark: Option<Mark>,
     /// How many times it does its effect each time that it touches the surface.
@@ -648,7 +652,7 @@ impl SculptStroke {
                 Some((places, normals, dab)) => (places, &normals[..], dab),
                 None => (&now.0, now.1, &now.2),
             };
-            let vertices = places.vertices(brush.footprint.zone(seen));
+            let vertices = brush.reached(surface, places, seen);
             let mask = surface
                 .mask()
                 .filter(|_| !matches!(brush.mark, Some(Mark::Mask(_))));
@@ -657,20 +661,25 @@ impl SculptStroke {
                 guards.learn(surface, key, &dab.place, Domain::Vertex);
             }
             let guarded = guards.free(key);
-            let weights = compute(&vertices, |vertex| {
+            let weights = compute(&vertices, |(vertex, gripped)| {
                 let index = vertex as usize;
                 let (position, normal) = (places.positions[index], normals[index]);
                 let free = mask.map_or(1.0, |mask| 1.0 - mask[index]);
                 let guarded = guarded.as_ref().map_or(1.0, |all| all[index]);
-                let weight = brush.weight(seen, position, normal) * free * guarded;
+                let distance = match gripped {
+                    Some(gripped) => gripped.distance,
+                    None => brush.footprint.distance(seen, position),
+                };
+                let weight = brush.weight(seen, distance, normal) * free * guarded;
                 let laid = laid.as_ref().filter(|_| weight > 0.0);
                 let (share, relief) = laid.map_or((1.0, None), |it| it.at(position, normal));
-                (vertex, weight * share, relief)
+                let hinge = gripped.map(|it| it.hinge).unwrap_or_default();
+                (vertex, weight * share, relief, hinge)
             });
-            let touched = weights.into_iter().filter(|(_, weight, _)| *weight > 0.0);
+            let touched = weights.into_iter().filter(|(_, weight, ..)| *weight > 0.0);
             let touched: Vec<_> = touched.collect();
             let first = start.filter(|_| brush.reads_start);
-            let vertices = compute(&touched, |(vertex, weight, relief)| {
+            let vertices = compute(&touched, |(vertex, weight, relief, hinge)| {
                 let now = surface.shape(vertex);
                 let first = first.map_or(now, |start| start.shape(surface, vertex));
                 let sample = SculptSample {
@@ -682,13 +691,17 @@ impl SculptStroke {
                         true => surface.along_groups(vertex),
                         false => None,
                     },
+                    hinge,
                 };
                 (vertex, sample)
             });
             Held {
                 dab,
                 side,
-                force: brush.pen.force(place.pressure),
+                force: match brush.grip {
+                    Some(_) => 1.0,
+                    None => brush.pen.force(place.pressure),
+                },
                 vertices,
             }
         });
@@ -802,12 +815,40 @@ impl SculptBrush {
         };
         let faces = surface.places().faces(self.footprint.zone(dab));
         let touched = compute(&faces, |face| {
-            self.weight(dab, mesh.face_center(face), surface.face_normal(face)) > 0.0
+            let distance = self.footprint.distance(dab, mesh.face_center(face));
+            self.weight(dab, distance, surface.face_normal(face)) > 0.0
         });
         let touched = faces.into_iter().zip(touched).filter(|(_, is_it)| *is_it);
         let below = surface.nearest_face(dab.place.center, dab.place.radius);
         let faces = touched.map(|(face, _)| face).chain(below);
         faces.filter(|face| is_free(*face)).collect()
+    }
+
+    /// The vertices that the brush can touch, with what its grip says about them if it has one.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    /// * `places` - Where the vertices are.
+    /// * `dab` - Where the brush is.
+    fn reached(
+        &self,
+        surface: &SculptSurface,
+        places: &Places,
+        dab: &Dab,
+    ) -> Vec<(u32, Option<Gripped>)> {
+        let Some(grip) = self.grip else {
+            let vertices = places.vertices(self.footprint.zone(dab)).into_iter();
+            return vertices.map(|vertex| (vertex, None)).collect();
+        };
+        let gripped = grip(&GripInput {
+            surface,
+            center: dab.place.center,
+            radius: dab.place.radius,
+            own: self.own,
+        });
+        let gripped = gripped.into_iter().map(|it| (it.vertex, Some(it)));
+        gripped.collect()
     }
 
     /// What the brush touches: what is below it, or what is where it comes from.
@@ -889,11 +930,11 @@ impl SculptBrush {
     /// # Arguments
     ///
     /// * `dab` - Where it is.
-    /// * `position` - Where the vertex is.
+    /// * `distance` - How far the vertex is from the center of the brush, from 0 to 1 at its border.
     /// * `normal` - Where the surface looks there.
-    fn weight(&self, dab: &Dab, position: Vec3, normal: Vec3) -> f32 {
-        let distance = self.footprint.distance(dab, position);
-        let front = match self.is_front_only && dab.place.view != Vec3::ZERO {
+    fn weight(&self, dab: &Dab, distance: f32, normal: Vec3) -> f32 {
+        let looks = self.is_front_only && self.grip.is_none();
+        let front = match looks && dab.place.view != Vec3::ZERO {
             true => normal.dot(dab.place.view).clamp(0.0, 1.0),
             false => 1.0,
         };
