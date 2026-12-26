@@ -5,8 +5,8 @@ use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{
-    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Target, fade_field,
-    menus, sections,
+    Carried, Given, Grab, Lesson, MeshToolLook, MotionHandle, OperationEntry, OperationLook,
+    Target, fade_field, menus, sections,
 };
 
 /// The setting that changes what is around the selection.
@@ -175,6 +175,19 @@ fn extrude() -> OperationLook {
         &sections::BUILD,
         10,
     );
+    let tool = tool.taught_by(Lesson {
+        selects: Domain::Face,
+        chosen: &[Lesson::TOP],
+        grab: Grab::Axis(1),
+        pull: [0.0, -26.0],
+        lines: &[
+            "Drag an arrow to pull the faces out, or a square to follow two axes.",
+            "Drag beside the arrows to go anywhere.",
+            "Press X, Y or Z to follow an axis, and hold Shift to go slowly.",
+            "Type a number for an exact length.",
+            "Escape or a right click cancels.",
+        ],
+    });
     let entry = mesh("Extrude")
         .key(Key::E)
         .held_as(tool)

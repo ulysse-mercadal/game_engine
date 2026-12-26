@@ -19,6 +19,7 @@ editor_api.workspace = true
 engine_api.workspace = true
 glam.workspace = true
 inspector_editor_types.workspace = true
+light_types.workspace = true
 mesh_tools_types.workspace = true
 modeling_editor_types.workspace = true
 modeling_types.workspace = true
