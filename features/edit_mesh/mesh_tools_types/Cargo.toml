@@ -12,7 +12,6 @@ workspace = true
 bevy_reflect.workspace = true
 edit_mesh_types.workspace = true
 glam.workspace = true
-scene_types.workspace = true
 
 [dev-dependencies]
 mesh_testing.workspace = true

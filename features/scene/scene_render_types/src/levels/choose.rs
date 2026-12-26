@@ -58,6 +58,9 @@ impl Sharpness {
     /// * `mesh` - The mesh.
     /// * `bounds` - Around the object, in the world.
     pub fn level(&self, mesh: &GpuMesh, bounds: Sphere) -> u8 {
+        if self.error <= 0.0 {
+            return 0;
+        }
         let scale = bounds.radius / mesh.bounds.radius;
         lightest(&mesh.levels, self.largest_error(bounds) / scale)
     }

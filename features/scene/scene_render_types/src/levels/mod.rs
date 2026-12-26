@@ -1,6 +1,7 @@
 //! Lighter versions of a mesh, for when it is small on the image.
 
 mod choose;
+mod closest;
 mod collapse;
 
 pub use choose::{Detail, Sharpness};
@@ -8,6 +9,7 @@ pub use choose::{Detail, Sharpness};
 use collapse::Surface;
 use scene_types::Mesh;
 use std::ops::Range;
+use std::sync::atomic::AtomicBool;
 
 /// Meshes with fewer triangles are already light.
 const FEWEST_TRIANGLES: usize = 64;
@@ -23,7 +25,7 @@ const MOST_LEVELS: usize = 12;
 pub struct Level {
     /// Its triangles, among all the indices.
     pub indices: Range<u32>,
-    /// How far its surface is from the one of the mesh, more or less.
+    /// How far it is from the mesh, more or less. A texture or a shading that is not at the same place counts too.
     pub error: f32,
 }
 
@@ -37,13 +39,14 @@ pub struct Levels {
 }
 
 impl Levels {
-    /// Makes lighter versions of a mesh. It is slow for a large one: up to ten seconds for a million
+    /// Makes lighter versions of a mesh. It is slow for a large one: about twenty seconds for a million
     /// triangles.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The mesh.
-    pub fn new(mesh: &Mesh) -> Self {
+    /// * `is_stopped` - Once it is on, nobody wants the result, which is then not complete.
+    pub fn new(mesh: &Mesh, is_stopped: &AtomicBool) -> Self {
         let mut levels = Self::default();
         levels.add(mesh.indices(), 0.0);
         if !Self::is_useful(mesh) {
@@ -52,7 +55,7 @@ impl Levels {
         let mut surface = Surface::new(mesh);
         let mut count = mesh.indices().len() / 3;
         while count >= FEWEST_TRIANGLES && levels.all.len() < MOST_LEVELS {
-            surface.reduce((count as f64 * RATIO) as usize);
+            surface.reduce((count as f64 * RATIO) as usize, is_stopped);
             if surface.count() as f64 > count as f64 * (1.0 - WORTH) {
                 break;
             }
