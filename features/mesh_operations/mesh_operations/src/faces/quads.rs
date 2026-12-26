@@ -3,13 +3,12 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{FaceMerger, angle_between, seen_edges};
+use mesh_tools_types::{CrossedLines, FaceMerger, angle_between, seen_edges};
 use modeling_types::{Operation, OperationError};
 use std::f32::consts::FRAC_PI_2;
 
 /// Makes faces with four sides of the selected triangles, two by two, those that make the best
-/// rectangles first. Seams, sharp edges and the borders of materials and of texture coordinates
-/// stay.
+/// rectangles first.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.triangles_to_quads")]
 pub struct TrianglesToQuads {
@@ -17,6 +16,8 @@ pub struct TrianglesToQuads {
     pub bend: f32,
     /// How far from a right angle the corners of a face can be, in radians.
     pub skew: f32,
+    /// The lines that can be between them.
+    pub crossed: CrossedLines,
 }
 
 impl Default for TrianglesToQuads {
@@ -24,6 +25,7 @@ impl Default for TrianglesToQuads {
         Self {
             bend: 40_f32.to_radians(),
             skew: 40_f32.to_radians(),
+            crossed: CrossedLines::default(),
         }
     }
 }
@@ -32,7 +34,7 @@ impl Operation for TrianglesToQuads {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected_faces(mesh)?;
         let topology = Topology::new(mesh);
-        let stays = seen_edges(mesh, &topology);
+        let stays = seen_edges(mesh, &topology, self.crossed);
         let is_triangle =
             |face: &u32| selection.faces[*face as usize] && mesh.face(*face).len() == 3;
         let edges = (0..mesh.count(Domain::Edge) as u32).filter(|edge| !stays[*edge as usize]);

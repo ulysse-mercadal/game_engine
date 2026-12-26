@@ -407,9 +407,13 @@ fn loop_cut() -> OperationLook {
 
 fn subdivide() -> OperationLook {
     let smoothness = FieldLook::new("smoothness", "Smoothness").limits(0.0, 1.0);
+    let along_normals = FieldLook::new("along_normals", "Along normals").limits(0.0, 1.0);
     OperationLook::new("mesh.subdivide")
         .field(FieldLook::new("cuts", "Cuts").limits(1.0, 500.0))
         .field(smoothness.decimals(3))
+        .field(FieldLook::new("noise", "Noise").at_least(0.0).decimals(3))
+        .field(along_normals.decimals(2))
+        .field(FieldLook::new("seed", "Seed"))
         .entry(edge("Subdivide"))
 }
 

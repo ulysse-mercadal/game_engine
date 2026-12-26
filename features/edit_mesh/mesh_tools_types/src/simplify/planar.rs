@@ -1,23 +1,29 @@
-use super::borders::{borders, shared_corners};
+use super::borders::{CrossedLines, borders, shared_corners};
 use crate::{EdgeMarks, FaceMerger, angle_between};
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::Vec3;
 
 /// Makes one face of those that are almost in the same plane, then removes the vertices that
 /// are left on straight lines. Marked edges stay, and those where the material or the texture
-/// coordinates change.
+/// coordinates change, unless they can be crossed.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The one to change.
 /// * `angle` - The largest one between two faces, in radians.
+/// * `crossed` - The lines that do not stay.
 /// * `takes` - Tells whether a vertex or an edge can be removed.
-pub fn flatten(mesh: &EditMesh, angle: f32, takes: impl Fn(Domain, u32) -> bool) -> EditMesh {
+pub fn flatten(
+    mesh: &EditMesh,
+    angle: f32,
+    crossed: CrossedLines,
+    takes: impl Fn(Domain, u32) -> bool,
+) -> EditMesh {
     let topology = Topology::new(mesh);
     let mut areas = areas(mesh);
     let mut merger = FaceMerger::new(mesh, &topology);
     let (_, corner_of) = shared_corners(mesh, &topology);
-    let stays = borders(mesh, &topology, &corner_of);
+    let stays = borders(mesh, &topology, &corner_of, crossed);
     let may_go = |edge: u32| !stays[edge as usize] && takes(Domain::Edge, edge);
     for (_, edge) in flattest(&topology, &areas, stays.len() as u32) {
         let faces = topology.edge_faces(edge).map(|face| merger.owner(face));

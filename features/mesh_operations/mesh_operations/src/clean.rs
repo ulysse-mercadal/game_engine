@@ -14,7 +14,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{Kept, Selection, collapse, flatten};
+use mesh_tools_types::{CrossedLines, Kept, Selection, collapse, flatten};
 use modeling_types::{Operation, OperationError};
 
 /// How far from its plane a vertex can be for a face to be flat, in meters.
@@ -116,19 +116,21 @@ impl Operation for DecimateSelected {
 }
 
 /// Makes one face of the selected ones that are almost in the same plane, and straightens the
-/// lines between them. Seams, sharp edges and the borders of materials and of texture
-/// coordinates stay.
+/// lines between them.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.dissolve_flat")]
 pub struct DissolveFlat {
     /// The largest angle between faces that become one, in radians.
     pub angle: f32,
+    /// The lines that can be between them.
+    pub crossed: CrossedLines,
 }
 
 impl Default for DissolveFlat {
     fn default() -> Self {
         Self {
             angle: 5_f32.to_radians(),
+            crossed: CrossedLines::default(),
         }
     }
 }
@@ -149,7 +151,8 @@ impl Operation for DissolveFlat {
             };
             is_inside && selection.list(domain)[element as usize]
         };
-        Ok(agreeing(flatten(mesh, self.angle.max(0.0), takes)))
+        let angle = self.angle.max(0.0);
+        Ok(agreeing(flatten(mesh, angle, self.crossed, takes)))
     }
 }
 

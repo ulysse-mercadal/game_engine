@@ -8,7 +8,7 @@ use cells::Cells;
 use edit_mesh_types::{Domain, EditMesh, names};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
-use mesh_tools_types::{Kept, flatten, parts};
+use mesh_tools_types::{CrossedLines, Kept, flatten, parts};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 use samples::Samples;
 use std::collections::HashMap;
@@ -85,7 +85,7 @@ impl Modifier for Remesh {
             made = large_parts(&made, smallest);
         }
         if let Some(angle) = self.flattens {
-            made = flatten(&made, angle.max(0.0), |_, _| true);
+            made = flatten(&made, angle.max(0.0), CrossedLines::default(), |_, _| true);
         }
         let faces = made.values_mut::<bool>(Domain::Face, names::SMOOTH);
         faces.fill(self.is_smooth);
