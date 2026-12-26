@@ -28,6 +28,7 @@ mod surface;
 mod surface_turns;
 mod swap_groups;
 mod triangulate;
+mod uv_map;
 mod weighted_normals;
 mod weld;
 
@@ -59,5 +60,6 @@ pub use surface::Surface;
 pub use surface_turns::surface_turns;
 pub use swap_groups::swap_groups;
 pub use triangulate::triangulate_faces;
+pub use uv_map::uv_map;
 pub use weighted_normals::{FaceStrength, FaceWeight, WeightedNormals};
 pub use weld::{merge, weld};

@@ -1950,7 +1950,11 @@ dependencies = [
  "triangulate_modifier_editor",
  "uv",
  "uv_editor",
+ "uv_project_modifier",
+ "uv_project_modifier_editor",
  "uv_types",
+ "uv_warp_modifier",
+ "uv_warp_modifier_editor",
  "vertex_points",
  "vertex_points_editor",
  "vertex_points_types",
@@ -1958,6 +1962,12 @@ dependencies = [
  "warp_modifier_editor",
  "wave_modifier",
  "wave_modifier_editor",
+ "weight_edit_modifier",
+ "weight_edit_modifier_editor",
+ "weight_mix_modifier",
+ "weight_mix_modifier_editor",
+ "weight_proximity_modifier",
+ "weight_proximity_modifier_editor",
  "weighted_normals_modifier",
  "weighted_normals_modifier_editor",
  "weld_modifier",
@@ -6695,6 +6705,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "uv_project_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "uv_project_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "uv_types"
 version = "0.1.0"
 dependencies = [
@@ -6703,6 +6735,28 @@ dependencies = [
  "glam",
  "mesh_testing",
  "scene_types",
+]
+
+[[package]]
+name = "uv_warp_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "uv_warp_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -7077,6 +7131,70 @@ name = "weezl"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
+
+[[package]]
+name = "weight_edit_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "weight_edit_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
+name = "weight_mix_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "weight_mix_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
+name = "weight_proximity_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "weight_proximity_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
 
 [[package]]
 name = "weighted_normals_modifier"

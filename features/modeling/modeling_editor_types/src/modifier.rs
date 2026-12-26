@@ -20,6 +20,8 @@ impl ModifierLook {
     pub const GENERATE: &str = "Generate";
     /// Moves the vertices.
     pub const DEFORM: &str = "Deform";
+    /// Changes what vertices, edges, faces and corners have, such as weights and texture coordinates.
+    pub const DATA: &str = "Data";
 }
 
 /// How the kinds of `Fade` are shown, for the field `fade` of a modifier.

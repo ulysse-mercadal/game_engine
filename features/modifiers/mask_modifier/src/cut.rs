@@ -81,12 +81,21 @@ impl<'a> Cut<'a> {
         let builder = &mut self.builder;
         if low == 0.0 {
             let vertex = &mut self.vertices[outside as usize];
-            return (*vertex.get_or_insert_with(|| builder.copy_vertex(outside)), 1.0);
+            return (
+                *vertex.get_or_insert_with(|| builder.copy_vertex(outside)),
+                1.0,
+            );
         }
         let amount = high / (high - low);
-        let place = self.mesh.position(inside).lerp(self.mesh.position(outside), amount);
+        let place = self
+            .mesh
+            .position(inside)
+            .lerp(self.mesh.position(outside), amount);
         let add = || builder.vertex(place, Mix::between(inside, outside, amount));
-        (*self.middles.entry([inside, outside]).or_insert_with(add), amount)
+        (
+            *self.middles.entry([inside, outside]).or_insert_with(add),
+            amount,
+        )
     }
 
     /// What is left of a face: a piece for each group of corners that stay and follow each other.
@@ -99,7 +108,11 @@ impl<'a> Cut<'a> {
         let mut corners: Vec<_> = face.vertices().zip(face.indices()).collect();
         let Some(first) = corners.iter().position(|(vertex, _)| !self.stays(*vertex)) else {
             let whole = corners.iter();
-            return vec![whole.map(|it| (self.start(it.0), Mix::copy(it.1))).collect()];
+            return vec![
+                whole
+                    .map(|it| (self.start(it.0), Mix::copy(it.1)))
+                    .collect(),
+            ];
         };
         corners.rotate_left(first);
         corners.push(corners[0]);
@@ -119,7 +132,10 @@ impl<'a> Cut<'a> {
                 }
                 (false, false) => continue,
             };
-            pieces.last_mut().into_iter().for_each(|piece: &mut Vec<_>| piece.push(next.clone()));
+            pieces
+                .last_mut()
+                .into_iter()
+                .for_each(|piece: &mut Vec<_>| piece.push(next.clone()));
         }
         pieces
     }
