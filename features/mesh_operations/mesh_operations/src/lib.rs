@@ -54,7 +54,7 @@ pub use clean::{
     DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
     SplitConcave, SplitNonPlanar,
 };
-pub use common::{Compare, Elements};
+pub use common::{Compare, DrawnLine, Elements};
 pub use connect_path::ConnectPath;
 pub use cut::{LoopCut, Subdivide};
 pub use deform::{PushPull, Randomize, Shear, ToSphere};
@@ -71,8 +71,10 @@ pub use fill::{Bridge, Fill};
 pub use hull::ConvexHull;
 pub use inset::Inset;
 pub use intersect::{CombineVolumes, Intersect};
-pub use knife::{Knife, KnifeLine};
-pub use loops::{CurveLoops, Flatten, FlattenAlong, RelaxLoops, SpaceLoops, ToCircle};
+pub use knife::Knife;
+pub use loops::{
+    CurveLoops, Flatten, FlattenAlong, FollowLines, LineSpread, RelaxLoops, SpaceLoops, ToCircle,
+};
 pub use marks::{
     BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
 };
@@ -171,6 +173,7 @@ impl LogicPlugin for MeshOperations {
             FillHoles,
             Flatten,
             Flip,
+            FollowLines,
             GridFill,
             Grow,
             HideSelected,

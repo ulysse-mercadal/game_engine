@@ -1,4 +1,5 @@
 use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::Vec3;
 use mesh_tools_types::Selection;
@@ -22,6 +23,14 @@ impl Elements {
             Self::Faces => Domain::Face,
         }
     }
+}
+
+/// A line that goes from point to point.
+#[derive(Reflect, Clone, Debug, Default, PartialEq)]
+#[reflect(Default)]
+pub struct DrawnLine {
+    /// The points, in the mesh. The first one is also the last if the line is closed.
+    pub points: Vec<Vec3>,
 }
 
 /// How a number must be for an element to be found.

@@ -563,3 +563,59 @@ fn a_selection_bends_around_a_point() {
     let upright = line(&[Vec3::ZERO, Vec3::Y], false);
     assert!(Warp::default().apply(&upright).is_err());
 }
+
+#[test]
+fn a_line_of_edges_goes_on_the_closest_drawn_line() {
+    let points = (0_u8..5).map(|index| Vec3::new(f32::from(index * index) / 4.0, 0.0, 0.0));
+    let points: Vec<_> = points.collect();
+    let edges = line(&points, false);
+    let drawn = |points: &[Vec3]| DrawnLine {
+        points: points.to_vec(),
+    };
+    let near = [Vec3::new(4.0, 1.0, 0.0), Vec3::new(0.0, 1.0, 0.0)];
+    let far = near.map(|point| point * 5.0);
+    let follow = |spread, strength| FollowLines {
+        lines: vec![drawn(&[]), drawn(&far), drawn(&near)],
+        spread,
+        strength,
+    };
+    let up = |x: f32| Vec3::new(x, 1.0, 0.0);
+    for spread in [LineSpread::AsBefore, LineSpread::Closest] {
+        let there = follow(spread, 1.0).apply(&edges).unwrap();
+        for (vertex, point) in (0..).zip(&points) {
+            assert_near(there.position(vertex), up(point.x));
+        }
+    }
+    let there = follow(LineSpread::Even, 1.0).apply(&edges).unwrap();
+    assert_near(there.position(1), up(1.0));
+    let halfway = follow(LineSpread::Even, 0.5).apply(&edges).unwrap();
+    assert_near(halfway.position(1), Vec3::new(0.625, 0.5, 0.0));
+    assert!(FollowLines::default().apply(&edges).is_err());
+    let vertices = select(grid(3), Domain::Vertex, |vertex| vertex == 5);
+    assert!(follow(LineSpread::Even, 1.0).apply(&vertices).is_err());
+}
+
+#[test]
+fn a_ring_does_not_turn_when_it_follows_a_line() {
+    let ring = |count: u16, far: f32, start: f32, way: f32| -> Vec<Vec3> {
+        let points = (0..count).map(|index| {
+            let angle = start + way * f32::from(index) * TAU / f32::from(count);
+            Vec3::new(angle.cos() * far, 0.0, angle.sin() * far)
+        });
+        points.collect()
+    };
+    let edges = line(&ring(8, 1.0, 0.0, 1.0), true);
+    for (start, way) in [(0.0, 1.0), (2.0, 1.0), (4.0, -1.0)] {
+        let points = ring(256, 2.0, start, way);
+        let follow = FollowLines {
+            lines: vec![DrawnLine { points }],
+            ..FollowLines::default()
+        };
+        let there = follow.apply(&edges).unwrap();
+        for vertex in 0..8 {
+            let wanted = edges.position(vertex) * 2.0;
+            let place = there.position(vertex);
+            assert!(place.distance(wanted) < 2e-2, "{place} is not {wanted}");
+        }
+    }
+}

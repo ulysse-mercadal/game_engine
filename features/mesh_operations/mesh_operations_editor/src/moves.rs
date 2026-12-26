@@ -4,7 +4,7 @@ use crate::change::{length, with_spread};
 use crate::faces::angle;
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
-use editor_api::egui::{Key, Modifiers};
+use editor_api::egui::{Key, Modifiers, PointerButton};
 use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
 
 /// How to show these operations.
@@ -92,10 +92,13 @@ fn extrude_along_normals() -> OperationLook {
 
 fn extrude_to() -> OperationLook {
     let entry = OperationEntry::new("Extrude to the cursor", &menus::MESH);
+    let to_mouse = OperationEntry::hidden("Extrude to the mouse");
+    let to_mouse = to_mouse.clicked_with(PointerButton::Secondary, Modifiers::COMMAND);
     OperationLook::new("mesh.extrude_to")
         .field(length("point", "Point"))
         .field(FieldLook::new("turns", "Turn the faces"))
         .entry(entry.given("point", Given::Cursor))
+        .entry(to_mouse.given("point", Given::Pointer))
 }
 
 fn to_sphere() -> OperationLook {

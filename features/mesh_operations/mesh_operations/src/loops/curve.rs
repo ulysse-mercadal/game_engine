@@ -150,6 +150,27 @@ impl Curve {
         self.part(part).at(along)
     }
 
+    /// How far along the line its closest point is, for a line that is straight between its points,
+    /// see [`measured`](Self::measured).
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point to be close to.
+    pub fn closest(&self, point: Vec3) -> f32 {
+        let parts = 0..self.distances.len() - 1;
+        let nearest = parts.map(|part| {
+            let [start, end] = self.part(part).ends;
+            let along = end - start;
+            let share = (point - start).dot(along) / along.length_squared().max(f32::MIN_POSITIVE);
+            let share = share.clamp(0.0, 1.0);
+            let [from, to] = [self.distances[part], self.distances[part + 1]];
+            let gap = point.distance_squared(start.lerp(end, share));
+            (gap, from + (to - from) * share)
+        });
+        let nearest = nearest.min_by(|(a, _), (b, _)| a.total_cmp(b));
+        nearest.map_or(0.0, |(_, distance)| distance)
+    }
+
     /// What is between two points of the line.
     ///
     /// # Arguments
