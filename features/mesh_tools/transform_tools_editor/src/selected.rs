@@ -3,7 +3,7 @@ use engine_api::Assets;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
-use modeling_editor_types::MeshToolContext;
+use modeling_editor_types::{Cursor, MeshToolContext, Pivot};
 use scene_editor_types::{ObjectBefore, ToolContext};
 use scene_types::GlobalTransform;
 use std::sync::Arc;
@@ -36,11 +36,11 @@ struct KnownMesh {
     around: Option<Around>,
 }
 
-/// What to look at in a mesh.
+/// What to look at in a mesh. The center of a selection depends on the pivot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     Whole,
-    Selection,
+    Selection { pivot: Pivot, selects: Domain },
 }
 
 /// What is around some vertices.
@@ -62,11 +62,16 @@ impl Selected {
         let Some(edited) = &ctx.edited else {
             return Self::of_objects(ctx.tool);
         };
-        let mesh = &edited.mesh;
+        let pivot = *ctx.tool.session.get_or_default::<Pivot>();
+        let cursor = ctx.tool.session.get_or_default::<Cursor>().0;
         let known = ctx.tool.session.get_or_default::<Known>();
-        let around = known.find(mesh, Part::Selection)?;
+        let selects = edited.selects;
+        let around = known.find(&edited.mesh, Part::Selection { pivot, selects })?;
         Some(Self {
-            center: edited.place.transform_point3(around.center),
+            center: match pivot {
+                Pivot::Cursor => cursor,
+                _ => edited.place.transform_point3(around.center),
+            },
             place: edited.place,
             bounds: Some(around.bounds),
         })
@@ -84,7 +89,10 @@ impl Selected {
         let objects = objects.filter_map(|object| Some((*object, place_of(*object)?)));
         let objects: Vec<(Entity, Affine3A)> = objects.collect();
         let tops = ObjectBefore::of_all(ctx.world, ctx.selection.entities());
-        let sum: Vec3 = tops.iter().map(ObjectBefore::position).sum();
+        let pivot = *ctx.session.get_or_default::<Pivot>();
+        let cursor = ctx.session.get_or_default::<Cursor>().0;
+        let places = tops.iter().map(ObjectBefore::position);
+        let center = pivot.around(places, Some(place.translation.into()), cursor);
         let mut corners = Vec::new();
         for (object, from) in &objects {
             let to_main = place.inverse() * *from;
@@ -99,7 +107,7 @@ impl Selected {
             );
         }
         Some(Self {
-            center: sum / tops.len().max(1) as f32,
+            center,
             place,
             bounds: bounds(corners.into_iter()).filter(|ends| ends.iter().all(|it| it.is_finite())),
         })
@@ -141,15 +149,15 @@ impl Around {
     /// * `mesh` - The mesh.
     /// * `part` - What to look at.
     fn of(mesh: &EditMesh, part: Part) -> Option<Self> {
-        if part == Part::Whole {
+        let Part::Selection { pivot, selects } = part else {
             let bounds = bounds(mesh.positions().iter().copied())?;
             let center = bounds[0].midpoint(bounds[1]);
             return Some(Self { center, bounds });
-        }
+        };
         let selection = Selection::of(mesh);
         let vertices = selection.elements(Domain::Vertex);
         let bounds = bounds(vertices.map(|vertex| mesh.position(vertex)))?;
-        let center = selection.center(mesh);
+        let center = pivot.in_mesh(mesh, selects, Vec3::ZERO);
         Some(Self { center, bounds })
     }
 }

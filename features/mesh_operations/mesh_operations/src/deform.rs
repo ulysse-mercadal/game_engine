@@ -1,5 +1,6 @@
 //! Moves vertices from where they are around a point.
 
+use crate::other_side::Symmetry;
 use crate::transform::{Spread, moved};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
@@ -28,6 +29,8 @@ pub struct Shear {
     pub view: Mat3,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Changes the other side of the mesh too.
+    pub symmetry: Symmetry,
 }
 
 impl Default for Shear {
@@ -38,6 +41,7 @@ impl Default for Shear {
             center: None,
             view: Mat3::IDENTITY,
             spread: Spread::default(),
+            symmetry: Symmetry::default(),
         }
     }
 }
@@ -98,7 +102,7 @@ impl Operation for Shear {
         let [along, across] = self.ways();
         let lean = self.angle.clamp(-MOST_ANGLE, MOST_ANGLE).tan();
         let center = center(mesh, self.center);
-        moved(mesh, self.spread, |_, place| {
+        moved(mesh, (self.spread, self.symmetry), |_, place| {
             place + along * lean * (place - center).dot(across)
         })
     }
@@ -114,6 +118,8 @@ pub struct ToSphere {
     pub center: Option<Vec3>,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Changes the other side of the mesh too.
+    pub symmetry: Symmetry,
 }
 
 impl Default for ToSphere {
@@ -122,6 +128,7 @@ impl Default for ToSphere {
             strength: 1.0,
             center: None,
             spread: Spread::default(),
+            symmetry: Symmetry::default(),
         }
     }
 }
@@ -151,6 +158,7 @@ impl Operation for ToSphere {
             strength: strength.clamp(0.0, 1.0),
             center: Some(gesture.center),
             spread: self.spread.follow(gesture),
+            symmetry: self.symmetry,
         }
     }
 
@@ -158,7 +166,7 @@ impl Operation for ToSphere {
         let center = center(mesh, self.center);
         let radius = Self::radius(mesh, center);
         let strength = self.strength.clamp(0.0, 1.0);
-        moved(mesh, self.spread, |_, place| {
+        moved(mesh, (self.spread, self.symmetry), |_, place| {
             let on_ball = (place - center).try_normalize();
             on_ball.map_or(place, |way| place.lerp(center + way * radius, strength))
         })
@@ -175,6 +183,8 @@ pub struct PushPull {
     pub center: Option<Vec3>,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Changes the other side of the mesh too.
+    pub symmetry: Symmetry,
 }
 
 impl Operation for PushPull {
@@ -183,12 +193,13 @@ impl Operation for PushPull {
             distance: gesture.typed.unwrap_or(gesture.away),
             center: Some(gesture.center),
             spread: self.spread.follow(gesture),
+            symmetry: self.symmetry,
         }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let center = center(mesh, self.center);
-        moved(mesh, self.spread, |_, place| {
+        moved(mesh, (self.spread, self.symmetry), |_, place| {
             place + (place - center).normalize_or_zero() * self.distance
         })
     }
@@ -251,7 +262,7 @@ impl Operation for Randomize {
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let normals = thickness_directions(mesh, &Topology::new(mesh), |_| true);
-        moved(mesh, Spread::default(), |vertex, place| {
+        moved(mesh, Default::default(), |vertex, place| {
             let normal = normals[vertex as usize].normalize_or_zero();
             place + self.way(vertex, normal)
         })

@@ -5,7 +5,9 @@ use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
-use modeling_editor_types::{MeshToolLook, OperationEntry, OperationLook, menus, sections};
+use modeling_editor_types::{
+    Carried, MeshToolLook, OperationEntry, OperationLook, menus, sections,
+};
 
 /// How to show the operations that open or cut a surface.
 pub fn looks() -> Vec<OperationLook> {
@@ -28,7 +30,7 @@ pub fn looks() -> Vec<OperationLook> {
                     .shortcut(Modifiers::ALT, Key::D)
                     .held_as(extend)
                     .by_mouse(&["offset"])
-                    .follows_mouse(),
+                    .carries(Carried::Selection),
             ),
         OperationLook::new("mesh.intersect").entry(intersect.only_for(Domain::Face)),
         combine(),
@@ -55,9 +57,9 @@ fn rip() -> OperationLook {
                 .key(Key::V)
                 .held_as(tool)
                 .by_mouse(&["offset"])
-                .follows_mouse(),
+                .carries(Carried::Selection),
         )
-        .entry(fill.with("fills", true).follows_mouse())
+        .entry(fill.with("fills", true).carries(Carried::Selection))
 }
 
 fn combine() -> OperationLook {

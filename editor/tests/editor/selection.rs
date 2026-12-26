@@ -270,14 +270,14 @@ fn objects_are_turned_off_from_their_properties() {
 fn values_go_from_an_object_to_another() {
     let (mut window, lamps) = open_with_lamps();
     click(&mut window, "A");
-    click(&mut window, "Options de Lumière ponctuelle");
+    click(&mut window, "Options : Lumière ponctuelle");
     click(&mut window, "Copier les valeurs");
     click(&mut window, "B");
-    click(&mut window, "Options de Placement");
+    click(&mut window, "Options : Placement");
     let paste = window.get_by_role_and_label(Role::Button, "Coller les valeurs");
     assert!(paste.accesskit_node().is_disabled());
     press(&mut window, Modifiers::NONE, Key::Escape);
-    click(&mut window, "Options de Lumière ponctuelle");
+    click(&mut window, "Options : Lumière ponctuelle");
     click(&mut window, "Coller les valeurs");
     let world = window.state().world();
     let ranges = lamps.map(|lamp| world.get::<PointLight>(lamp).unwrap().range);
@@ -290,7 +290,7 @@ fn values_go_from_an_object_to_another() {
         assert!(window.query_by_label_contains(label).is_some(), "{label}");
     };
     undone(&mut window, "Coller Lumière ponctuelle");
-    click(&mut window, "Options de Lumière ponctuelle");
+    click(&mut window, "Options : Lumière ponctuelle");
     click(&mut window, "Valeurs d'origine");
     undone(&mut window, "Rétablir Lumière ponctuelle");
     no_message(&window);

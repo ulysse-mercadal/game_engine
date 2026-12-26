@@ -396,7 +396,14 @@ pub fn start(
         set(&mut settings, name, given(*wanted, ctx, edited, pointer));
     }
     if choice.entry.follows_mouse {
-        state.drag = Drag::start(ctx, choice, edited.clone(), settings, pointer);
+        state.drag = Drag::start(
+            ctx,
+            choice,
+            edited.clone(),
+            settings,
+            pointer,
+            state.selects,
+        );
         return;
     }
     if let Some(target) = choice.entry.target {

@@ -64,7 +64,7 @@ impl OperationError {
 /// those of the mesh.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gesture {
-    /// The middle of what is selected.
+    /// The point that things turn and grow around: the one that the user chose, or the middle of the selection.
     pub center: Vec3,
     /// Where the mouse started, as far from the user as the center.
     pub start: Vec3,
@@ -86,6 +86,9 @@ pub struct Gesture {
     /// How the object turns and stretches the mesh. What the user sees moves, turns and grows as
     /// it would without it.
     pub object: Mat3,
+    /// The movement ends on something that the user points at, instead of following the mouse in the plane that
+    /// faces them.
+    pub is_exact: bool,
 }
 
 /// What the user holds a movement to.
@@ -111,6 +114,7 @@ impl Default for Gesture {
             typed: None,
             scrolled: 0,
             object: Mat3::IDENTITY,
+            is_exact: false,
         }
     }
 }
@@ -173,6 +177,9 @@ impl Gesture {
         let view = self.view.normalize_or(Vec3::Z);
         let seen = axis - view * (axis.dot(lengths * view) / view.dot(lengths * view));
         let length = axis.dot(lengths * axis);
+        if self.is_exact {
+            return self.moved.dot(lengths * axis) / length;
+        }
         let shown = seen.dot(lengths * seen);
         match shown > length * 1e-3 {
             true => self.moved.dot(lengths * seen) / shown,
@@ -311,4 +318,27 @@ impl<T: Operation> OperationKind for Kind<T> {
 /// * `registrar` - The registrar of the plugin.
 pub fn provide_operation<T: Operation>(registrar: &mut LogicRegistrar) {
     registrar.provide::<Operations>(Box::new(Kind::<T>(PhantomData)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An axis that almost looks at the user hides how far the mouse goes, but not where the movement ends.
+    #[test]
+    fn a_movement_that_ends_on_something_goes_straight_to_it() {
+        let gesture = Gesture {
+            moved: Vec3::new(1.0, 2.0, 3.0),
+            is_exact: true,
+            ..Gesture::default()
+        };
+        let held = |limit| {
+            let limit = Some(limit);
+            Gesture { limit, ..gesture }.offset(None)
+        };
+        assert_eq!(gesture.offset(None), gesture.moved);
+        assert_eq!(held(Limit::Axis(Vec3::Z)), Vec3::Z * 3.0);
+        assert_eq!(held(Limit::Axis(Vec3::X)), Vec3::X);
+        assert_eq!(held(Limit::Plane(Vec3::Y)), Vec3::new(1.0, 0.0, 3.0));
+    }
 }

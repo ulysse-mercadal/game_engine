@@ -1,15 +1,18 @@
 //! Moves, turns and resizes objects as the vertices of a mesh, with the same keys.
 
+use crate::magnet::Stops;
 use crate::motion::{End, Motion};
+use crate::targets::{Sight, Targets, with_children};
 use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Mat3, Vec3};
-use modeling_editor_types::StartMotion;
+use modeling_editor_types::{Cursor, Pivot, StartMotion};
 use modeling_types::Gesture;
 use scene_editor_types::{
-    ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, Snap, ToolContext, place_objects,
+    ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, ToolContext, place_objects,
 };
 use scene_types::{GlobalTransform, Transform};
+use std::collections::HashMap;
 
 /// A size of 0 could not be changed anymore.
 const SMALLEST: f32 = 0.001;
@@ -28,8 +31,12 @@ pub struct ObjectDrag {
     motion: Motion,
     /// Of the main object.
     place: Affine3A,
-    /// Objects also go away from this point when they grow.
-    anchor: Option<Vec3>,
+    /// The point that the user chose to turn around, even for a movement.
+    pivot: Vec3,
+    /// The objects with what is below them, where they were.
+    moving: HashMap<Entity, Affine3A>,
+    /// What a movement can stop on, once it is looked for.
+    targets: Option<Targets>,
 }
 
 impl Kind {
@@ -59,7 +66,7 @@ impl ObjectDrag {
     /// * `label` - What the user reads for it, in English.
     /// * `pointer` - Where the mouse is.
     pub fn start(
-        ctx: &ToolContext,
+        ctx: &mut ToolContext,
         kind: Kind,
         label: &'static str,
         pointer: Pos2,
@@ -69,20 +76,28 @@ impl ObjectDrag {
             .get::<GlobalTransform>(ctx.selection.main()?)?
             .affine;
         let objects = ObjectBefore::of_all(ctx.world, ctx.selection.entities());
-        let places = objects.iter();
-        let places = places.filter_map(|it| ctx.world.get::<GlobalTransform>(it.entity));
-        let places: Vec<_> = places.map(|place| place.position()).collect();
-        if places.is_empty() {
+        if objects.is_empty() {
             return None;
         }
-        let center = places.iter().sum::<Vec3>() / places.len() as f32;
+        let cursor = ctx.session.get_or_default::<Cursor>().0;
+        let pivot = *ctx.session.get_or_default::<Pivot>();
+        let places = objects.iter().map(ObjectBefore::position);
+        let active = Some(place.translation.into());
+        let pivot = pivot.around(places.clone(), active, cursor);
+        let center = match kind {
+            Kind::Move => Pivot::Middle.around(places, None, cursor),
+            Kind::Turn | Kind::Resize => pivot,
+        };
+        let moving = with_children(ctx.world, objects.iter().map(|it| it.entity));
         Some(Self {
             kind,
             label,
             objects,
             motion: Motion::new(center, pointer),
             place,
-            anchor: None,
+            pivot,
+            moving,
+            targets: None,
         })
     }
 
@@ -93,11 +108,10 @@ impl ObjectDrag {
     /// * `asked` - What the handle does.
     pub fn held_by(mut self, asked: &StartMotion) -> Self {
         self.motion = self.motion.held_by(asked);
-        self.anchor = asked.center.filter(|_| self.kind == Kind::Resize);
         self
     }
 
-    /// Where an object goes with a gesture.
+    /// Where an object goes with a gesture. Objects that grow also go away from the center.
     ///
     /// # Arguments
     ///
@@ -105,10 +119,11 @@ impl ObjectDrag {
     /// * `gesture` - The gesture.
     fn after(&self, object: &ObjectBefore, gesture: &Gesture) -> Transform {
         let new = object.after(change(self.kind, gesture, &self.place));
-        let Some(anchor) = self.anchor else {
+        if self.kind != Kind::Resize {
             return new;
-        };
-        let moved = (gesture.factors() - Mat3::IDENTITY) * (object.position() - anchor);
+        }
+        let away = object.position() - gesture.center;
+        let moved = (gesture.factors() - Mat3::IDENTITY) * away;
         let mut grown = *object;
         grown.transform = new;
         grown.after(ObjectChange::Move(moved))
@@ -122,13 +137,13 @@ impl ObjectDrag {
     ///
     /// * `ui` - The view.
     /// * `ctx` - What the tool can read and change.
-    /// * `steps` - The steps to follow. `None` to move freely.
+    /// * `stops` - What to stop on. `None` to move freely.
     /// * `is_local` - Whether the first axis that the user holds to is one of the object.
     pub fn follow(
         mut self,
         ui: &Ui,
         ctx: &mut ToolContext,
-        steps: Option<Snap>,
+        stops: Option<Stops>,
         is_local: bool,
     ) -> Option<Self> {
         if !self.objects.iter().all(|it| ctx.world.is_alive(it.entity)) {
@@ -136,7 +151,9 @@ impl ObjectDrag {
         }
         let is_local = is_local || self.kind == Kind::Resize;
         let end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
+        let steps = stops.map(|stops| stops.steps);
         let gesture = self.motion.gesture(ctx.projection, &self.place, steps);
+        let gesture = self.stopped(ctx, gesture, stops);
         let new = self.objects.iter();
         let new = new.map(|it| (it.entity, self.after(it, &gesture)));
         let new: Vec<(Entity, Transform)> = new.collect();
@@ -159,6 +176,38 @@ impl ObjectDrag {
             });
         }
         None
+    }
+
+    /// The same gesture, which ends on what is under the mouse if the magnet finds something.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    /// * `gesture` - The gesture.
+    /// * `stops` - What to stop on.
+    fn stopped(&mut self, ctx: &ToolContext, gesture: Gesture, stops: Option<Stops>) -> Gesture {
+        let magnet = stops.map(|stops| stops.magnet);
+        let magnet = magnet.filter(|it| it.finds_meshes() && self.kind == Kind::Move);
+        let Some(magnet) = magnet else {
+            self.targets.iter_mut().for_each(Targets::let_go);
+            return gesture;
+        };
+        let targets = self.targets.get_or_insert_with(|| {
+            let active = self.place.translation.into();
+            Targets::of_objects(ctx.world, &self.moving, self.pivot, active)
+        });
+        let sight = Sight {
+            world: ctx.world,
+            projection: ctx.projection,
+            sees_through: false,
+            pointer: self.motion.pointer(),
+        };
+        targets.stop(gesture, &magnet, sight)
+    }
+
+    /// What the movement stops on, in the world. `None` if it follows the mouse.
+    pub fn target(&self) -> Option<Vec3> {
+        self.targets.as_ref()?.found()
     }
 
     /// What the user reads for it, in English.
