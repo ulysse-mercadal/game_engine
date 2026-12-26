@@ -1,0 +1,22 @@
+{
+  "Apply to the base": "Appliquer à la base",
+  "Change the levels": "Changer les niveaux",
+  "Delete the higher levels": "Supprimer les niveaux supérieurs",
+  "Go to a level": "Aller à un niveau",
+  "Multiresolution": "Résolutions multiples",
+  "Nothing would change": "Rien ne changerait",
+  "Rebuild the levels": "Reconstruire les niveaux",
+  "Sculpt the coarser level": "Sculpter le niveau du dessous",
+  "Sculpt the finer level": "Sculpter le niveau du dessus",
+  "Sculpted level": "Niveau sculpté",
+  "Shown level": "Niveau affiché",
+  "Subdivide": "Subdiviser",
+  "Subdivide without rounding": "Subdiviser sans arrondir",
+  "The faces do not come from larger ones": "Les faces ne viennent pas de plus grandes",
+  "The mesh cannot have so many levels": "Le maillage ne peut pas avoir autant de niveaux",
+  "The mesh is not read yet": "Le maillage n'est pas encore lu",
+  "There is no higher level": "Il n'y a pas de niveau supérieur",
+  "There is no level": "Il n'y a pas de niveau",
+  "Un-subdivide": "Dé-subdiviser",
+  "the faces cannot change with several levels": "les faces ne peuvent pas changer avec plusieurs niveaux"
+}

@@ -21,6 +21,7 @@ mod scenes;
 mod sculpt_areas;
 mod sculpt_detail;
 mod sculpt_filters;
+mod sculpt_levels;
 mod sculpt_paint;
 mod sculpt_remakes;
 mod sculpt_transform;

@@ -195,7 +195,7 @@ one that is chosen.
 ### Sculpting
 
 The workspace `Sculpture` works on the selected mesh, which must be editable. While it is open, the mesh is shown
-without its modifiers, and without the pose of its bones.
+without its modifiers, except the one that has levels of details, and without the pose of its bones.
 
 | Key | What it does |
 | --- | --- |
@@ -258,6 +258,17 @@ edges, the same on both sides of a mirror if there is one. Another command makes
 too small, so that a detail always has enough faces. Their size is measured on the screen, in the scene or as a part of
 the brush. The brush `Density` only changes the faces, and another command gives the same size to all of them. The brushes
 that smooth, or that hold the surface as it was at the start, keep the faces.
+
+`Multiresolution` keeps details on several levels without cutting the faces of the mesh itself. `Subdivide` adds a
+level, and the brushes then work on the one that the user chose: a change on a coarse level carries the finer ones.
+Alt+1 and Alt+2 go to the level below or above, and Ctrl+0 to Ctrl+5 to a given one, which is added if it is not there.
+The menu of the block deletes the higher levels, applies them to the mesh, or finds back the large faces of a mesh that
+was cut before. What is painted stays on the levels. It is a modifier, so the scene can show another level than the one
+that is sculpted. The faces cannot change until it is applied, and it comes before the modifiers that
+add faces.
+
+A plugin adds a block to this tab with the extension point `SculptSections`. Any modifier can let the user sculpt what it
+makes: it gives the mesh in `Modifier::to_sculpt`, and keeps what they did in `Modifier::sculpted`.
 
 The tools of the toolbar work on a part of the view, all through the mesh: they protect it, hide it, put it in a group,
 cut it off, or flatten what is beside a line. The user draws a box, a lasso, a line or a polygon:
@@ -424,7 +435,8 @@ workspace only knows the traits `Modifier` and `Operation` of `modeling_types`. 
 modifier, write a component that implements `Modifier`, and register it with
 `provide_modifier`. Its crate `_editor` gives its name and those of its settings with a
 `ModifierLook`. One that needs files gives their paths with
-`files`: they are read in the background. One that remembers how another object was also gives a `BoundModifier`. An
+`files`: they are read in the background. One that remembers how another object was also gives a `BoundModifier`, and one
+that has buttons below its settings a `ModifierPart`. An
 operation is the same with `provide_operation` and `OperationLook`, which also has its menus and its shortcuts.
 
 A shape is an operation of the menu `menus::ADD`: the window that adds a mesh finds it by itself. Its
