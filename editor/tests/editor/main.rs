@@ -35,6 +35,7 @@ use editor_api::egui::{
 use editor_api::ui_kit::tr;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use egui_wgpu::wgpu::PollType;
 use egui_wgpu::{RendererOptions, WgpuSetupExisting};
 use engine_api::ecs::ChildOf;
 use engine_api::{Command, Despawn, Spawn};
@@ -303,7 +304,7 @@ fn the_window_is_drawn_with_the_scene() {
     let _alone = use_gpu_alone();
     for gpu in render_testing::all() {
         let mut window = open_with_gpu(gpu);
-        let image = window.render().expect("the window is drawn");
+        let image = picture(&mut window, gpu);
         let pixels = crop(&image, view);
         render_testing::compare(&pixels, [view[2], view[3]], &reference);
         no_message(&window);
@@ -331,7 +332,7 @@ fn a_color_is_taken_from_the_window() {
 
         click(&mut window, "Lamp");
         take_eyedropper(&mut window);
-        let image = window.render().expect("the window is drawn");
+        let image = picture(&mut window, gpu);
         let [red, green, blue, _] = image.get_pixel(place.x as u32, place.y as u32).0;
         click_at(&mut window, place);
         assert_ne!(light_of(&window, lamp).color, before);
@@ -396,16 +397,32 @@ fn draw_with_gpu(mut editor: Editor, project: &Project, gpu: &Gpu) -> Window {
     window
 }
 
+/// What the window shows.
+///
+/// `Harness::render` fails if the graphics card needs more than ten seconds. A processor that does its
+/// work can need more for the frames of a project that opens, so they are drawn first.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `gpu` - The graphics card that draws it.
+fn picture(window: &mut Window, gpu: &Gpu) -> RgbaImage {
+    let drawn = gpu.device.poll(PollType::wait_indefinitely());
+    drawn.expect("the graphics card works");
+    window.render().expect("the window is drawn")
+}
+
 /// The color in the middle of the tile of a file.
 ///
 /// # Arguments
 ///
 /// * `window` - The window.
+/// * `gpu` - The graphics card that draws it.
 /// * `name` - What the tile says.
-fn picture_color(window: &mut Window, name: &str) -> [u8; 3] {
+fn picture_color(window: &mut Window, gpu: &Gpu, name: &str) -> [u8; 3] {
     let tile = window.get_by_role_and_label(Role::Button, name).rect();
     let center = tile.center_top() + vec2(0.0, tile.width() / 2.0);
-    let image = window.render().expect("the window is drawn");
+    let image = picture(window, gpu);
     let [red, green, blue, _] = image.get_pixel(center.x as u32, center.y as u32).0;
     [red, green, blue]
 }
@@ -424,8 +441,8 @@ fn files_have_a_picture() {
         open_models(&mut window);
         let start = Instant::now();
         let is_ready = |window: &mut Window| {
-            let [red, _, blue] = picture_color(window, "crates.gltf");
-            picture_color(window, "red.png") == [255, 0, 0] && red > blue.saturating_add(40)
+            let [red, _, blue] = picture_color(window, gpu, "crates.gltf");
+            picture_color(window, gpu, "red.png") == [255, 0, 0] && red > blue.saturating_add(40)
         };
         while !is_ready(&mut window) {
             assert!(start.elapsed() < Duration::from_secs(60));
@@ -434,7 +451,7 @@ fn files_have_a_picture() {
         }
         let blue = RgbaImage::from_pixel(9, 9, Rgba([0, 0, 255, 255]));
         blue.save(copy.0.path().join("models/red.png")).unwrap();
-        while picture_color(&mut window, "red.png") != [0, 0, 255] {
+        while picture_color(&mut window, gpu, "red.png") != [0, 0, 255] {
             assert!(start.elapsed() < Duration::from_secs(60));
             std::thread::sleep(Duration::from_millis(20));
             window.run_steps(1);
