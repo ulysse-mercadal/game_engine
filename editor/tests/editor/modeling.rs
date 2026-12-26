@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-const MODELING: &str = "Espace de travail Modélisation";
+const MODELING: &str = "Modélisation";
 /// Over the view, away from what is drawn over the image.
 const OVER: Pos2 = pos2(700.0, 420.0);
 /// The closest corner of a cube that is looked at.
@@ -34,7 +34,7 @@ const CENTER: Pos2 = pos2(695.0, 506.0);
 
 fn open_modeling() -> Window {
     let mut window = open();
-    open_tab(&mut window, MODELING);
+    open_workspace(&mut window, MODELING);
     window.hover_at(OVER);
     window.run_steps(2);
     window
@@ -524,7 +524,7 @@ fn the_mesh_of_a_model_becomes_editable_and_is_saved() {
         objects.iter().next().expect("the model has objects").0
     };
     window.state_mut().selection().select(object);
-    open_tab(&mut window, MODELING);
+    open_workspace(&mut window, MODELING);
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::Tab);
     let edited = mesh(&mut window);
@@ -552,7 +552,7 @@ fn the_mesh_of_a_model_becomes_editable_and_is_saved() {
 fn saving_the_scene_computes_the_meshes_for_the_game() {
     let copy = Copy::new();
     let mut window = copy.open();
-    open_tab(&mut window, MODELING);
+    open_workspace(&mut window, MODELING);
     window.hover_at(OVER);
     press(&mut window, Modifiers::SHIFT, Key::A);
     click(&mut window, "Cube");

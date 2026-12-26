@@ -11,7 +11,7 @@ use engine_api::Assets;
 use engine_api::ecs::Entity;
 use std::sync::Arc;
 
-const WEIGHTS: &str = "Espace de travail Poids";
+const WEIGHTS: &str = "Poids";
 /// Around the crate once the view looks at it.
 const CENTER: Pos2 = pos2(500.0, 430.0);
 
@@ -28,7 +28,7 @@ fn open_weights() -> (Window, Entity, [Entity; 2]) {
     window.hover_at(CRATE);
     window.run_steps(2);
     press(&mut window, Modifiers::NONE, Key::F);
-    open_tab(&mut window, WEIGHTS);
+    open_workspace(&mut window, WEIGHTS);
     window.state_mut().selection().select(second);
     window.run_steps(3);
     (window, object, [first, second])

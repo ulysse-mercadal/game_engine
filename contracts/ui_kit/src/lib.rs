@@ -38,7 +38,7 @@ pub use button::{
     tool_with_options,
 };
 pub use check::{check_box, check_row};
-pub use choice::{choice, small_choice, tool_choice};
+pub use choice::{ChoiceGroup, choice, grouped_choice, small_choice, tool_choice};
 pub use color::{ColorPair, PairChange, color, color_code};
 pub use file::{FileField, FileResponse};
 pub use fold::{Block, Fold, Header, Heading, header, section, unfold};

@@ -20,7 +20,7 @@ use scene_types::{DrawnMeshes, Mesh, Transform};
 use serde_json::json;
 use std::sync::Arc;
 
-const SCULPTURE: &str = "Espace de travail Sculpture";
+const SCULPTURE: &str = "Sculpture";
 const PATH: &str = "models/ball.mesh";
 /// The middle of the view, where the ball is.
 const CENTER: Pos2 = pos2(700.0, 450.0);
@@ -54,7 +54,7 @@ fn open_ball() -> (Window, Entity) {
     window.hover_at(CENTER);
     window.run_steps(1);
     press(&mut window, Modifiers::NONE, Key::F);
-    open_tab(&mut window, SCULPTURE);
+    open_workspace(&mut window, SCULPTURE);
     ready(&mut window);
     (window, object)
 }
@@ -378,7 +378,7 @@ fn nothing_is_sculpted_out_of_the_workspace() {
         world.resource::<MeshInSculpt>().unwrap().object
     };
     assert_eq!(sculpted(&window), Some(object));
-    open_tab(&mut window, "Espace de travail Scène");
+    open_workspace(&mut window, "Scène");
     ready(&mut window);
     assert_eq!(sculpted(&window), None);
 }
@@ -431,7 +431,7 @@ fn an_ai_sculpts() {
 fn the_panel_says_why_nothing_can_be_sculpted() {
     let mut window = open();
     window.state_mut().selection().clear();
-    open_tab(&mut window, SCULPTURE);
+    open_workspace(&mut window, SCULPTURE);
     let help = "Sélectionnez un objet qui a un maillage";
     assert!(window.query_all_by_label(help).next().is_some());
     window.get_by_label("Rechercher un pinceau").click();

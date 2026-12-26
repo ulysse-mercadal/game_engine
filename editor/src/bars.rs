@@ -2,10 +2,11 @@
 
 use crate::Editor;
 use crate::menus::{Choice, Line, Menu, SAVE, shortcut_text};
+use editor_api::egui::scroll_area::{ScrollBarVisibility, ScrollSource};
 use editor_api::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use editor_api::egui::{
-    Align, Context, FontId, Layout, Popup, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo,
-    pos2, vec2,
+    Align, Context, FontId, Layout, Popup, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder,
+    WidgetInfo, pos2, vec2,
 };
 use editor_api::ui_kit::{
     Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button, tr,
@@ -19,53 +20,47 @@ const SPACING: f32 = 2.0;
 const GAP: f32 = 16.0;
 
 impl Editor {
-    /// The bar at the top of the window: the menus, the workspaces and the name of the
-    /// scene.
+    /// The bar at the top of the window: the menus, and the name of the scene.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
     /// * `area` - Where the bar is.
     pub(crate) fn menu_bar(&mut self, ui: &mut Ui, area: Rect) {
-        let title = self.draw_title(ui, area);
-        let mut left = area.left() + 8.0;
+        self.draw_title(ui, area);
         if !self.has_system_menu {
-            left = self.window_menus(ui, area.with_min_x(left)) + 16.0;
+            self.window_menus(ui, area.with_min_x(area.left() + 8.0));
         }
-        let tabs = area.with_min_x(left).with_max_x(title - 16.0);
-        self.workspace_tabs(ui, tabs);
     }
 
-    /// The menus, for the systems that have no bar for them. Returns where they end.
+    /// The menus, for the systems that have no bar for them.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
     /// * `area` - Where the bar is.
-    fn window_menus(&mut self, ui: &mut Ui, area: Rect) -> f32 {
+    fn window_menus(&mut self, ui: &mut Ui, area: Rect) {
         let mut bar = row(ui, area, Align::Min);
         let buttons: Vec<_> = self
             .menus()
             .into_iter()
             .map(|menu| (menu_button(&mut bar, menu.title), menu))
             .collect();
-        let end = bar.min_rect().right();
         follow_mouse(&buttons);
         for (button, menu) in buttons {
             if let Some(choice) = show_menu(&button, menu) {
                 self.choose(ui.ctx(), choice);
             }
         }
-        end
     }
 
-    /// Name of the project and of the scene, at the end of the bar. Returns where it starts.
+    /// Name of the project and of the scene, at the end of the bar.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
     /// * `area` - Where the bar is.
-    fn draw_title(&self, ui: &Ui, area: Rect) -> f32 {
+    fn draw_title(&self, ui: &Ui, area: Rect) {
         let theme = Theme::of(ui);
         let mut title = LayoutJob::default();
         let mut add = |text: &str, color| {
@@ -85,10 +80,9 @@ impl Editor {
         let left = area.right() - 18.0 - galley.size().x;
         let place = pos2(left, line_top(ui, &galley, area.center().y));
         ui.painter().galley(place, galley, theme.text);
-        left
     }
 
-    /// The bar with the tools, the game and the changes.
+    /// The bar with the workspace, the tools, the game and the changes.
     ///
     /// The buttons of the game are hidden in a workspace that has its own, unless a game
     /// runs, so that it can always be stopped.
@@ -101,10 +95,17 @@ impl Editor {
         let theme = Theme::of(ui);
         ui.painter()
             .rect_filled(area, area.height() / 2.0, theme.panel);
-        let end = self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
-        let start = self.change_buttons(ui, area);
-        if self.game_state() != GameState::Stopped || !self.workspace().has_own_play {
-            self.game_buttons(ui, area, [end, start]);
+        let start = self.change_buttons(ui, area) - GAP;
+        let has_game = self.game_state() != GameState::Stopped || !self.workspace().has_own_play;
+        let game = if has_game {
+            self.game_width(ui) + GAP
+        } else {
+            0.0
+        };
+        let parts = area.with_min_x(area.left() + 9.0);
+        let end = self.toolbar_parts(ui, parts.with_max_x(start - game));
+        if has_game {
+            self.game_buttons(ui, area, [end + GAP, start]);
         }
     }
 
@@ -169,25 +170,39 @@ impl Editor {
         }
     }
 
+    /// The button that starts or stops the game, with what it does.
+    fn start_button(&self) -> (Button<'static>, Choice) {
+        let (icon, name, action) = match self.game_state() {
+            GameState::Stopped => (Icon::Play, tr("Play"), Choice::StartGame),
+            _ => (Icon::Stop, tr("Stop"), Choice::StopGame),
+        };
+        let button = Button::new(name).icon(icon);
+        (button.kind(ButtonKind::Main).large(), action)
+    }
+
+    /// The width of the buttons of the game.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    fn game_width(&self, ui: &Ui) -> f32 {
+        self.start_button().0.width(ui) + 2.0 * (TOOL_BUTTON.x + SPACING)
+    }
+
     /// Starts and stops the game, in the middle of the toolbar, or further if what plugins add needs the room.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
     /// * `area` - Where the bar is.
-    /// * `room` - Where what plugins add ends, and where the buttons for the changes start.
+    /// * `room` - Where the buttons can start and end.
     fn game_buttons(&mut self, ui: &mut Ui, area: Rect, room: [f32; 2]) {
         let state = self.game_state();
         let is_stopped = state == GameState::Stopped;
-        let (icon, name, action) = match is_stopped {
-            true => (Icon::Play, tr("Play"), Choice::StartGame),
-            false => (Icon::Stop, tr("Stop"), Choice::StopGame),
-        };
-        let start = Button::new(name).icon(icon);
-        let start = start.kind(ButtonKind::Main).large();
-        let width = start.width(ui) + 2.0 * (TOOL_BUTTON.x + SPACING);
-        let left = (area.center().x - width / 2.0).max(room[0] + GAP);
-        let left = left.min(room[1] - GAP - width);
+        let (start, action) = self.start_button();
+        let width = self.game_width(ui);
+        let left = (area.center().x - width / 2.0).max(room[0]);
+        let left = left.min(room[1] - width);
         let mut row = row(ui, area.with_min_x(left), Align::Min);
         let is_paused = state == GameState::Paused;
         let (icon, name) = match is_paused {
@@ -208,7 +223,9 @@ impl Editor {
 }
 
 impl Editor {
-    /// What the plugins add on the left. One that panics is not shown anymore. Returns where they end.
+    /// The workspace, then what the plugins add for it. One that panics is not shown anymore. Returns where they end.
+    ///
+    /// The mouse wheel scrolls those that do not fit.
     ///
     /// # Arguments
     ///
@@ -216,6 +233,7 @@ impl Editor {
     /// * `area` - Where the bar is.
     fn toolbar_parts(&mut self, ui: &mut Ui, area: Rect) -> f32 {
         let mut row = row(ui, area, Align::Min);
+        self.workspace_button(&mut row);
         let workspace = self.workspace();
         let window = ui.ctx().clone();
         let result = self.with_actions(&window, |ctx| {
@@ -224,12 +242,18 @@ impl Editor {
             let parts = parts.filter(|part| part.call(is_here) == Some(true));
             let mut parts: Vec<_> = parts.collect();
             parts.sort_by_key(|part| part.call(|part| part.order()));
-            for (index, part) in parts.into_iter().enumerate() {
-                if index > 0 {
-                    separator(&mut row);
+            let scroll = ScrollArea::horizontal().scroll_source(ScrollSource::MOUSE_WHEEL);
+            let scroll = scroll.scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
+            scroll.show(&mut row, |row| {
+                let mut separated = f32::NEG_INFINITY;
+                for part in parts {
+                    if row.min_rect().right() > separated {
+                        separator(row);
+                        separated = row.min_rect().right();
+                    }
+                    part.call(|part| part.ui(row, ctx));
                 }
-                part.call(|part| part.ui(&mut row, ctx));
-            }
+            });
         });
         if let Err(error) = result {
             self.report("extension", error);
