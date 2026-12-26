@@ -236,6 +236,8 @@ pub struct MeshInView<'a> {
     pub mesh: Arc<EditMesh>,
     /// Where the object is.
     pub place: Affine3A,
+    /// The kind of the elements that they select.
+    pub selects: Domain,
     /// Finds what is under the mouse.
     pub sight: &'a dyn MeshSight,
 }
