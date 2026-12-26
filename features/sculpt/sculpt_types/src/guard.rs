@@ -1,8 +1,9 @@
 use crate::symmetry::SideKey;
-use crate::{Dab, SculptSurface};
-use edit_mesh_types::Domain;
+use crate::{DabPlace, SculptSurface};
+use edit_mesh_types::{Domain, Mix};
 use glam::Vec3;
 use mesh_tools_types::in_parallel;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// How free a face has to be on all its corners to go in another group.
@@ -46,6 +47,8 @@ pub(crate) struct Guards {
     all: Vec<Guard>,
     /// How free each element is, on each side of the symmetry. It does not change while the stroke goes on.
     known: HashMap<SideKey, Vec<f32>>,
+    /// What each vertex below the brush is made from in the surface that the guards looked at, if it is another one.
+    pub through: Option<Vec<Mix>>,
 }
 
 impl GuardInput<'_> {
@@ -122,34 +125,59 @@ impl Guards {
         self.known.clear();
     }
 
-    /// How free each vertex or each face is, from 0 to 1. `None` if all of them are.
+    /// Asks the guards about one side of the symmetry, the first time that the brush touches something there.
     ///
     /// # Arguments
     ///
     /// * `surface` - What the user sculpts.
     /// * `key` - The side of the symmetry.
-    /// * `dab` - Where the brush is on this side.
+    /// * `place` - Where the brush is on this side.
     /// * `domain` - The elements that the brush changes, the same ones for the whole stroke.
-    pub fn free(
+    pub fn learn(
         &mut self,
         surface: &SculptSurface,
         key: SideKey,
-        dab: &Dab,
+        place: &DabPlace,
         domain: Domain,
-    ) -> Option<&[f32]> {
-        if self.all.is_empty() {
-            return None;
+    ) {
+        if self.all.is_empty() || self.known.contains_key(&key) {
+            return;
         }
-        if !self.known.contains_key(&key) {
+        if let Some(face) = surface.nearest_face(place.center, place.radius) {
             let input = GuardInput {
                 surface,
-                face: surface.nearest_face(dab.place.center, dab.place.radius)?,
-                view: dab.place.view.normalize_or_zero(),
+                face,
+                view: place.view.normalize_or_zero(),
                 value: 0.0,
             };
             self.known.insert(key, self.ask(&input, domain));
         }
+    }
+
+    /// What the guards said about each vertex or each face of the surface that they looked at, from 0 to 1. `None` if all
+    /// of them are free.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - The side of the symmetry.
+    pub fn answer(&self, key: SideKey) -> Option<&[f32]> {
         self.known.get(&key).map(Vec::as_slice)
+    }
+
+    /// The same for what is below the brush.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - The side of the symmetry.
+    pub fn free(&self, key: SideKey) -> Option<Cow<'_, [f32]>> {
+        let answer = self.answer(key)?;
+        Some(match &self.through {
+            None => Cow::Borrowed(answer),
+            Some(from) => {
+                let free = from.iter().map(|from| from.sum(|vertex| answer[vertex]));
+                Cow::Owned(free.collect())
+            }
+        })
     }
 
     /// Asks all the guards. What one of them keeps is not free.
