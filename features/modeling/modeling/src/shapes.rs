@@ -232,7 +232,8 @@ impl Shapes {
                     shape.replace(done, &mut assets);
                 }
             }
-            if shape.running.is_none() && !shape.is_up_to_date() {
+            let waits = shape.wanted.recipe.waits_for_files();
+            if shape.running.is_none() && !waits && !shape.is_up_to_date() {
                 let (name, wanted) = (name.clone(), shape.wanted.clone());
                 let before = shape.done.clone();
                 let ready = self.ready.as_ref().map(|ready| ready.file.clone());

@@ -87,7 +87,7 @@ fn changed(world: WorldView) -> BTreeMap<String, Arc<EditMesh>> {
 }
 
 /// Every mesh of the scene once its modifiers are applied. Those that are on the screen are not
-/// computed again.
+/// computed again, and those that wait for a file are left out.
 ///
 /// # Arguments
 ///
@@ -100,6 +100,9 @@ fn ready_meshes(world: &World) -> ReadyMeshes {
         let Some(recipe) = Recipe::read(world, object) else {
             continue;
         };
+        if recipe.waits_for_files() {
+            continue;
+        }
         let Some(steps) = describe(world, &recipe) else {
             continue;
         };

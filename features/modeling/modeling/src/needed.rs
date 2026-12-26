@@ -1,14 +1,13 @@
 use engine_api::ecs::World;
 use engine_api::{Assets, Task, Tasks};
 use import_types::SourceFile;
-use modeling_types::ModifierFiles;
+use modeling_types::{FileContent, ModifierFiles};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 /// Reads in the background the files that modifiers need.
 #[derive(Default)]
 pub(crate) struct NeededFiles {
-    reading: BTreeMap<String, Task<Result<Vec<u8>, String>>>,
+    reading: BTreeMap<String, Task<FileContent>>,
     /// See [`Assets::files_revision`].
     files: u64,
 }
@@ -28,10 +27,10 @@ impl NeededFiles {
             let Some(result) = task.take() else {
                 return true;
             };
-            let content = result.unwrap_or_else(Err);
+            let content = result.unwrap_or_else(|error| FileContent::new(Err(error)));
             let known = contents.0.get(path);
-            if known.is_none_or(|known| **known != content) {
-                contents.0.insert(path.clone(), Arc::new(content));
+            if known != Some(&content) {
+                contents.0.insert(path.clone(), content);
                 has_new = true;
             }
             false
@@ -66,7 +65,7 @@ impl NeededFiles {
                 continue;
             }
             let file = SourceFile::new(assets.folder.clone(), *path);
-            let read = move || file.read().map_err(|error| error.to_string());
+            let read = move || FileContent::new(file.read().map_err(|error| error.to_string()));
             self.reading.insert((*path).to_owned(), tasks.start(read));
         }
     }
