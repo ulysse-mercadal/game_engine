@@ -1,13 +1,23 @@
 use edit_mesh_types::{Domain, EditMesh};
 use glam::Vec3;
 use mesh_testing::{ball, grid};
-use sculpt_types::{DabPlace, DrawnSurface, Reach, SculptBrush, SculptStroke, SculptSurface};
+use sculpt_types::{
+    DabPlace, DrawnSurface, Facing, Footprint, Reach, SculptBrush, SculptPlane, SculptStroke,
+    SculptSurface, smooth,
+};
 
 /// Raises the surface.
 const RAISE: SculptBrush = SculptBrush {
     effect: |_, dab| dab.normal * dab.place.radius * dab.strength * dab.share,
     reach: Reach::Below,
+    footprint: Footprint::Ball,
     passes: 1,
+    hardness: 0.0,
+    smoothing: 0.0,
+    is_front_only: false,
+    plane: SculptPlane::USUAL,
+    own: [0.0; 2],
+    reads_start: false,
     falloff: |distance| 1.0 - distance,
     strength: 1.0,
     share: 1.0,
@@ -23,7 +33,7 @@ const GRAB: SculptBrush = SculptBrush {
 
 /// Removes bumps.
 const SMOOTH: SculptBrush = SculptBrush {
-    effect: |sample, dab| (sample.around - sample.position) * dab.strength,
+    effect: smooth,
     falloff: |_| 1.0,
     ..RAISE
 };
@@ -175,6 +185,82 @@ fn an_edge_without_a_face_does_not_attract_the_surface() {
     let mesh = EditMesh::new(positions, &faces, &[wire]).unwrap();
     let sculpted = sculpt(&mesh, SMOOTH, &[at(middle, 0.5)]);
     assert!(sculpted.position(wire[0]).distance(middle) < 1e-6);
+}
+
+#[test]
+fn a_plane_stays_where_the_stroke_found_the_surface() {
+    let mut mesh = grid(20);
+    for position in mesh.positions_mut() {
+        position.y = if position.x < 10.0 { 50.5 } else { 51.5 };
+    }
+    let read = |plane: SculptPlane, start: Vec3| {
+        let brush = SculptBrush {
+            effect: |_, dab| dab.normal * (dab.middle.y - 50.0),
+            falloff: |_| 1.0,
+            plane,
+            ..RAISE
+        };
+        let end = at(Vec3::new(15.0, 51.5, 10.0), 0.5);
+        let sculpted = sculpt(&mesh, brush, &[at(start, 0.5), end]);
+        let index = mesh
+            .positions()
+            .iter()
+            .position(|it| it.x == 15.0 && it.z == 10.0);
+        let index = index.unwrap() as u32;
+        sculpted.position(index) - mesh.position(index)
+    };
+    let usual = SculptPlane::USUAL;
+    let first = Vec3::new(5.0, 50.5, 10.0);
+    let keeps = SculptPlane {
+        keeps_middle: true,
+        ..usual
+    };
+    assert!((read(usual, first).length() - 1.5).abs() < 1e-3);
+    assert!((read(keeps, first).length() - 0.5).abs() < 1e-3);
+    let beside = Vec3::new(5.0, 0.0, 10.0);
+    assert!((read(keeps, beside).length() - 1.5).abs() < 1e-3);
+    let steady = SculptPlane {
+        steadiness: 0.9,
+        ..usual
+    };
+    assert!((read(steady, beside).length() - 1.5).abs() < 1e-3);
+    let up = SculptPlane {
+        facing: Facing::Y,
+        ..usual
+    };
+    assert!(read(up, first).distance(Vec3::Y * 1.5) < 1e-3);
+}
+
+#[test]
+fn a_brush_touches_what_is_in_its_footprint() {
+    let mesh = ball(48);
+    let count = |footprint, view, is_front_only| {
+        let brush = SculptBrush {
+            falloff: |_| 1.0,
+            footprint,
+            is_front_only,
+            ..RAISE
+        };
+        let place = DabPlace {
+            view,
+            ..at(Vec3::Y, 0.4)
+        };
+        let sculpted = sculpt(&mesh, brush, &[place]);
+        let ends = mesh.positions().iter().zip(sculpted.positions());
+        let moved = ends.filter(|(from, to)| from != to).map(|(from, _)| from.y);
+        moved.fold([0, 0], |[up, down], y| {
+            if y > 0.0 {
+                [up + 1, down]
+            } else {
+                [up, down + 1]
+            }
+        })
+    };
+    let [up, down] = count(Footprint::Ball, Vec3::Y, false);
+    assert!(up > 0 && down == 0);
+    let [up, down] = count(Footprint::Circle, Vec3::Y, false);
+    assert!(up > 0 && down == up);
+    assert_eq!(count(Footprint::Circle, Vec3::Y, true), [up, 0]);
 }
 
 #[test]

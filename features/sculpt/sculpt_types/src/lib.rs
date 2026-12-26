@@ -2,12 +2,16 @@
 
 mod dab;
 mod drawn;
+mod footprint;
 mod marks;
 mod pieces;
+mod plane;
 mod stroke;
 mod surface;
 
-pub use dab::{Dab, DabPlace, SculptSample};
+pub use dab::{Dab, DabPlace, SculptSample, VertexShape};
 pub use drawn::DrawnSurface;
-pub use stroke::{Reach, SculptBrush, SculptEffect, SculptStroke};
+pub use footprint::Footprint;
+pub use plane::{Facing, SculptPlane};
+pub use stroke::{Reach, SculptBrush, SculptEffect, SculptStroke, smooth};
 pub use surface::{SculptHit, SculptSurface};

@@ -207,7 +207,8 @@ without its modifiers, and without the pose of its bones.
 | Escape while sculpting | Take the stroke back |
 | Alt and the left button, middle or right button | Turn around the model, or slide the image |
 
-Each brush remembers its own strength, spacing and falloff. A stroke is a single change to undo. A plugin adds a
+There are 29 brushes, in three families: those that add volume, those that smooth and flatten, and those that pull.
+Each one remembers its own settings. A stroke is a single change to undo. A plugin adds a
 brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a vertex
 goes. The ones that come with the editor are in `sculpt_brushes_editor`.
 
