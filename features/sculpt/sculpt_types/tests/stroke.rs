@@ -1,14 +1,15 @@
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
 use mesh_testing::{ball, grid};
 use sculpt_types::{
     DabPlace, DrawnSurface, Facing, Footprint, PenUse, Reach, SculptBrush, SculptPlane,
-    SculptStroke, SculptSurface, SculptSymmetry, smooth,
+    SculptStroke, SculptSurface, SculptSymmetry, is_same_sculpture, mask_of, smooth,
 };
 
 /// Raises the surface.
 const RAISE: SculptBrush = SculptBrush {
     effect: |_, dab| dab.normal * dab.place.radius * dab.strength * dab.share,
+    mask: None,
     reach: Reach::Below,
     footprint: Footprint::Ball,
     passes: 1,
@@ -303,9 +304,9 @@ fn a_surface_can_go_back_to_what_it_was() {
     let mesh = ball(16);
     let mut surface = SculptSurface::new(&mesh);
     let mut stroke = SculptStroke::new(RAISE);
-    let mut changed = stroke.touch(&mut surface, at(Vec3::X, 0.8));
+    let mut changed = stroke.touch(&mut surface, at(Vec3::X, 0.8)).moved;
     assert_ne!(surface.mesh().positions(), mesh.positions());
-    let mut back = surface.move_to(&mesh);
+    let mut back = surface.move_to(&mesh).moved;
     changed.sort_unstable();
     back.sort_unstable();
     assert_eq!(changed, back);
@@ -337,7 +338,7 @@ fn time() {
         for radius in [20.0, 50.0, 150.0] {
             let start = std::time::Instant::now();
             let center = Vec3::new(500.0, 0.0, 500.0);
-            let changed = stroke.touch(&mut surface, at(center, radius));
+            let changed = stroke.touch(&mut surface, at(center, radius)).moved;
             let touched = start.elapsed();
             drawn.redraw(&surface, &changed);
             let all = start.elapsed();
@@ -519,4 +520,91 @@ fn a_locked_axis_does_not_move_and_a_repeated_one_moves_everywhere() {
     middles.sort_by(f32::total_cmp);
     let expected = [1.0, 2.0, 3.0, 7.0, 8.0, 9.0, 13.0, 14.0, 15.0, 19.0, 20.0];
     assert_eq!(middles, expected);
+}
+
+/// Protects what it touches.
+const PROTECT: SculptBrush = SculptBrush {
+    mask: Some(|_, dab| dab.strength * dab.share),
+    ..RAISE
+};
+
+#[test]
+fn a_brush_protects_a_vertex_at_most_once() {
+    let mesh = grid(8);
+    let center = Vec3::new(4.0, 0.0, 4.0);
+    let half = SculptBrush {
+        strength: 0.5,
+        ..PROTECT
+    };
+    let once = sculpt(&mesh, half, &[at(center, 2.5)]);
+    assert_eq!(once.positions(), mesh.positions());
+    for (place, value) in mesh.positions().iter().zip(mask_of(&once)) {
+        let distance = place.distance(center) / 2.5;
+        assert!((value - 0.5 * (1.0 - distance.min(1.0))).abs() < 1e-5);
+    }
+    let often = sculpt(&mesh, PROTECT, &[at(center, 2.5); 5]);
+    let largest = mask_of(&often).into_iter().fold(0.0, f32::max);
+    assert_eq!(largest, 1.0);
+    let release = SculptBrush {
+        strength: -1.0,
+        ..PROTECT
+    };
+    let free = sculpt(&often, release, &[at(center, 9.0); 20]);
+    let near = free.positions().iter().zip(mask_of(&free));
+    let mut near = near.filter(|(place, _)| place.distance(center) < 3.0);
+    assert!(near.all(|(_, value)| value == 0.0));
+}
+
+#[test]
+fn what_is_protected_does_not_move() {
+    let mut mesh = grid(8);
+    let center = Vec3::new(4.0, 0.0, 4.0);
+    let free = sculpt(&mesh, RAISE, &[at(center, 3.0)]);
+    let values = mesh.positions().iter().map(|it| it.x / 8.0).collect();
+    mesh.set_values::<f32>(Domain::Vertex, names::MASK, values)
+        .unwrap();
+    let kept = sculpt(&mesh, RAISE, &[at(center, 3.0)]);
+    for (free, kept) in free.positions().iter().zip(kept.positions()) {
+        let expected = free.y * (1.0 - free.x / 8.0);
+        assert!((kept.y - expected).abs() < 1e-5, "{kept} for {expected}");
+    }
+    mesh.values_mut::<f32>(Domain::Vertex, names::MASK)
+        .fill(1.0);
+    for brush in [RAISE, GRAB, SMOOTH] {
+        let to = DabPlace {
+            drag: Vec3::Y,
+            ..at(center, 3.0)
+        };
+        assert_eq!(sculpt(&mesh, brush, &[at(center, 3.0), to]), mesh);
+    }
+}
+
+#[test]
+fn a_stroke_that_protects_is_taken_back() {
+    let mesh = ball(24);
+    let mut surface = SculptSurface::new(&mesh);
+    let brush = SculptBrush {
+        symmetry: mirror([true, false, false]),
+        ..PROTECT
+    };
+    let mut stroke = SculptStroke::new_with_return(brush);
+    let place = at(Vec3::X, 0.5);
+    let touched = stroke.touch(&mut surface, place);
+    let values = surface.mask().unwrap();
+    let [near, far] = [Vec3::X, -Vec3::X].map(|side| {
+        let sides = mesh.positions().iter().zip(values);
+        let side = sides.filter(|(it, _)| it.distance(side) < 0.5);
+        side.map(|(_, value)| value).sum::<f32>()
+    });
+    assert!(near > 0.0 && (near - far).abs() < 1e-3, "{near}, {far}");
+    assert!(touched.moved.is_empty());
+    let back = stroke.take_back(&mut surface);
+    let [touched, back] = [touched, back].map(|mut change| {
+        change.masked.sort_unstable();
+        change
+    });
+    assert_eq!(back, touched);
+    assert!(is_same_sculpture(surface.mesh(), &mesh));
+    surface.tidy_mask();
+    assert_eq!(*surface.mesh(), mesh);
 }

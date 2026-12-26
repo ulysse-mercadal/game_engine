@@ -1,11 +1,13 @@
 use crate::actions::{Sculpt, Sculpted};
 use crate::target::Target;
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{EditMesh, Topology, names};
 use editor_api::WorldView;
 use engine_api::ecs::{Entity, Resource};
 use engine_api::{Task, Tasks};
 use modeling_types::{MeshInSculpt, Modified, ModifiedMeshes, MoveDrawn, SculptLook};
-use sculpt_types::{DrawnSurface, SculptSurface};
+use sculpt_types::{
+    DrawnMask, DrawnSurface, SculptChange, SculptSurface, ShownMask, is_same_sculpture,
+};
 use std::sync::Arc;
 
 /// Keeps the surface that the user sculpts, with what is drawn for it. It is in the session.
@@ -29,6 +31,8 @@ pub struct Clay {
     drawn: DrawnSurface,
     /// The meshes of the renderer.
     names: Vec<String>,
+    /// The mask of each of them, or none if nothing is protected.
+    masks: Arc<Vec<DrawnMask>>,
 }
 
 impl Sculptor {
@@ -69,6 +73,33 @@ impl Sculptor {
         self.clay.as_mut()
     }
 
+    /// The mask to draw over the object. `None` if nothing is protected, or if the surface is not what is drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    pub fn shown_mask(&self, world: WorldView) -> Option<ShownMask> {
+        let (object, _) = self.followed.as_ref()?;
+        let clay = self.clay.as_ref()?;
+        let drawn = world.resource::<MeshInSculpt>()?;
+        let is_moving = matches!(drawn.look, SculptLook::Moving);
+        let is_drawn = drawn.object == Some(*object) && (is_moving || is(&drawn.look, &clay.mesh));
+        (is_drawn && !clay.masks.is_empty()).then(|| ShownMask {
+            object: *object,
+            meshes: clay.masks.clone(),
+        })
+    }
+
+    /// What is around each element of a mesh, if it is the one of the surface.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    pub fn topology(&self, mesh: &Arc<EditMesh>) -> Option<Arc<Topology>> {
+        let clay = self.clay.as_ref()?;
+        Arc::ptr_eq(&clay.mesh, mesh).then(|| clay.surface.topology().clone())
+    }
+
     /// Whether the surface is still being prepared.
     pub fn is_waiting(&self) -> bool {
         !self.is_ready
@@ -88,9 +119,10 @@ impl Sculptor {
     /// * `action` - What makes the same stroke.
     pub fn keep(&mut self, action: &Sculpt) -> Option<Sculpted> {
         let clay = self.clay.as_mut()?;
-        if clay.surface.mesh().positions() == clay.mesh.positions() {
+        if is_same_sculpture(clay.surface.mesh(), &clay.mesh) {
             return None;
         }
+        clay.surface.tidy_mask();
         let after = Arc::new(clay.surface.mesh().clone());
         let before = std::mem::replace(&mut clay.mesh, after.clone());
         Some(Sculpted {
@@ -125,11 +157,39 @@ impl Clay {
     fn new(modified: &Modified) -> Self {
         let surface = SculptSurface::new(&modified.mesh);
         let corners: Vec<_> = modified.corners.values().map(|it| &it[..]).collect();
-        Self {
+        let mut clay = Self {
             mesh: modified.mesh.clone(),
             drawn: DrawnSurface::new(&surface, &corners),
             names: modified.corners.keys().cloned().collect(),
+            masks: Arc::default(),
             surface,
+        };
+        clay.redraw_mask(&[]);
+        clay
+    }
+
+    /// Changes the mask that is drawn. The first time, all of it is new.
+    ///
+    /// # Arguments
+    ///
+    /// * `changed` - The vertices that changed.
+    fn redraw_mask(&mut self, changed: &[u32]) {
+        let Some(mask) = self.surface.mask() else {
+            self.masks = Arc::default();
+            return;
+        };
+        if self.masks.is_empty() {
+            let masks = self.names.iter().cloned().zip(self.drawn.masks(mask));
+            let masks = masks.map(|(name, values)| DrawnMask::new(name, &values));
+            self.masks = Arc::new(masks.collect());
+            return;
+        }
+        if changed.is_empty() {
+            return;
+        }
+        let changes = self.drawn.redraw_mask(mask, changed);
+        for (mask, changes) in Arc::make_mut(&mut self.masks).iter_mut().zip(changes) {
+            mask.change(&changes);
         }
     }
 
@@ -146,7 +206,7 @@ impl Clay {
             return is_drawn.then_some(None);
         }
         let was_drawn = is(look, &self.mesh);
-        if !(is_drawn || was_drawn) || !self.mesh.is_moved_copy(mesh) {
+        if !(is_drawn || was_drawn) || !self.mesh.is_moved_copy(mesh, &[names::MASK]) {
             return None;
         }
         self.mesh = mesh.clone();
@@ -158,13 +218,12 @@ impl Clay {
     ///
     /// # Arguments
     ///
-    /// * `changed` - The vertices that changed, that can be there several times.
+    /// * `changed` - What changed.
     /// * `look` - What is drawn then.
-    pub fn moved(&self, changed: &[u32], look: SculptLook) -> MoveDrawn {
-        let mut changed = changed.to_vec();
-        changed.sort_unstable();
-        changed.dedup();
-        let moves = self.drawn.redraw(&self.surface, &changed);
+    pub fn moved(&mut self, changed: SculptChange, look: SculptLook) -> MoveDrawn {
+        let [moved, masked] = [changed.moved, changed.masked].map(once);
+        self.redraw_mask(&masked);
+        let moves = self.drawn.redraw(&self.surface, &moved);
         MoveDrawn {
             meshes: self.names.iter().cloned().zip(moves).collect(),
             look,
@@ -174,8 +233,19 @@ impl Clay {
     /// Becomes the mesh that it was out of a stroke. Returns what to move in what is drawn.
     pub fn take_back(&mut self) -> MoveDrawn {
         let changed = self.surface.move_to(&self.mesh);
-        self.moved(&changed, SculptLook::Mesh(self.mesh.clone()))
+        self.moved(changed, SculptLook::Mesh(self.mesh.clone()))
     }
+}
+
+/// Leaves out what is there several times.
+///
+/// # Arguments
+///
+/// * `vertices` - The vertices.
+fn once(mut vertices: Vec<u32>) -> Vec<u32> {
+    vertices.sort_unstable();
+    vertices.dedup();
+    vertices
 }
 
 /// Whether what is drawn is a mesh.

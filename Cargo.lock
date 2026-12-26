@@ -1965,6 +1965,7 @@ dependencies = [
  "screw_modifier_editor",
  "sculpt_brushes_editor",
  "sculpt_editor",
+ "sculpt_view",
  "serde",
  "serde_json",
  "sha2",
@@ -5755,6 +5756,7 @@ dependencies = [
  "engine_api",
  "glam",
  "mesh_testing",
+ "mesh_tools_types",
  "sculpt_editor_types",
  "sculpt_types",
 ]
@@ -5775,6 +5777,7 @@ dependencies = [
  "modeling_types",
  "paint_editor_types",
  "paint_types",
+ "render_api",
  "scene_editor_types",
  "scene_types",
  "sculpt_editor_types",
@@ -5797,11 +5800,35 @@ version = "0.1.0"
 dependencies = [
  "bevy_reflect",
  "edit_mesh_types",
+ "engine_api",
  "glam",
  "mesh_testing",
  "mesh_tools_types",
  "paint_types",
  "scene_types",
+]
+
+[[package]]
+name = "sculpt_view"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "debug_view",
+ "edit_mesh_types",
+ "engine",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "modeling",
+ "overlay",
+ "render",
+ "render_api",
+ "render_testing",
+ "scene",
+ "scene_render_types",
+ "scene_types",
+ "sculpt_types",
+ "serde",
 ]
 
 [[package]]

@@ -222,18 +222,32 @@ impl EditMesh {
     /// # Arguments
     ///
     /// * `other` - The other mesh.
-    pub fn is_moved_copy(&self, other: &Self) -> bool {
+    /// * `free` - The names of the attributes that do not have to be the same.
+    pub fn is_moved_copy(&self, other: &Self, free: &[&str]) -> bool {
         let is_same = |(a, b): (&Attribute, &Attribute)| {
             a.name == b.name && a.domain == b.domain && Arc::ptr_eq(&a.values, &b.values)
         };
+        let own = self.attributes_but(free);
+        let others = other.attributes_but(free);
         Arc::ptr_eq(&self.edges, &other.edges)
             && Arc::ptr_eq(&self.face_ends, &other.face_ends)
             && Arc::ptr_eq(&self.corners, &other.corners)
             && Arc::ptr_eq(&self.weights, &other.weights)
-            && self.attributes.len() == other.attributes.len()
-            && self.attributes.iter().zip(&other.attributes).all(is_same)
+            && own.len() == others.len()
+            && own.into_iter().zip(others).all(is_same)
             && self.materials == other.materials
             && self.drawn_uv == other.drawn_uv
+    }
+
+    /// The attributes without some of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `free` - The names of those to leave out.
+    fn attributes_but(&self, free: &[&str]) -> Vec<&Attribute> {
+        let attributes = self.attributes.iter();
+        let kept = attributes.filter(|it| !free.contains(&it.name.as_str()));
+        kept.collect()
     }
 
     /// How many elements of this kind it has.

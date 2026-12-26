@@ -1,4 +1,5 @@
 use crate::actions::Sculpt;
+use crate::change_mask::ChangeMask;
 use crate::cursor::{Cursor, draw, draw_others};
 use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, SculptSettings};
@@ -6,15 +7,17 @@ use crate::size::BrushSize;
 use crate::target::Target;
 use crate::texture::{BrushImages, BrushTexture, Found, View, can_follow};
 use crate::trail::{Method, Push, Touch, Trail};
-use editor_api::egui::{Color32, Key, Modifiers, Pos2, Stroke, Ui};
+use editor_api::egui::{Color32, Event, Key, KeyboardShortcut, Modifiers, Pos2, Stroke, Ui};
 use editor_api::ui_kit::is_pressed_on;
 use engine_api::ecs::Resource;
 use glam::{Vec2, Vec3};
 use modeling_types::{SculptLook, SculptObject};
-use paint_editor_types::{Adjusted, Adjusting, Move, draw_circles, pen_moves, resizing};
+use paint_editor_types::{
+    Adjusted, Adjusting, Move, draw_circles, is_pressed, pen_moves, resizing,
+};
 use scene_editor_types::ToolContext;
-use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
-use sculpt_types::{DabPlace, PenUse, Reach, SculptStroke};
+use sculpt_editor_types::{SculptBrushKind, mask_changes, sculpt_brushes};
+use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
 use std::sync::Arc;
 
 /// How far the eye is without perspective, for each place of the surface to be seen the same way.
@@ -61,8 +64,8 @@ struct Active {
     turn: f32,
     /// Whether the surface did not follow the mouse there yet.
     is_late: bool,
-    /// The vertices that changed since the last frame.
-    changed: Vec<u32>,
+    /// What changed since the last frame.
+    changed: SculptChange,
     frame: u64,
     /// The first one.
     first_frame: u64,
@@ -359,7 +362,7 @@ impl Hand<'_, '_> {
             last: place,
             turn: 0.0,
             is_late: false,
-            changed: Vec::new(),
+            changed: SculptChange::default(),
             frame: ui.ctx().cumulative_frame_nr(),
             first_frame: ui.ctx().cumulative_frame_nr(),
         });
@@ -398,8 +401,11 @@ impl Hand<'_, '_> {
     /// * `is_quick` - Whether Shift is held.
     fn held_kind(&self, is_quick: bool) -> Option<SculptBrushKind> {
         let mut all = sculpt_brushes(self.ctx.extensions).into_iter();
-        let quick = is_quick.then(|| all.find(|kind| kind.is_quick)).flatten();
-        quick.or_else(|| self.settings.kind(self.ctx.extensions))
+        let current = self.settings.kind(self.ctx.extensions)?;
+        let is_wanted =
+            |kind: &SculptBrushKind| kind.is_quick && kind.mask.is_some() == current.mask.is_some();
+        let quick = is_quick.then(|| all.find(is_wanted)).flatten();
+        Some(quick.unwrap_or(current))
     }
 
     /// The surface at a place of the screen. `None` if there is none.
@@ -600,7 +606,7 @@ impl Hand<'_, '_> {
         };
         if !active.changed.is_empty() {
             let changed = std::mem::take(&mut active.changed);
-            let moved = clay.moved(&changed, SculptLook::Moving);
+            let moved = clay.moved(changed, SculptLook::Moving);
             self.ctx.commands.preview(moved);
         }
     }
@@ -622,11 +628,13 @@ impl Hand<'_, '_> {
         };
         if let Some(sculpted) = self.sculptor.keep(&active.action) {
             sculpted.give(self.ctx.session);
-            self.ctx.commands.act(&active.action);
+            self.ctx.commands.act_late(&active.action);
         }
         if let Some(clay) = self.sculptor.clay() {
             let look = SculptLook::Mesh(clay.mesh.clone());
-            self.ctx.commands.preview(clay.moved(&[], look));
+            self.ctx
+                .commands
+                .preview(clay.moved(SculptChange::default(), look));
         }
     }
 
@@ -656,6 +664,12 @@ impl Hand<'_, '_> {
             });
         }
         self.settings.size_mut(kind).grow(resizing(ui));
+        for change in mask_changes(self.ctx.extensions) {
+            let shortcut = change.shortcut;
+            if shortcut.is_some_and(|shortcut| starts(ui, shortcut)) {
+                self.ctx.commands.act_late(&ChangeMask::new(&change));
+            }
+        }
     }
 
     /// Shows the brush under the mouse, laid on the surface if there is one.
@@ -723,4 +737,19 @@ fn turn_between(center: Pos2, ends: [Pos2; 2]) -> f32 {
     let is_far = from.length().min(to.length()) > CLOSE;
     let turn = -Vec2::new(from.x, from.y).angle_to(Vec2::new(to.x, to.y));
     if is_far { turn } else { 0.0 }
+}
+
+/// Whether the user just pressed a shortcut, and does not only hold it.
+///
+/// # Arguments
+///
+/// * `ui` - What has the keyboard.
+/// * `shortcut` - The keys.
+fn starts(ui: &Ui, shortcut: KeyboardShortcut) -> bool {
+    let is_first = |event: &Event| match event {
+        Event::Key { key, repeat, .. } => *key == shortcut.logical_key && !repeat,
+        _ => false,
+    };
+    is_pressed(ui, shortcut.modifiers, shortcut.logical_key)
+        && ui.input(|input| input.events.iter().any(is_first))
 }

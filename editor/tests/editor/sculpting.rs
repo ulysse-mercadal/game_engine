@@ -393,6 +393,174 @@ fn nothing_is_sculpted_out_of_the_workspace() {
     assert_eq!(sculpted(&window), None);
 }
 
+/// How much of a mesh is protected, over all its vertices.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn protected(mesh: &EditMesh) -> f32 {
+    let mask = mesh.values::<f32>(Domain::Vertex, names::MASK);
+    mask.map_or(0.0, |mask| mask.iter().sum())
+}
+
+/// Clicks on the brush that protects, or on the menu of the view, which is on its right.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `is_brush` - Whether it is the brush.
+fn click_mask(window: &mut Window, is_brush: bool) {
+    let both = window.get_all_by_role_and_label(Role::Button, "Masque");
+    let mut both: Vec<_> = both.collect();
+    both.sort_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
+    both[usize::from(!is_brush)].click();
+    window.run_steps(3);
+}
+
+/// Chooses a change of the mask in the menu over the view.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `change` - What the user reads.
+fn change_mask(window: &mut Window, change: &str) {
+    click_mask(window, false);
+    click(window, change);
+    ready(window);
+}
+
+#[test]
+fn what_the_mask_protects_is_not_sculpted() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    click_mask(&mut window, true);
+    stroke(&mut window, Modifiers::NONE, vec2(80.0, 0.0));
+    let masked = mesh(&window, object);
+    assert_eq!(masked.positions(), before.positions());
+    assert!(protected(&masked) > 1.0);
+    stroke(&mut window, Modifiers::SHIFT, vec2(80.0, 0.0));
+    let soft = mesh(&window, object);
+    assert_eq!(soft.positions(), before.positions());
+    assert_ne!(protected(&soft), protected(&masked));
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *masked);
+    press(&mut window, Modifiers::COMMAND, Key::I);
+    ready(&mut window);
+    let inverted = protected(&mesh(&window, object));
+    let count = before.count(Domain::Vertex) as f32;
+    assert!((inverted + protected(&masked) - count).abs() < 0.1);
+    press(&mut window, Modifiers::ALT, Key::M);
+    ready(&mut window);
+    assert_eq!(protected(&mesh(&window, object)), 0.0);
+    no_message(&window);
+}
+
+#[test]
+fn the_whole_mask_changes_at_once() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    change_mask(&mut window, "Tout protéger");
+    let all = mesh(&window, object);
+    assert_eq!(protected(&all), before.count(Domain::Vertex) as f32);
+    stroke(&mut window, Modifiers::NONE, vec2(80.0, 0.0));
+    assert_eq!(*mesh(&window, object), *all);
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *before);
+    stroke(&mut window, Modifiers::NONE, vec2(80.0, 0.0));
+    assert_ne!(mesh(&window, object).positions(), before.positions());
+    no_message(&window);
+}
+
+/// The shortcut comes while the button is down, and Ctrl is already held to do the opposite.
+#[test]
+fn a_shortcut_of_the_mask_does_not_stop_a_stroke() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    let button = |pressed| Event::PointerButton {
+        pos: CENTER,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::COMMAND,
+    };
+    window.input_mut().events.push(button(true));
+    window.run_steps(2);
+    press(&mut window, Modifiers::COMMAND, Key::I);
+    window.input_mut().events.push(button(false));
+    ready(&mut window);
+    let after = mesh(&window, object);
+    assert_ne!(after.positions(), before.positions());
+    assert_eq!(protected(&after), 0.0);
+}
+
+/// What was computed for the mesh is not drawn once it is not sculpted anymore.
+#[test]
+fn the_mask_is_only_shown_on_the_mesh_that_is_sculpted() {
+    let _alone = crate::use_gpu_alone();
+    for gpu in render_testing::all() {
+        let mut window = crate::open_project_with_gpu(&project(), gpu);
+        let object = show_ball(&mut window);
+        let middle = |window: &mut Window| {
+            ready(window);
+            let image = crate::picture(window, gpu);
+            image.get_pixel(CENTER.x as u32, CENTER.y as u32 + 60).0[0]
+        };
+        let free = middle(&mut window);
+        change_mask(&mut window, "Tout protéger");
+        let masked = middle(&mut window);
+        assert!(masked < free / 4 * 3, "{masked}, {free}");
+        window.state_mut().selection().clear();
+        assert_eq!(middle(&mut window), free);
+        window.state_mut().selection().select(object);
+        assert_eq!(middle(&mut window), masked);
+    }
+}
+
+#[test]
+fn what_is_hidden_keeps_its_mask() {
+    let mut session = Session::of(Copy::new(), open());
+    let object = add_ball(&mut session.window);
+    let mut hidden = EditMesh::clone(&mesh(&session.window, object));
+    hidden.values_mut::<bool>(Domain::Vertex, names::HIDDEN)[..9].fill(true);
+    let count = hidden.count(Domain::Vertex) as f32;
+    let world = session.window.state_mut().world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert(PATH, StoredMesh(Arc::new(hidden)));
+    drop(assets);
+    let change = json!([{ "action": "sculpt.change_mask", "settings": {} }]);
+    run(&mut session, change);
+    assert_eq!(protected(&mesh(&session.window, object)), count - 9.0);
+}
+
+#[test]
+fn a_mask_at_random_is_another_one_each_time() {
+    let (mut window, object) = open_ball();
+    window.get_by_role_and_label(Role::Tab, "Masque").click();
+    window.run_steps(3);
+    let mut masks = [0.0; 2];
+    for value in &mut masks {
+        click(&mut window, "Au hasard, par sommet");
+        ready(&mut window);
+        *value = protected(&mesh(&window, object));
+    }
+    assert!(masks[0] > 0.0);
+    assert_ne!(masks[0], masks[1]);
+    no_message(&window);
+}
+
+#[test]
+fn an_ai_changes_a_mask() {
+    let mut session = Session::of(Copy::new(), open());
+    let object = add_ball(&mut session.window);
+    let change = |change: &str| json!([{ "action": "sculpt.change_mask", "settings": { "change": change, "times": 3 } }]);
+    run(&mut session, change("sculpt.mask_random"));
+    let random = protected(&mesh(&session.window, object));
+    run(&mut session, change("sculpt.mask_grow"));
+    assert!(protected(&mesh(&session.window, object)) > random);
+    let refused = json!({ "label": "Non", "actions": change("sculpt.nothing") });
+    let error = session.refused("run_actions", refused);
+    assert!(error.contains("sculpt.mask_shrink"), "{error}");
+}
+
 #[test]
 fn an_ai_sculpts() {
     let mut session = Session::of(Copy::new(), open());

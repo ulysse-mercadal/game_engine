@@ -48,6 +48,7 @@ pub fn editor(project: &Project) -> Editor {
         &modeling::ENGINE_PLUGIN,
         &modeling_view::ENGINE_PLUGIN,
         &rig_view::ENGINE_PLUGIN,
+        &sculpt_view::ENGINE_PLUGIN,
         &mesh_checks::ENGINE_PLUGIN,
         &mesh_operations::ENGINE_PLUGIN,
         &armature_modifier::ENGINE_PLUGIN,
