@@ -1,4 +1,4 @@
-use crate::background::{Background, Job};
+use crate::background::Background;
 use engine_api::ecs::{Resource, World};
 use render_api::Sending;
 use scene_render_types::Levels;
@@ -58,16 +58,14 @@ impl Lightener {
             return None;
         }
         let bytes = |levels: &Levels| size_of_val(&levels.indices[..]);
-        self.meshes.take(origin, sending, bytes, || Job {
-            size: mesh.indices().len() / 3,
-            run: {
-                let mesh = mesh.clone();
-                move |stop: &AtomicBool| {
-                    let levels = Levels::new(&mesh, stop);
-                    let fits = bytes(&levels) as u64 <= largest;
-                    (levels.all.len() > 1 && fits).then_some(levels)
-                }
-            },
+        let triangles = mesh.indices().len() / 3;
+        self.meshes.take(origin, triangles, sending, bytes, || {
+            let mesh = mesh.clone();
+            move |stop: &AtomicBool| {
+                let levels = Levels::new(&mesh, stop);
+                let fits = bytes(&levels) as u64 <= largest;
+                (levels.all.len() > 1 && fits).then_some(levels)
+            }
         })
     }
 

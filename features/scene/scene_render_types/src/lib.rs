@@ -17,8 +17,8 @@ pub use deform::{DeformedMesh, DeformedMeshes, MeshDeformer, MeshDeformers};
 pub use frustum::{Frustum, join};
 pub use levels::{Detail, Level, Levels, Sharpness};
 pub use material::{
-    GpuImage, GpuMaterial, IMAGE_COUNT, ImageKey, MaterialKey, MaterialUniform, SURFACE_SHADER,
-    material_layout,
+    GpuImage, GpuMaterial, IMAGE_COUNT, ImageKey, ImageRole, MaterialKey, MaterialUniform,
+    SURFACE_SHADER, material_layout,
 };
 pub use meshes::{Batch, GpuMesh, InstanceData, SceneMeshes, Sphere, Uploads};
 pub use occluder::{Occluder, Occlusion};

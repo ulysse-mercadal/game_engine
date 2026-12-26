@@ -223,7 +223,7 @@ fixture_shapes_types = { path = "tests/plugin_fixtures/fixture_shapes_types" }
 atomic_refcell = "0.1.14"
 bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "multi_threaded"] }
 bevy_reflect = { version = "0.20.1", default-features = false, features = ["std", "glam", "reflect_documentation"] }
-block_compression = { version = "0.11", default-features = false, features = ["bc7"] }
+block_compression = { version = "0.11", default-features = false, features = ["bc15", "bc7"] }
 bytemuck = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 criterion = { version = "0.8.2", default-features = false }

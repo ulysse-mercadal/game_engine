@@ -6,7 +6,7 @@ use render_api::wgpu::{
     SamplerDescriptor, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture, TextureAspect,
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
-use scene_render_types::GpuImage;
+use scene_render_types::{GpuImage, ImageRole};
 use scene_types::{Area, Filter, Image, Wrap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -19,16 +19,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// * `queue` - Where to send what goes to the card.
 /// * `mipmapper` - Draws the smaller versions.
 /// * `image` - The image.
-/// * `is_color` - Whether the image holds colors, which are stored with more precision in the dark, and not plain numbers.
+/// * `role` - What the image holds.
 pub fn upload_image(
     device: &Device,
     queue: &Queue,
     mipmapper: &Mipmapper,
     image: Option<&Image>,
-    is_color: bool,
+    role: ImageRole,
 ) -> GpuImage {
     let (size, pixels) = image.map_or(([1, 1], &[255; 4][..]), |it| (it.size(), it.pixels()));
-    let format = if is_color {
+    let format = if role == ImageRole::Color {
         TextureFormat::Rgba8UnormSrgb
     } else {
         TextureFormat::Rgba8Unorm
@@ -53,11 +53,7 @@ pub fn upload_image(
 /// * `sent` - The same image, as it was sent before.
 /// * `blocks` - What to send.
 pub fn upload_blocks(device: &Device, queue: &Queue, sent: &GpuImage, blocks: &Blocks) -> GpuImage {
-    let format = match sent.texture.format().is_srgb() {
-        true => TextureFormat::Bc7RgbaUnormSrgb,
-        false => TextureFormat::Bc7RgbaUnorm,
-    };
-    let look = describe(blocks.size, format, TextureUsages::empty());
+    let look = describe(blocks.size, blocks.format, TextureUsages::empty());
     let order = TextureDataOrder::MipMajor;
     let texture = device.create_texture_with_data(queue, &look, order, &blocks.data);
     let edits = sent.edits.load(Ordering::Relaxed);
