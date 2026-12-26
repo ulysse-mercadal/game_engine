@@ -2,6 +2,7 @@
 
 use crate::area::{self, Mode};
 use crate::cursor_tool::{self, is_for_cursor};
+use crate::display::Display;
 use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit, first_possible, start};
 use crate::handle::start_asked;
@@ -14,6 +15,7 @@ use crate::object_drag::Kind;
 use crate::object_mode::{ObjectAction, change_objects, run_on_objects};
 use crate::objects;
 use crate::pick::Picker;
+use crate::readout;
 use crate::state::Modeling;
 use editor_api::egui::{
     Area, Id, Key, KeyboardShortcut, Modifiers, Order, PointerButton, Sense, Ui,
@@ -84,11 +86,13 @@ impl ViewTool for ModelingTool {
             return;
         };
         if let Some(edited) = state.edited(ctx.world, ctx.selection.main()) {
+            let details = ctx.session.get::<Display>().map(|it| it.details);
             settings.insert(EditedMesh {
                 object: edited.object,
                 selects: state.selects,
                 sees_through: state.sees_through,
                 scale: state.scale,
+                details: details.unwrap_or_default(),
             });
         }
     }
@@ -99,6 +103,7 @@ impl ViewTool for ModelingTool {
         let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
         state.scale = ui.pixels_per_point();
         let is_taken = update(ui, ctx, &mut state);
+        readout::show(ui, ctx, &state);
         if state.is_busy() {
             ctx.commands.hold_shortcuts();
             shield(ui);
