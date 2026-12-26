@@ -15,8 +15,9 @@ workspace = true
 bevy_reflect.workspace = true
 edit_mesh_types.workspace = true
 engine_api.workspace = true
-glam.workspace = true
+mesh_levels_types.workspace = true
 modeling_types.workspace = true
 
 [dev-dependencies]
+glam.workspace = true
 mesh_testing.workspace = true

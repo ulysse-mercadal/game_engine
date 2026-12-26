@@ -1,13 +1,11 @@
 //! Cuts each face in smaller ones and rounds the mesh.
 
-mod smooth;
-
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, LARGEST};
+use edit_mesh_types::{EditMesh, LARGEST, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use mesh_levels_types::{Sharpness, face_count, subdivide};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
-use smooth::{Sharpness, subdivide};
 
 #[derive(Default)]
 struct SubdivisionPlugin;
@@ -45,17 +43,13 @@ impl Default for Subdivision {
 
 impl Modifier for Subdivision {
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
-        let Some(more) = self.levels.checked_sub(1) else {
-            return Ok(mesh.clone());
-        };
-        let faces = mesh.count(Domain::Corner);
-        if faces.saturating_mul(4_usize.saturating_pow(more)) > LARGEST {
+        if self.levels > 0 && face_count(mesh, self.levels) > LARGEST {
             return Err(ModifierError::too_large());
         }
         let mut sharp = Sharpness::new(mesh);
         let mut mesh = mesh.clone();
         for _ in 0..self.levels {
-            (mesh, sharp) = subdivide(&mesh, &sharp, self.is_simple);
+            (mesh, sharp) = subdivide(&mesh, &Topology::new(&mesh), &sharp, self.is_simple);
         }
         Ok(mesh)
     }

@@ -1,5 +1,6 @@
 use crate::{
-    Attribute, AttributeValue, Domain, EditMeshError, MeshBuilder, Mix, Values, Weights, names,
+    Attribute, AttributeValue, Domain, EditMeshError, MeshBuilder, Mix, Relief, Values, Weights,
+    names,
 };
 use glam::{Vec2, Vec3};
 use std::collections::HashSet;
@@ -23,6 +24,8 @@ pub struct EditMesh {
     pub(crate) corners: Arc<Vec<Corner>>,
     pub(crate) attributes: Vec<Attribute>,
     pub(crate) weights: Arc<Weights>,
+    /// Flat without any.
+    pub(crate) relief: Option<Relief>,
     pub(crate) materials: Vec<String>,
     pub(crate) drawn_uv: String,
 }
@@ -144,6 +147,7 @@ impl EditMesh {
         let is_seen = |it: &&Attribute| !it.name.starts_with(names::FOR_TOOLS);
         Self {
             attributes: attributes.filter(is_seen).cloned().collect(),
+            relief: self.relief.as_ref().map(Relief::without_tools),
             ..self.clone()
         }
     }
@@ -177,12 +181,15 @@ impl EditMesh {
             true => 0,
             false => self.weights.bytes(),
         };
+        let relief = self.relief.as_ref();
+        let relief = relief.map(|relief| relief.bytes_apart(other.relief.as_ref()));
         list(&self.positions, &other.positions)
             + list(&self.edges, &other.edges)
             + list(&self.face_ends, &other.face_ends)
             + list(&self.corners, &other.corners)
             + attributes.sum::<usize>()
             + weights
+            + relief.unwrap_or_default()
     }
 
     /// Whether both meshes are equal. Looks first at what they share, which is faster
@@ -212,11 +219,12 @@ impl EditMesh {
             && is_same(&self.face_ends, &other.face_ends)
             && is_same(&self.corners, &other.corners)
             && is_same(&self.weights, &other.weights)
+            && self.relief == other.relief
             && self.materials == other.materials
             && self.drawn_uv == other.drawn_uv
     }
 
-    /// Whether another mesh is this one with some vertices elsewhere. It is fast, but it only knows that of copies
+    /// Whether another mesh is this one with some vertices elsewhere, or with other details. It is fast, but it only knows that of copies
     /// that share their memory.
     ///
     /// # Arguments
@@ -377,6 +385,38 @@ impl EditMesh {
             self.check_count("weights", Domain::Vertex, weights.vertices.len())?;
         }
         self.weights = Arc::new(weights);
+        Ok(())
+    }
+
+    /// The details over its faces. `None` if they are flat.
+    pub fn relief(&self) -> Option<&Relief> {
+        self.relief.as_ref()
+    }
+
+    /// The same mesh with flat faces.
+    #[must_use]
+    pub fn without_relief(&self) -> Self {
+        Self {
+            relief: None,
+            ..self.clone()
+        }
+    }
+
+    /// Replaces the details over its faces.
+    ///
+    /// # Arguments
+    ///
+    /// * `relief` - The new ones, or `None` for flat faces.
+    ///
+    /// # Errors
+    ///
+    /// Fails if they are for a mesh with another number of corners.
+    pub fn set_relief(&mut self, relief: Option<Relief>) -> Result<(), EditMeshError> {
+        let corners = self.count(Domain::Corner);
+        if relief.as_ref().is_some_and(|relief| !relief.fits(corners)) {
+            return Err(EditMeshError::OtherRelief(corners));
+        }
+        self.relief = relief.filter(|relief| relief.level_count() > 0);
         Ok(())
     }
 
