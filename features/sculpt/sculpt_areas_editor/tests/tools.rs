@@ -39,6 +39,7 @@ fn done(
             hidden: &state.hidden,
             face: None,
             seed: 0,
+            thickness: 0.0,
         },
         area: &Area::new(outline, camera, &SculptSymmetry::NONE),
         is_opposite: state.is_opposite,

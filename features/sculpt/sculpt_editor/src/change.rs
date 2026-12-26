@@ -1,7 +1,7 @@
 use crate::actions::unknown;
 use crate::sculptor::Sculptor;
 use crate::target::Target;
-use crate::whole::{Job, edited};
+use crate::whole::{Changed, Job, edited};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use editor_api::ui_kit::tr;
@@ -14,7 +14,8 @@ use sculpt_types::SculptInput;
 /// The most times that a command can be done at once.
 const MOST_TIMES: u32 = 100;
 
-/// Changes a whole sculpture at once: what is protected from the brushes, its groups of faces, or what is put away.
+/// Changes a whole sculpture at once: what is protected from the brushes, its groups of faces, or what is put
+/// away. It can also take a part of it away, or copy it into another object.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "sculpt.change")]
 pub struct ChangeSculpture {
@@ -26,14 +27,19 @@ pub struct ChangeSculpture {
     /// `group_mask`, `group_visible`, `group_selected`. The group of `face`: `group_grow`, `group_shrink`. All the groups
     /// again: `group_parts`, `group_borders`, `group_materials`, `group_normals`, `group_seams`, `group_creases`,
     /// `group_bevels`, `group_sharp`, `group_colors`. What is visible: `show_all`, `show_group`, `hide_group`,
-    /// `show_others`, `hide_masked`, `show_more`, `show_less`. They all start with `sculpt.`. Other plugins can add more.
+    /// `show_others`, `hide_masked`, `show_more`, `show_less`. What takes a part of the mesh: `mask_extract` and
+    /// `group_extract` copy it into another object, `mask_split` moves it there, `mask_slice` removes it, and
+    /// `mask_slice_closed` also closes the holes. They all start with `sculpt.`. Other plugins can add more.
     pub command: String,
     /// The face whose group counts, for what needs one. Without it, the last one that the user pointed at.
     pub face: Option<u32>,
-    /// How many times to do it. A mask grows by one edge each time.
+    /// How many times to do it. A mask grows by one edge each time. What takes a part of the mesh is only done once.
     pub times: u32,
     /// Another number gives another result, for what is at random.
     pub seed: u32,
+    /// How thick what is copied into another object is, in meters. 0 for only a surface. If the object is not scaled the
+    /// same along each axis, it is so on average.
+    pub thickness: f32,
 }
 
 impl Default for ChangeSculpture {
@@ -44,6 +50,7 @@ impl Default for ChangeSculpture {
             face: None,
             times: 1,
             seed: 0,
+            thickness: 0.1,
         }
     }
 }
@@ -51,7 +58,10 @@ impl Default for ChangeSculpture {
 /// How the action is shown.
 pub fn look() -> ActionLook<ChangeSculpture> {
     let times = FieldLook::new("times", "Times").limits(1.0, f64::from(MOST_TIMES));
-    ActionLook::new("Change the sculpture").field(times)
+    let thickness = FieldLook::new("thickness", "Thickness").limits(0.0, 1000.0);
+    ActionLook::new("Change the sculpture")
+        .field(times)
+        .field(thickness)
 }
 
 impl ChangeSculpture {
@@ -117,10 +127,13 @@ impl ChangeSculpture {
         let (target, command) = self.target(ctx)?;
         let face = self.pointed(ctx, &target);
         let action = self.clone();
+        let thickness = target.space.length(self.thickness);
         Ok(Job {
             target,
             label: command.label,
-            work: Box::new(move |mesh, topology| action.changed(mesh, topology, command, face)),
+            work: Box::new(move |mesh, topology| {
+                action.changed(mesh, topology, command, face, thickness)
+            }),
         })
     }
 
@@ -132,6 +145,7 @@ impl ChangeSculpture {
     /// * `topology` - What is around each element of the mesh.
     /// * `command` - What to do.
     /// * `face` - The one that the user points at.
+    /// * `thickness` - The one of what is copied, in the mesh.
     ///
     /// # Errors
     ///
@@ -142,23 +156,30 @@ impl ChangeSculpture {
         topology: &Topology,
         command: SculptCommand,
         face: Option<u32>,
-    ) -> Result<EditMesh, &'static str> {
+        thickness: f32,
+    ) -> Result<Changed, &'static str> {
         let mut mesh = mesh.clone();
+        let mut object = None;
+        let corners = mesh.count(Domain::Corner);
         for time in 0..self.times {
             let edited = edited(&mut mesh, topology, |input| {
                 (command.change)(&SculptInput {
                     face,
                     seed: self.seed,
+                    thickness,
                     ..input
                 })
             });
             match edited {
                 Err(reason) if time == 0 => return Err(reason),
                 Err(_) => break,
-                Ok(()) => {}
+                Ok(piece) => object = piece,
+            }
+            if object.is_some() || mesh.count(Domain::Corner) != corners {
+                break;
             }
         }
-        Ok(mesh)
+        Ok(Changed { mesh, object })
     }
 }
 
