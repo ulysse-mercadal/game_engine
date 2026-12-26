@@ -99,14 +99,59 @@ fn close(a: f32, b: f32) {
     assert!((a - b).abs() < 1e-3 * b.abs().max(1.0), "{a} is not {b}");
 }
 
+/// What extrudes the selection this far.
+///
+/// # Arguments
+///
+/// * `offset` - How far it goes, in meters.
+fn pull(offset: Vec3) -> Extrude {
+    Extrude {
+        offset,
+        ..Extrude::default()
+    }
+}
+
+/// The top of the shape is seen from both sides of the box that is on it.
+#[test]
+fn a_face_can_also_stay() {
+    let top = face_towards(&cube(), Vec3::Y);
+    let extrude = Extrude {
+        keeps_faces: true,
+        ..pull(Vec3::Y * 2.0)
+    };
+    let mesh = extrude.apply(&select_faces(cube(), &[top])).unwrap();
+    assert_eq!(counts(&mesh), [12, 20, 11]);
+    assert_eq!(selected(&mesh), [4, 4, 1]);
+    let is_up = |face: &u32| mesh.face_normal(*face) == Vec3::Y;
+    assert_eq!((0..11).filter(is_up).count(), 2);
+    let flat = extrude.apply(&select_all(grid(1))).unwrap();
+    assert_ball(&flat);
+}
+
+/// Four sides without a top, then four lines.
+#[test]
+fn only_the_edges_or_the_vertices_of_a_face_are_extruded() {
+    let top = face_towards(&cube(), Vec3::Y);
+    let mesh = select_faces(cube(), &[top]);
+    let edges = ExtrudeEdges { offset: Vec3::Y };
+    let sides = edges.apply(&mesh).unwrap();
+    assert_eq!(counts(&sides), [12, 20, 10]);
+    assert_eq!(selected(&sides), [4, 4, 0]);
+    let vertices = ExtrudeVertices { offset: Vec3::Y };
+    let lines = vertices.apply(&mesh).unwrap();
+    assert_eq!(counts(&lines), [12, 16, 6]);
+    assert_eq!(selected(&lines), [4, 0, 0]);
+    let alone = select_vertices(cube(), &[0]);
+    assert!(edges.apply(&alone).is_err());
+    assert!(vertices.apply(&cube()).is_err());
+}
+
 #[test]
 fn a_face_is_extruded() {
     let mesh = cube();
     let top = face_towards(&mesh, Vec3::Y);
     let offset = Vec3::Y * 2.0;
-    let extruded = Extrude { offset }
-        .apply(&select_faces(mesh, &[top]))
-        .unwrap();
+    let extruded = pull(offset).apply(&select_faces(mesh, &[top])).unwrap();
     assert_ball(&extruded);
     close(volume(&extruded), 16.0);
     assert_eq!(selected(&extruded), [4, 4, 1]);
@@ -116,7 +161,7 @@ fn a_face_is_extruded() {
 #[test]
 fn faces_that_touch_are_extruded_together() {
     let mesh = select_faces(grid(3), &[4, 5]);
-    let extruded = Extrude { offset: Vec3::Y }.apply(&mesh).unwrap();
+    let extruded = pull(Vec3::Y).apply(&mesh).unwrap();
     assert_eq!(extruded.count(Domain::Face), 9 + 6);
     assert_eq!(extruded.count(Domain::Vertex), 16 + 6);
 }
@@ -125,7 +170,7 @@ fn faces_that_touch_are_extruded_together() {
 fn a_flat_face_alone_becomes_a_box() {
     let mesh = select_all(grid(1));
     for offset in [Vec3::Y, Vec3::NEG_Y] {
-        let extruded = Extrude { offset }.apply(&mesh).unwrap();
+        let extruded = pull(offset).apply(&mesh).unwrap();
         assert_ball(&extruded);
         close(volume(&extruded), offset.y);
     }
@@ -135,7 +180,7 @@ fn a_flat_face_alone_becomes_a_box() {
 fn edges_and_vertices_are_extruded() {
     let mesh = grid(1);
     let border = edge_between(&mesh, Vec3::X, Vec3::new(1.0, 0.0, 1.0));
-    let extrude = Extrude { offset: Vec3::X };
+    let extrude = pull(Vec3::X);
     let wider = extrude
         .apply(&select_edges(mesh.clone(), &[border]))
         .unwrap();
@@ -724,7 +769,7 @@ fn a_bevel_stays_inside_a_hollow_face() {
     let corners = corners.map(|[x, z]| Vec3::new(x as f32, 0.0, -z as f32));
     let flat = EditMesh::new(corners.to_vec(), &[(0..6).collect()], &[]).unwrap();
     let offset = Vec3::Y;
-    let extrude = Extrude { offset };
+    let extrude = pull(offset);
     let solid = extrude.apply(&select_all(flat)).unwrap();
     let before = volume(&solid).abs();
     let bevel = BevelEdges {
@@ -817,7 +862,7 @@ fn what_was_welded_can_be_extruded() {
     let selection = Selection::of(&mesh);
     assert_eq!(selection, Selection::of_faces(&mesh, |face| face == 1));
     let offset = Vec3::Y;
-    assert!(Extrude { offset }.apply(&mesh).is_ok());
+    assert!(pull(offset).apply(&mesh).is_ok());
 }
 
 #[test]

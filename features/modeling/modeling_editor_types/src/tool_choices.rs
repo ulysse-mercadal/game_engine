@@ -5,16 +5,20 @@ use std::collections::HashMap;
 /// and the panel of the tool that the user holds changes it.
 #[derive(Resource, Clone, Debug, Default)]
 #[resource(id = "modeling.tool_choices")]
-pub struct ToolChoices(HashMap<&'static str, Vec<(&'static str, Value)>>);
+pub struct ToolChoices {
+    settings: HashMap<&'static str, Vec<(&'static str, Value)>>,
+    ways: HashMap<&'static str, &'static str>,
+}
 
 impl ToolChoices {
     /// The settings that the user chose for a tool, with their names in the code.
     ///
     /// # Arguments
     ///
-    /// * `tool` - The id of the tool, or the one of the operation for a shape that is drawn.
+    /// * `tool` - The id of the tool, the one of the operation for a shape that is drawn, or the
+    ///   [way](Self::way) to use the tool.
     pub fn of(&self, tool: &str) -> &[(&'static str, Value)] {
-        self.0.get(tool).map_or(&[], Vec::as_slice)
+        self.settings.get(tool).map_or(&[], Vec::as_slice)
     }
 
     /// Whether the user turned a setting on.
@@ -36,9 +40,29 @@ impl ToolChoices {
     /// * `name` - The name of the setting, in the code.
     /// * `value` - What the user chose.
     pub fn choose(&mut self, tool: &'static str, name: &'static str, value: impl Into<Value>) {
-        let chosen = self.0.entry(tool).or_default();
+        let chosen = self.settings.entry(tool).or_default();
         chosen.retain(|(known, _)| *known != name);
         chosen.push((name, value.into()));
+    }
+
+    /// How the user chose to use a tool: the label of an entry that is a
+    /// [way](crate::OperationEntry::way_of) to do it. `None` for the usual one.
+    ///
+    /// # Arguments
+    ///
+    /// * `tool` - The id of the tool.
+    pub fn way(&self, tool: &str) -> Option<&'static str> {
+        self.ways.get(tool).copied()
+    }
+
+    /// Keeps how to use a tool for the next times.
+    ///
+    /// # Arguments
+    ///
+    /// * `tool` - The id of the tool.
+    /// * `way` - The label of the entry.
+    pub fn choose_way(&mut self, tool: &'static str, way: &'static str) {
+        self.ways.insert(tool, way);
     }
 
     /// Puts what the user chose in the settings of an operation. The others stay as they are.

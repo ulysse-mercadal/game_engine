@@ -13,22 +13,100 @@ use modeling_types::{Gesture, Operation, OperationError};
 pub struct Extrude {
     /// How far it goes, in meters.
     pub offset: Vec3,
+    /// Leaves the faces where they were too, inside of the shape.
+    pub keeps_faces: bool,
 }
 
 impl Operation for Extrude {
     /// Faces go straight out. Edges and vertices have no such direction.
     fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
-        let selection = Selection::of(mesh);
-        let has_faces = selection.faces.contains(&true);
-        let normal = has_faces.then(|| selection.normal(mesh));
         Self {
-            offset: gesture.offset(normal),
+            offset: out_of_faces(mesh, gesture),
+            ..*self
         }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        Ok(pull(mesh, self.offset)?.mesh)
+        let selection = selected(mesh)?;
+        Ok(pull_out(mesh, &selection, self.offset, self.keeps_faces).mesh)
     }
+}
+
+/// Pulls each selected edge out of the mesh with a face behind it, but not the faces between them.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "mesh.extrude_edges")]
+pub struct ExtrudeEdges {
+    /// How far they go, in meters.
+    pub offset: Vec3,
+}
+
+impl Operation for ExtrudeEdges {
+    fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            offset: out_of_faces(mesh, gesture),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let edges = Selection::of(mesh).edges;
+        if !edges.contains(&true) {
+            return Err(OperationError::new("no edge is selected"));
+        }
+        let selection = Selection {
+            faces: vec![false; mesh.count(Domain::Face)],
+            ..Selection::of_edges(mesh, |edge| edges[edge as usize])
+        };
+        Ok(pull_out(mesh, &selection, self.offset, false).mesh)
+    }
+}
+
+/// Pulls each selected vertex out of the mesh with an edge behind it, but not what is between them.
+#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[component(id = "mesh.extrude_vertices")]
+pub struct ExtrudeVertices {
+    /// How far they go, in meters.
+    pub offset: Vec3,
+}
+
+impl Operation for ExtrudeVertices {
+    fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            offset: out_of_faces(mesh, gesture),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let selection = Selection {
+            edges: vec![false; mesh.count(Domain::Edge)],
+            faces: vec![false; mesh.count(Domain::Face)],
+            ..selected(mesh)?
+        };
+        Ok(pull_out(mesh, &selection, self.offset, false).mesh)
+    }
+}
+
+/// How far a gesture takes the selection: straight out if it has faces, and where the mouse goes if not.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `gesture` - The gesture.
+fn out_of_faces(mesh: &EditMesh, gesture: &Gesture) -> Vec3 {
+    let selection = Selection::of(mesh);
+    let has_faces = selection.faces.contains(&true);
+    gesture.offset(has_faces.then(|| selection.normal(mesh)))
+}
+
+/// How far a gesture goes where the selection looks.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `gesture` - The gesture.
+pub(crate) fn along_normal(mesh: &EditMesh, gesture: &Gesture) -> f32 {
+    let normal = Selection::of(mesh).normal(mesh);
+    let along = || gesture.offset(Some(normal)).dot(normal);
+    gesture.typed.unwrap_or_else(along)
 }
 
 /// A mesh once its selection was pulled out.
@@ -50,9 +128,20 @@ pub(crate) struct Pulled {
 ///
 /// Fails if nothing is selected.
 pub(crate) fn pull(mesh: &EditMesh, offset: Vec3) -> Result<Pulled, OperationError> {
-    let selection = selected(mesh)?;
+    Ok(pull_out(mesh, &selected(mesh)?, offset, false))
+}
+
+/// Pulls elements out of a mesh, and fills the space behind them.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - The elements.
+/// * `offset` - How far they go, in meters.
+/// * `keeps_faces` - Whether the faces are also left where they were.
+fn pull_out(mesh: &EditMesh, selection: &Selection, offset: Vec3, keeps_faces: bool) -> Pulled {
     let topology = Topology::new(mesh);
-    let region = Region::new(mesh, &topology, &selection);
+    let region = Region::new(mesh, &topology, selection, keeps_faces);
     let mut builder = MeshBuilder::new(mesh);
     let old: Vec<_> = (0..mesh.count(Domain::Vertex) as u32)
         .map(|vertex| region.keeps[vertex as usize].then(|| builder.copy_vertex(vertex)))
@@ -81,8 +170,12 @@ pub(crate) fn pull(mesh: &EditMesh, offset: Vec3) -> Result<Pulled, OperationErr
         }
         let pulled = builder.copy_face(index, |vertex| at(&new, vertex));
         if region.is_kept(index) {
-            let corners = face.vertices().zip(face.indices()).rev();
+            let corners = face.vertices().zip(face.indices());
             let corners = corners.map(|(vertex, corner)| (at(&old, vertex), Mix::copy(corner)));
+            let mut corners: Vec<_> = corners.collect();
+            if region.closes(index) {
+                corners.reverse();
+            }
             let left = builder.face(corners, Mix::copy(index));
             ends_of_shape.extend(pulled.into_iter().chain(left));
         }
@@ -93,17 +186,17 @@ pub(crate) fn pull(mesh: &EditMesh, offset: Vec3) -> Result<Pulled, OperationErr
         let face = Mix::copy(topology.corner_face(*corner));
         wall(&mut builder, ends, &old, &new, face);
     }
-    pull_edges(&mut builder, &topology, &selection, &old, &new);
+    pull_edges(&mut builder, &topology, selection, &old, &new);
     let mut is_new = vec![false; builder.vertex_count()];
     new.iter()
         .flatten()
         .for_each(|vertex| is_new[*vertex as usize] = true);
     let mesh = builder.finish();
     let selection = Selection::of_vertices(&mesh, |vertex| is_new[vertex as usize]);
-    Ok(Pulled {
+    Pulled {
         mesh: with_selection(mesh, &selection),
         ends: ends_of_shape,
-    })
+    }
 }
 
 /// Pulls the edges and the vertices that are selected without a face. An edge leaves a
@@ -195,6 +288,8 @@ struct Region<'a> {
     /// group leaves its faces behind, turned over, so that the shape is closed.
     group: Vec<u32>,
     is_alone: Vec<bool>,
+    /// Every face is left behind, even when the shape is closed without it.
+    keeps_faces: bool,
     /// Vertices that stay where they were.
     keeps: Vec<bool>,
 }
@@ -207,7 +302,13 @@ impl<'a> Region<'a> {
     /// * `mesh` - The mesh.
     /// * `topology` - The topology of `mesh`.
     /// * `selection` - What is selected.
-    fn new(mesh: &'a EditMesh, topology: &'a Topology, selection: &'a Selection) -> Self {
+    /// * `keeps_faces` - Whether every face is left behind.
+    fn new(
+        mesh: &'a EditMesh,
+        topology: &'a Topology,
+        selection: &'a Selection,
+        keeps_faces: bool,
+    ) -> Self {
         let faces = &selection.faces;
         let border = region_border(topology, faces, mesh.count(Domain::Edge));
         let links = selection.elements(Domain::Edge).filter_map(|edge| {
@@ -235,19 +336,28 @@ impl<'a> Region<'a> {
             border,
             group,
             is_alone,
+            keeps_faces,
         };
         region.keeps = region.kept_vertices();
         region
     }
 
-    /// Whether a face leaves another one behind, to close the shape.
+    /// Whether a face leaves another one behind.
     ///
     /// # Arguments
     ///
     /// * `face` - The face.
     fn is_kept(&self, face: u32) -> bool {
-        let group = self.group[face as usize] as usize;
-        self.selection.faces[face as usize] && self.is_alone[group]
+        self.selection.faces[face as usize] && (self.keeps_faces || self.closes(face))
+    }
+
+    /// Whether the shape needs what a face leaves behind to be closed.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    fn closes(&self, face: u32) -> bool {
+        self.is_alone[self.group[face as usize] as usize]
     }
 
     /// Whether a face next to an edge is selected.
@@ -305,9 +415,9 @@ pub struct ExtrudeFaces {
 }
 
 impl Operation for ExtrudeFaces {
-    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+    fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
         Self {
-            distance: gesture.typed.unwrap_or(gesture.away),
+            distance: along_normal(mesh, gesture),
         }
     }
 
