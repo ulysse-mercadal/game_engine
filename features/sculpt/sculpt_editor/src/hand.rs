@@ -1,6 +1,7 @@
 use crate::actions::Sculpt;
 use crate::change::ChangeSculpture;
 use crate::cursor::{Cursor, draw, draw_others};
+use crate::gesture::Gesture;
 use crate::guards::guards_of;
 use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, SculptSettings};
@@ -17,7 +18,9 @@ use paint_editor_types::{
     Adjusted, Adjusting, Move, draw_circles, is_pressed, pen_moves, resizing,
 };
 use scene_editor_types::ToolContext;
-use sculpt_editor_types::{SculptBrushKind, sculpt_brushes, sculpt_commands, sculpt_guards};
+use sculpt_editor_types::{
+    SculptBrushKind, area_tools, sculpt_brushes, sculpt_commands, sculpt_guards,
+};
 use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
 use std::sync::Arc;
 
@@ -39,6 +42,8 @@ pub struct Sculpting {
     is_held: bool,
     /// How hard the user pushes the pen, from 0 to 1. 1 for a mouse.
     pressure: f32,
+    /// The part of the view that the user is drawing.
+    pub gesture: Option<Gesture>,
     /// How many strokes were started.
     count: u32,
 }
@@ -73,15 +78,16 @@ struct Active {
 }
 
 impl Sculpting {
-    /// Whether the user is sculpting now.
-    pub fn has_stroke(&self) -> bool {
-        self.stroke.is_some()
+    /// Whether the user is in the middle of a stroke, or of drawing a part of the view.
+    pub fn is_busy(&self) -> bool {
+        self.stroke.is_some() || self.gesture.is_some()
     }
 
     /// Forgets a stroke that cannot go on, such as when nothing is selected anymore. Returns whether there was one.
     pub fn give_up(&mut self) -> bool {
         self.is_held = false;
         self.waiting = None;
+        self.gesture = None;
         self.stroke.take().is_some()
     }
 }
@@ -107,7 +113,16 @@ impl Hand<'_, '_> {
         let shown = SculptObject(Some(self.target.object));
         self.ctx.commands.hold(shown);
         self.check_stroke(ui);
-        if self.sculpting.stroke.is_none() && !self.follow_mesh() {
+        let is_ready = self.sculpting.stroke.is_some() || self.follow_mesh();
+        self.take_tools(ui);
+        if let Some(tool) = self.settings.area.held(self.ctx.extensions) {
+            if !is_ready {
+                ui.ctx().request_repaint();
+            }
+            return self.draw_area(ui, &tool);
+        }
+        self.sculpting.gesture = None;
+        if !is_ready {
             self.sculpting.waiting = None;
             if self.ctx.view.hover_pos().is_some() {
                 self.run_shortcuts(ui, None);
@@ -137,6 +152,27 @@ impl Hand<'_, '_> {
             self.draw_brush(ui, &kind, pointer);
         }
         is_taken
+    }
+
+    /// Takes the tool whose key was just pressed over the view, or goes back to the brush if the user holds it already.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - What has the keyboard.
+    fn take_tools(&mut self, ui: &Ui) {
+        let is_busy = self.sculpting.is_busy() || self.settings.adjusting.is_some();
+        if self.ctx.view.hover_pos().is_none() || is_busy {
+            return;
+        }
+        let area = &mut self.settings.area;
+        for tool in area_tools(self.ctx.extensions) {
+            let is_pressed = |key: Key| is_pressed(ui, Modifiers::NONE, key);
+            if tool.key.is_some_and(is_pressed) {
+                let is_held = area.tool.as_deref() == Some(tool.id);
+                area.tool = (!is_held).then(|| tool.id.to_owned());
+                area.shape = tool.shapes[0];
+            }
+        }
     }
 
     /// Makes the surface the one of the object. Returns whether it is ready.
@@ -376,7 +412,7 @@ impl Hand<'_, '_> {
     }
 
     /// How the user sees the world.
-    fn view(&self) -> View {
+    pub fn view(&self) -> View {
         let projection = self.ctx.projection;
         View {
             from: projection.eye().place.translation.into(),
@@ -420,7 +456,7 @@ impl Hand<'_, '_> {
     ///
     /// * `place` - The place.
     /// * `size` - The one of the brush.
-    fn cursor(&mut self, place: Pos2, size: &BrushSize) -> Option<Cursor> {
+    pub fn cursor(&mut self, place: Pos2, size: &BrushSize) -> Option<Cursor> {
         let surface = &self.sculptor.clay()?.surface;
         let space = &self.target.space;
         Cursor::find(surface, space, self.ctx.projection, place, size)
@@ -679,7 +715,7 @@ impl Hand<'_, '_> {
     ///
     /// * `ui` - What has the keyboard.
     /// * `pointer` - Where the mouse is, if the surface is ready. Otherwise the last face that it was on counts.
-    fn run_shortcuts(&mut self, ui: &Ui, pointer: Option<Pos2>) {
+    pub fn run_shortcuts(&mut self, ui: &Ui, pointer: Option<Pos2>) {
         for command in sculpt_commands(self.ctx.extensions) {
             let shortcut = command.shortcut;
             if !shortcut.is_some_and(|shortcut| starts(ui, shortcut)) {

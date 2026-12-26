@@ -23,14 +23,14 @@ use std::sync::Arc;
 const SCULPTURE: &str = "Sculpture";
 const PATH: &str = "models/ball.mesh";
 /// The middle of the view, where the ball is.
-const CENTER: Pos2 = pos2(700.0, 450.0);
+pub const CENTER: Pos2 = pos2(700.0, 450.0);
 
 /// Adds a smooth ball of 1 meter far from the rest of the scene, and selects it.
 ///
 /// # Arguments
 ///
 /// * `window` - The window of the editor.
-fn add_ball(window: &mut Window) -> Entity {
+pub fn add_ball(window: &mut Window) -> Entity {
     let mut ball = mesh_testing::ball(48);
     ball.values_mut::<bool>(Domain::Face, names::SMOOTH)
         .fill(true);
@@ -47,7 +47,7 @@ fn add_ball(window: &mut Window) -> Entity {
 }
 
 /// A ball in the middle of the view, that can be sculpted.
-fn open_ball() -> (Window, Entity) {
+pub fn open_ball() -> (Window, Entity) {
     let mut window = open();
     let object = show_ball(&mut window);
     (window, object)
@@ -58,7 +58,7 @@ fn open_ball() -> (Window, Entity) {
 /// # Arguments
 ///
 /// * `window` - The window of the editor.
-fn show_ball(window: &mut Window) -> Entity {
+pub fn show_ball(window: &mut Window) -> Entity {
     let object = add_ball(window);
     ready(window);
     window.hover_at(CENTER);
@@ -74,7 +74,7 @@ fn show_ball(window: &mut Window) -> Entity {
 /// # Arguments
 ///
 /// * `window` - The window of the editor.
-fn ready(window: &mut Window) {
+pub fn ready(window: &mut Window) {
     for _ in 0..4 {
         finish_tasks(window);
         window.run_steps(2);
@@ -88,7 +88,7 @@ fn ready(window: &mut Window) {
 /// * `window` - The window of the editor.
 /// * `modifiers` - The keys that are held.
 /// * `by` - How far the mouse goes.
-fn stroke(window: &mut Window, modifiers: Modifiers, by: Vec2) {
+pub fn stroke(window: &mut Window, modifiers: Modifiers, by: Vec2) {
     let button = |pos, pressed| Event::PointerButton {
         pos,
         button: PointerButton::Primary,
@@ -398,7 +398,7 @@ fn nothing_is_sculpted_out_of_the_workspace() {
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-fn protected(mesh: &EditMesh) -> f32 {
+pub fn protected(mesh: &EditMesh) -> f32 {
     let mask = mesh.values::<f32>(Domain::Vertex, names::MASK);
     mask.map_or(0.0, |mask| mask.iter().sum())
 }
@@ -571,7 +571,7 @@ fn an_ai_changes_a_mask() {
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-fn groups(mesh: &EditMesh) -> Vec<i32> {
+pub fn groups(mesh: &EditMesh) -> Vec<i32> {
     let groups = mesh.values::<i32>(Domain::Face, names::GROUP);
     groups.map_or_else(|| vec![0; mesh.count(Domain::Face)], <[i32]>::to_vec)
 }
@@ -581,7 +581,7 @@ fn groups(mesh: &EditMesh) -> Vec<i32> {
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-fn put_away(mesh: &EditMesh) -> usize {
+pub fn put_away(mesh: &EditMesh) -> usize {
     let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
     hidden.map_or(0, |hidden| hidden.iter().filter(|it| **it).count())
 }

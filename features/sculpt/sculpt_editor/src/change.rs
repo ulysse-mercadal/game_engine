@@ -1,15 +1,15 @@
 use crate::actions::unknown;
 use crate::sculptor::Sculptor;
 use crate::target::Target;
+use crate::whole::{Job, edited};
 use bevy_reflect::Reflect;
-use edit_mesh_types::{AttributeValue, Domain, EditMesh, ReplaceMesh, Topology, names};
+use edit_mesh_types::{Domain, EditMesh, Topology};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Prepared};
 use engine_api::Task;
-use engine_api::ecs::{Component, Entity, Resource};
+use engine_api::ecs::{Component, Entity};
 use sculpt_editor_types::{SculptCommand, sculpt_commands};
-use sculpt_types::{SculptEdit, SculptInput, groups_of, is_same_sculpture, is_same_view, mask_of};
-use std::sync::Arc;
+use sculpt_types::SculptInput;
 
 /// The most times that a command can be done at once.
 const MOST_TIMES: u32 = 100;
@@ -34,16 +34,6 @@ pub struct ChangeSculpture {
     pub times: u32,
     /// Another number gives another result, for what is at random.
     pub seed: u32,
-}
-
-/// The mesh once it is changed, computed in the background. It is in the session until the action takes it.
-#[derive(Resource)]
-#[resource(id = "sculpt.changed")]
-struct Ready {
-    action: ChangeSculpture,
-    before: Arc<EditMesh>,
-    /// Or why there is none, to translate.
-    after: Result<Arc<EditMesh>, &'static str>,
 }
 
 impl Default for ChangeSculpture {
@@ -114,6 +104,26 @@ impl ChangeSculpture {
         face.filter(|face| (*face as usize) < target.mesh.count(Domain::Face))
     }
 
+    /// The work to do.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What runs the action.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the action cannot be done.
+    fn job(&self, ctx: &ActionContext) -> Result<Job, ActionError> {
+        let (target, command) = self.target(ctx)?;
+        let face = self.pointed(ctx, &target);
+        let action = self.clone();
+        Ok(Job {
+            target,
+            label: command.label,
+            work: Box::new(move |mesh, topology| action.changed(mesh, topology, command, face)),
+        })
+    }
+
     /// The mesh once it is changed. It stops early if the command cannot be done as many times.
     ///
     /// # Arguments
@@ -135,22 +145,17 @@ impl ChangeSculpture {
     ) -> Result<EditMesh, &'static str> {
         let mut mesh = mesh.clone();
         for time in 0..self.times {
-            let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
-            let hidden =
-                hidden.map_or_else(|| vec![false; mesh.count(Domain::Face)], <[bool]>::to_vec);
-            let edit = (command.change)(&SculptInput {
-                mesh: &mesh,
-                topology,
-                mask: &mask_of(&mesh),
-                groups: &groups_of(&mesh),
-                hidden: &hidden,
-                face,
-                seed: self.seed,
+            let edited = edited(&mut mesh, topology, |input| {
+                (command.change)(&SculptInput {
+                    face,
+                    seed: self.seed,
+                    ..input
+                })
             });
-            match edit {
-                Ok(edit) => apply(&mut mesh, topology, edit),
+            match edited {
                 Err(reason) if time == 0 => return Err(reason),
                 Err(_) => break,
+                Ok(()) => {}
             }
         }
         Ok(mesh)
@@ -163,125 +168,11 @@ impl Action for ChangeSculpture {
     }
 
     fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
-        let (target, command) = self.target(ctx).ok()?;
-        let face = self.pointed(ctx, &target);
-        let action = self.clone();
-        let sculptor = ctx.session.get::<Sculptor>();
-        let topology = sculptor.and_then(|it| it.topology(&target.mesh));
-        Some(ctx.tasks.start(move || -> Prepared {
-            let topology = topology.unwrap_or_else(|| Arc::new(Topology::new(&target.mesh)));
-            let after = action.changed(&target.mesh, &topology, command, face);
-            let ready = Ready {
-                action,
-                before: target.mesh,
-                after: after.map(Arc::new),
-            };
-            Box::new(move |session| session.insert(ready))
-        }))
+        let job = self.job(ctx).ok()?;
+        Some(job.prepare(ctx, self.clone()))
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
-        let (target, command) = self.target(ctx)?;
-        let ready = ctx.session.remove::<Ready>();
-        let is_it = |it: &Ready| it.action == self && Arc::ptr_eq(&it.before, &target.mesh);
-        let mesh = match ready.filter(is_it) {
-            Some(ready) => ready.after,
-            None => {
-                let topology = Topology::new(&target.mesh);
-                let face = self.pointed(ctx, &target);
-                let after = self.changed(&target.mesh, &topology, command, face);
-                after.map(Arc::new)
-            }
-        };
-        let mesh = mesh.map_err(|reason| ActionError::new(tr(reason)))?;
-        if is_same_sculpture(&mesh, &target.mesh) && is_same_view(&mesh, &target.mesh) {
-            return Err(ActionError::new(tr("Nothing would change")));
-        }
-        let change = ReplaceMesh {
-            path: target.path,
-            mesh: Some(mesh),
-        };
-        ctx.commands.run(tr(command.label), change);
-        Ok(())
+        self.job(ctx)?.finish(ctx, &self)
     }
-}
-
-/// Changes a mesh. What is put away keeps its mask.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `topology` - What is around each element of the mesh.
-/// * `edit` - What it becomes.
-fn apply(mesh: &mut EditMesh, topology: &Topology, edit: SculptEdit) {
-    match edit {
-        SculptEdit::Mask(mut mask) => {
-            if let Some(hidden) = mesh.values::<bool>(Domain::Vertex, names::HIDDEN) {
-                let old = mask_of(mesh);
-                let hidden = hidden
-                    .iter()
-                    .zip(&old)
-                    .map(|(is_it, old)| is_it.then_some(*old));
-                let kept = mask.iter_mut().zip(hidden);
-                kept.for_each(|(new, old)| *new = old.unwrap_or(*new));
-            }
-            store(mesh, Domain::Vertex, names::MASK, mask);
-        }
-        SculptEdit::Groups(groups) => store(mesh, Domain::Face, names::GROUP, groups),
-        SculptEdit::Hidden(hidden) => hide(mesh, topology, &hidden),
-    }
-}
-
-/// Gives new values to a mesh, and forgets them if none of them counts.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `domain` - What has the values.
-/// * `name` - The one of the values.
-/// * `values` - The values.
-fn store<T: AttributeValue + PartialEq>(
-    mesh: &mut EditMesh,
-    domain: Domain,
-    name: &str,
-    values: Vec<T>,
-) {
-    match values.iter().all(|value| *value == T::default()) {
-        true => _ = mesh.remove_values(domain, name),
-        false => mesh.values_mut::<T>(domain, name).copy_from_slice(&values),
-    }
-}
-
-/// Puts faces away, with the edges and the vertices that only they use. Those that no face uses stay as they are, unless
-/// everything is shown.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `topology` - What is around each element of the mesh.
-/// * `faces` - Whether each face is put away.
-fn hide(mesh: &mut EditMesh, topology: &Topology, faces: &[bool]) {
-    if !faces.contains(&true) {
-        for domain in [Domain::Vertex, Domain::Edge, Domain::Face] {
-            mesh.remove_values(domain, names::HIDDEN);
-        }
-        return;
-    }
-    let is_left = |users: &mut dyn Iterator<Item = u32>, is_hidden: bool| {
-        let mut users = users.peekable();
-        match users.peek() {
-            Some(_) => users.all(|face| faces[face as usize]),
-            None => is_hidden,
-        }
-    };
-    let edges = mesh.values_mut::<bool>(Domain::Edge, names::HIDDEN);
-    for (edge, is_hidden) in (0..).zip(edges) {
-        *is_hidden = is_left(&mut topology.edge_faces(edge), *is_hidden);
-    }
-    let vertices = mesh.values_mut::<bool>(Domain::Vertex, names::HIDDEN);
-    for (vertex, is_hidden) in (0..).zip(vertices) {
-        *is_hidden = is_left(&mut topology.vertex_faces(vertex), *is_hidden);
-    }
-    let own = mesh.values_mut::<bool>(Domain::Face, names::HIDDEN);
-    own.copy_from_slice(faces);
 }
