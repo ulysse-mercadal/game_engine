@@ -1,7 +1,7 @@
 use crate::WorkOn;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::{KeyboardShortcut, Pos2, Ui};
-use editor_api::ui_kit::{Icon, Theme};
+use editor_api::ui_kit::{Icon, Theme, is_pressed_on};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
@@ -146,14 +146,13 @@ impl MeshToolContext<'_, '_> {
     /// * `is_busy` - Whether the tool was [busy](ToolStep::Busy): every button is for it.
     pub fn press(&self, ui: &Ui, is_busy: bool) -> Option<Pos2> {
         let view = self.tool.view;
-        ui.input(|input| {
+        let pressed = ui.input(|input| {
             let is_pressed = input.pointer.primary_pressed() && !input.modifiers.alt;
-            let is_here = is_busy || view.is_pointer_button_down_on() || view.clicked();
-            let place = input
-                .pointer
-                .interact_pos()
-                .filter(|_| is_pressed && is_here);
-            place.filter(|place| view.rect.contains(*place))
+            input.pointer.interact_pos().filter(|_| is_pressed)
+        });
+        pressed.filter(|place| match is_busy {
+            true => view.rect.contains(*place),
+            false => is_pressed_on(ui, view, *place),
         })
     }
 
