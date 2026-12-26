@@ -54,7 +54,7 @@ impl ReadyKey {
             key.with(&mesh.to_le_bytes())
         });
         let files = steps.files.iter().flatten();
-        files.fold(key, |key, file| key.with(file))
+        files.fold(key, |key, file| key.with(&file.to_le_bytes()))
     }
 
     /// Mixes bytes in, with the FNV-1a hash. Unlike the one of the standard library, it never
@@ -64,9 +64,19 @@ impl ReadyKey {
     ///
     /// * `bytes` - What the key has to depend on.
     fn with(self, bytes: &[u8]) -> Self {
-        let mix = |key: u64, byte: &u8| (key ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
-        Self(bytes.iter().fold(self.0, mix))
+        Self(mixed(self.0, bytes))
     }
+}
+
+/// Mixes bytes in a number, with the FNV-1a hash.
+///
+/// # Arguments
+///
+/// * `start` - The number.
+/// * `bytes` - The bytes.
+pub(crate) fn mixed(start: u64, bytes: &[u8]) -> u64 {
+    let mix = |key: u64, byte: &u8| (key ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+    bytes.iter().fold(start, mix)
 }
 
 /// Everything about the modifiers of a recipe that changes their result. It is the same in the
@@ -77,8 +87,8 @@ pub struct Description {
     pub(crate) text: String,
     /// Those of the other objects. `None` for the ones that have no mesh.
     pub(crate) meshes: Vec<Option<Arc<EditMesh>>>,
-    /// What is in the files that they need. `None` for those that cannot be read.
-    pub(crate) files: Vec<Option<Vec<u8>>>,
+    /// What says what is in the files that they need. `None` for those that cannot be read.
+    pub(crate) files: Vec<Option<u64>>,
 }
 
 /// Describes the modifiers of a recipe. `None` if one of them cannot be written.
@@ -380,7 +390,7 @@ mod tests {
             steps("a", Some(triangle(1.0))),
             steps("a", Some(triangle(2.0))),
             Description {
-                files: vec![Some(vec![1])],
+                files: vec![Some(1)],
                 ..steps("a", None)
             },
         ];

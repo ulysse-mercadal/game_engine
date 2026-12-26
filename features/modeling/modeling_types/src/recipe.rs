@@ -42,6 +42,11 @@ impl Recipe {
         self.has_same_steps(other) && (is_same || self.source.looks_like(&other.source))
     }
 
+    /// Whether some modifier needs a file that is still being read.
+    pub fn waits_for_files(&self) -> bool {
+        self.steps.iter().any(ModifierStep::waits_for_files)
+    }
+
     /// Whether both apply the same modifiers with the same settings.
     ///
     /// # Arguments

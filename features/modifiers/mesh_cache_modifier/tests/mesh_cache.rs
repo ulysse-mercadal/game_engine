@@ -2,8 +2,7 @@ use edit_mesh_types::EditMesh;
 use glam::Vec3;
 use mesh_cache_modifier::{MeshCache, Up};
 use mesh_testing::mesh;
-use modeling_types::{Modifier, ModifierError, Places};
-use std::sync::Arc;
+use modeling_types::{FileContent, Modifier, ModifierError, Places};
 
 const FILE: &str = "waves.mdd";
 
@@ -48,7 +47,7 @@ fn apply(cache: &MeshCache, file: Vec<u8>) -> Result<EditMesh, ModifierError> {
     let line = mesh(&[[0.0; 3], [1.0; 3]], &[], &[[0, 1]]);
     cache.apply(
         &line,
-        &Places::default().with_file(FILE, Arc::new(Ok(file))),
+        &Places::default().with_file(FILE, FileContent::new(Ok(file))),
     )
 }
 
@@ -109,13 +108,13 @@ fn a_file_that_cannot_be_used_says_why() {
         file: FILE.to_owned(),
         ..cache
     };
-    let ready = Places::default().with_file(FILE, Arc::new(Ok(mdd())));
+    let ready = Places::default().with_file(FILE, FileContent::new(Ok(mdd())));
     let error = cache.apply(&mesh_testing::cube(), &ready).unwrap_err();
     assert_eq!(
         error.to_string(),
         "the file is for 2 vertices, and the mesh has 8"
     );
-    let gone = Places::default().with_file(FILE, Arc::new(Err("it is gone".to_owned())));
+    let gone = Places::default().with_file(FILE, FileContent::new(Err("it is gone".to_owned())));
     let error = cache.apply(&mesh_testing::cube(), &gone).unwrap_err();
     assert_eq!(error.to_string(), "it is gone");
 }

@@ -155,8 +155,7 @@ impl ModifierStep {
         let text = format!("{id} {revision} {version} {settings} {places:?}\n");
         description.text.push_str(&text);
         description.meshes.extend(meshes);
-        let files = self.files.iter().map(|path| self.places.file(path));
-        let files = files.map(|bytes| bytes.ok().map(<[u8]>::to_vec));
+        let files = self.files.iter().map(|path| self.places.file_key(path));
         description.files.extend(files);
         Some(())
     }
@@ -187,6 +186,11 @@ impl ModifierStep {
     /// The files that it needs, from the folder of the project.
     pub fn files(&self) -> &[String] {
         &self.files
+    }
+
+    /// Whether it needs a file that is still being read.
+    pub fn waits_for_files(&self) -> bool {
+        self.files.iter().any(|path| !self.places.knows_file(path))
     }
 
     /// Applies the modifier, and returns the new mesh.

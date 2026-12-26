@@ -113,7 +113,7 @@ impl PartialEq for Places {
         };
         let is_same_file = |(path, content): (&String, &FileContent)| {
             let other = other.files.get(path);
-            other.is_some_and(|other| Arc::ptr_eq(content, other))
+            other.is_some_and(|other| content.is_same(other))
         };
         let margin = self.margin.max(other.margin);
         let is_close = |(object, place): (&Entity, &Affine3A)| {
@@ -257,8 +257,26 @@ impl Places {
     pub fn file(&self, path: &str) -> Result<&[u8], ModifierError> {
         let content = self.files.get(path);
         let content = content.ok_or_else(|| ModifierError::new("the file is being read"))?;
-        let bytes = content.as_ref().as_ref();
-        bytes.map(Vec::as_slice).map_err(ModifierError::new)
+        content.bytes().map_err(ModifierError::new)
+    }
+
+    /// What says what is in a file. `None` if it is not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - One of [`Modifier::files`].
+    pub(crate) fn file_key(&self, path: &str) -> Option<u64> {
+        let content = self.files.get(path)?;
+        content.bytes().is_ok().then(|| content.key())
+    }
+
+    /// Whether a file was read, even if it could not be.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - One of [`Modifier::files`].
+    pub(crate) fn knows_file(&self, path: &str) -> bool {
+        self.files.contains_key(path)
     }
 
     /// The same with a file.
