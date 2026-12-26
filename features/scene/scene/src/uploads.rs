@@ -1,4 +1,5 @@
-use crate::images::{missing_areas, update_image, upload_image};
+use crate::compressor::Compressor;
+use crate::images::{missing_areas, update_image, upload_blocks, upload_image};
 use crate::lightener::Lightener;
 use crate::mipmaps::Mipmapper;
 use bytemuck::{bytes_of, cast_slice};
@@ -10,8 +11,8 @@ use render_api::wgpu::{
     Device, Queue,
 };
 use scene_render_types::{
-    GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, Levels, MaterialKey, MaterialUniform,
-    Occluder, Sphere, Uploads, material_layout,
+    GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, ImageRole, Levels, MaterialKey,
+    MaterialUniform, Occluder, Sphere, Uploads, material_layout,
 };
 use scene_types::{Image, Material, Mesh, Transparency, Vertex};
 use std::collections::HashMap;
@@ -28,9 +29,15 @@ pub struct Uploader<'a> {
     old: Uploads,
     used: Uploads,
     layout: BindGroupLayout,
+    workers: Workers<'a>,
+}
+
+/// What makes other versions of the assets. They are kept from one frame to the next.
+pub struct Workers<'a> {
     /// Made once, when the first image is sent.
-    mipmapper: &'a mut Option<Mipmapper>,
-    lightener: &'a mut Lightener,
+    pub mipmapper: &'a mut Option<Mipmapper>,
+    pub lightener: &'a mut Lightener,
+    pub compressor: &'a mut Compressor,
 }
 
 impl<'a> Uploader<'a> {
@@ -42,15 +49,13 @@ impl<'a> Uploader<'a> {
     /// * `queue` - Where to send what goes to the card.
     /// * `sending` - How much can be sent in this frame.
     /// * `old` - What the frame before used.
-    /// * `mipmapper` - Kept from one frame to the next. It is made when it is first needed.
-    /// * `lightener` - Kept from one frame to the next too.
+    /// * `workers` - What makes other versions of the assets.
     pub fn new(
         device: &'a Device,
         queue: &'a Queue,
         sending: Sending,
         old: Uploads,
-        mipmapper: &'a mut Option<Mipmapper>,
-        lightener: &'a mut Lightener,
+        workers: Workers<'a>,
     ) -> Self {
         Self {
             device,
@@ -59,8 +64,7 @@ impl<'a> Uploader<'a> {
             old,
             used: Uploads::default(),
             layout: material_layout(device),
-            mipmapper,
-            lightener,
+            workers,
         }
     }
 
@@ -92,9 +96,11 @@ impl<'a> Uploader<'a> {
             used.insert(origin, sent.clone());
         }
         if let Some(sent) = &mut sent
-            && let Some(levels) = self
-                .lightener
-                .levels(origin, mesh, &mut self.sending, largest)
+            && sent.levels.is_empty()
+            && let Some(levels) =
+                self.workers
+                    .lightener
+                    .levels(origin, mesh, &mut self.sending, largest)
         {
             *sent = Arc::new(with_levels(self.device, (name, mesh), sent, levels));
             used.insert(origin, sent.clone());
@@ -158,7 +164,7 @@ impl<'a> Uploader<'a> {
         }
         let key = MaterialKey {
             revision,
-            images: slots.map(|slot| slot.key),
+            images: sent.iter().map(|image| image.texture.clone()).collect(),
         };
         let uniform = describe(material, &slots);
         let (used, old) = (&mut self.used.materials, &mut self.old.materials);
@@ -178,8 +184,8 @@ impl<'a> Uploader<'a> {
     ///
     /// * `assets` - The assets.
     /// * `name` - Name of the asset.
-    /// * `is_color` - Whether it holds colors.
-    fn find<'b>(&self, assets: &'b Assets, (name, is_color): (Option<&str>, bool)) -> Slot<'b> {
+    /// * `role` - What it holds.
+    fn find<'b>(&self, assets: &'b Assets, (name, role): (Option<&str>, ImageRole)) -> Slot<'b> {
         let largest = self.device.limits().max_texture_dimension_2d;
         let image =
             name.and_then(|name| Some((assets.get::<Image>(name)?, assets.origin::<Image>(name)?)));
@@ -187,47 +193,68 @@ impl<'a> Uploader<'a> {
         let (image, origin) = image.unzip();
         let origin = origin.unwrap_or(0);
         Slot {
-            key: ImageKey { origin, is_color },
+            key: ImageKey { origin, role },
             image,
         }
     }
 
     /// An image that is on the card. `None` if it has to wait. When it changed, the
-    /// texture shows it as it was until the new pixels can go.
+    /// texture shows it as it was until the new pixels can go. A compressed one is replaced then, since a part of it
+    /// cannot change.
     ///
     /// # Arguments
     ///
     /// * `slot` - The image.
     fn image(&mut self, slot: Slot) -> Option<Arc<GpuImage>> {
         let (device, queue) = (self.device, self.queue);
-        let mipmapper = &mut *self.mipmapper;
+        let mipmapper = &mut *self.workers.mipmapper;
         let create_mipmapper = || Mipmapper::new(device);
         let (used, old) = (&mut self.used.images, &mut self.old.images);
-        let sent = share(used, old, slot.key, || {
+        let mut sent = share(used, old, slot.key, || {
             let size = slot.image.map_or(0, |image| image.pixels().len());
             if !self.sending.allows(size as u64) {
                 return None;
             }
             let mipmapper = mipmapper.get_or_insert_with(create_mipmapper);
-            let is_color = slot.key.is_color;
-            let image = upload_image(device, queue, mipmapper, slot.image, is_color);
+            let role = slot.key.role;
+            let image = upload_image(device, queue, mipmapper, slot.image, role);
             Some(image)
         })?;
-        if let Some(image) = slot.image {
-            let missing = missing_areas(&sent, image);
-            let size: usize = missing.iter().map(|area| area.pixel_count() * 4).sum();
-            if size > 0 && self.sending.allows(size as u64) {
-                let mipmapper = mipmapper.get_or_insert_with(create_mipmapper);
+        let Some(image) = slot.image else {
+            return Some(sent);
+        };
+        let is_compressed = sent.texture.format().is_compressed();
+        let missing = missing_areas(&sent, image, is_compressed);
+        let size: usize = missing.iter().map(|area| area.pixel_count() * 4).sum();
+        if size > 0 && self.sending.allows(size as u64) {
+            let mipmapper = mipmapper.get_or_insert_with(create_mipmapper);
+            if is_compressed {
+                let whole = upload_image(device, queue, mipmapper, Some(image), slot.key.role);
+                sent = Arc::new(whole);
+                used.insert(slot.key, sent.clone());
+            } else {
                 update_image(device, queue, mipmapper, &sent, image, &missing);
             }
+        }
+        let compressor = &mut *self.workers.compressor;
+        if !sent.texture.format().is_compressed()
+            && let Some(blocks) = compressor.blocks(slot.key, image, &mut self.sending)
+        {
+            sent = Arc::new(upload_blocks(device, queue, &sent, &blocks));
+            used.insert(slot.key, sent.clone());
         }
         Some(sent)
     }
 
     /// What was used, and whether something waits.
     pub fn finish(self) -> (Uploads, Sending) {
-        self.lightener
-            .end_frame(|origin| self.used.meshes.contains_key(&origin));
+        let Workers {
+            lightener,
+            compressor,
+            ..
+        } = self.workers;
+        lightener.end_frame(|origin| self.used.meshes.contains_key(&origin));
+        compressor.end_frame(|image| self.used.images.contains_key(image));
         (self.used, self.sending)
     }
 }
@@ -241,7 +268,7 @@ impl<'a> Uploader<'a> {
 /// * `old` - What the frame before used.
 /// * `key` - What makes the value different from the others.
 /// * `create` - Makes the value. `None` if it has to wait.
-fn share<K: Eq + Hash + Copy, T>(
+fn share<K: Eq + Hash + Clone, T>(
     used: &mut HashMap<K, Arc<T>>,
     old: &mut HashMap<K, Arc<T>>,
     key: K,
@@ -274,19 +301,19 @@ fn keep<T>(
     Some(shown)
 }
 
-/// Names of the images in the order of the layout, and whether they are colors.
+/// Names of the images in the order of the layout, and what they hold.
 ///
 /// # Arguments
 ///
 /// * `material` - The material.
-fn slots(material: &Material) -> [(Option<&str>, bool); IMAGE_COUNT] {
+fn slots(material: &Material) -> [(Option<&str>, ImageRole); IMAGE_COUNT] {
     let images = &material.images;
     [
-        (images.color.as_deref(), true),
-        (images.roughness_metallic.as_deref(), false),
-        (images.normal.as_deref(), false),
-        (images.occlusion.as_deref(), false),
-        (images.emission.as_deref(), true),
+        (images.color.as_deref(), ImageRole::Color),
+        (images.roughness_metallic.as_deref(), ImageRole::Numbers),
+        (images.normal.as_deref(), ImageRole::Normals),
+        (images.occlusion.as_deref(), ImageRole::Numbers),
+        (images.emission.as_deref(), ImageRole::Color),
     ]
 }
 
@@ -310,6 +337,9 @@ impl Slot<'_> {
     }
 }
 
+/// The lowest opacity that is read from an image where nothing is seen through: a compressed one is not exact.
+const LEAST_WHOLE: f32 = 254.0 / 255.0;
+
 /// The numbers of a material. An image that is missing changes nothing, except that
 /// nothing glows, since the color of the light is not known.
 ///
@@ -331,7 +361,7 @@ fn describe(material: &Material, slots: &[Slot; IMAGE_COUNT]) -> MaterialUniform
         opacity: material.opacity,
         cutoff: match material.transparency {
             Transparency::None => 0.0,
-            Transparency::Holes(cutoff) => cutoff.max(0.0),
+            Transparency::Holes(cutoff) => cutoff.max(0.0) * LEAST_WHOLE,
             Transparency::Blended => -1.0,
         },
         relief: normal.image.map_or(0.0, |_| material.relief),

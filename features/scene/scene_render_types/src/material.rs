@@ -12,16 +12,24 @@ use std::sync::atomic::AtomicU64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ImageKey {
     pub origin: u64,
-    /// The screen shows colors, not numbers: they are stored with more precision in
-    /// the dark.
-    pub is_color: bool,
+    pub role: ImageRole,
 }
 
-/// Revision of a material, and its images in the order of [`material_layout`].
+/// What an image of a material holds, which decides how it is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageRole {
+    /// Stored with more precision in the dark, where the eye sees more.
+    Color,
+    Numbers,
+    /// Directions with a length of 1. The shaders find the third side from the two others, which is not always stored.
+    Normals,
+}
+
+/// Revision of a material, and its images on the card in the order of [`material_layout`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MaterialKey {
     pub revision: u64,
-    pub images: [ImageKey; IMAGE_COUNT],
+    pub images: Vec<Texture>,
 }
 
 pub struct GpuImage {
@@ -30,6 +38,8 @@ pub struct GpuImage {
     pub sampler: Sampler,
     /// How many edits of the image it has.
     pub edits: AtomicU64,
+    /// How much room it takes on the card.
+    pub bytes: u64,
 }
 
 pub struct GpuMaterial {

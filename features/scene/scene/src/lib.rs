@@ -1,6 +1,8 @@
 //! Computes where things are, and hands meshes and the camera over to the renderer.
 
+mod background;
 mod camera;
+mod compressor;
 mod images;
 mod lightener;
 mod meshes;

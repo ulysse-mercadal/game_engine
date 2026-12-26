@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+block_compression.workspace = true
 bytemuck.workspace = true
 engine_api.workspace = true
 glam.workspace = true
