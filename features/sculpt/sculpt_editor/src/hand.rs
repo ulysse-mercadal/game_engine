@@ -8,22 +8,22 @@ use crate::remake::Remake;
 use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, Held, SculptSettings};
 use crate::size::BrushSize;
+use crate::steps::{LateSteps, LateWhen, Step, steps};
 use crate::target::Target;
 use crate::texture::{BrushImages, BrushTexture, Found, View, can_follow};
 use crate::trail::{Method, Push, Touch, Trail};
 use crate::whole_view::Whole;
+use edit_mesh_types::EditMesh;
 use editor_api::egui::{Color32, Event, Key, KeyboardShortcut, Modifiers, Pos2, Stroke, Ui};
-use editor_api::ui_kit::is_pressed_on;
 use engine_api::ecs::Resource;
 use glam::{Vec2, Vec3};
 use modeling_editor_types::ToolChoices;
-use modeling_types::{SculptLook, SculptObject};
-use paint_editor_types::{
-    Adjusted, Adjusting, Move, draw_circles, is_pressed, pen_moves, resizing,
-};
+use modeling_types::{MoveDrawn, SculptLook, SculptObject};
+use paint_editor_types::{Adjusted, Adjusting, Move, draw_circles, is_pressed, resizing};
 use scene_editor_types::ToolContext;
 use sculpt_editor_types::{
-    SculptBrushKind, area_tools, sculpt_brushes, sculpt_commands, sculpt_guards, sculpt_remakes,
+    DetailUse, SculptBrushKind, area_tools, sculpt_brushes, sculpt_commands, sculpt_guards,
+    sculpt_remakes,
 };
 use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
 use std::sync::Arc;
@@ -42,6 +42,8 @@ pub struct Sculpting {
     /// Where the button went down beside the surface, with the keys that were held. The stroke starts where the mouse
     /// meets it.
     waiting: Option<(Pos2, Modifiers)>,
+    /// What the user did while the faces of the last stroke were prepared.
+    late: LateSteps,
     /// The button that is down is for the brush, a filter or a handle.
     pub is_held: bool,
     /// How hard the user pushes the pen, from 0 to 1. 1 for a mouse.
@@ -101,6 +103,7 @@ impl Sculpting {
     pub fn give_up(&mut self) -> bool {
         self.is_held = false;
         self.waiting = None;
+        self.late = LateSteps::default();
         self.gesture = None;
         self.is_placing = false;
         let is_whole = self.whole.take().is_some();
@@ -132,6 +135,10 @@ impl Hand<'_, '_> {
         self.check_whole(ui);
         let is_ready = self.sculpting.is_moving() || self.follow_mesh();
         self.take_tools(ui);
+        let is_given_up = ui.input(|input| input.key_pressed(Key::Escape));
+        if is_given_up || self.settings.held != Held::Brush {
+            self.sculpting.late = LateSteps::default();
+        }
         if let Some(tool) = self.settings.held_area(self.ctx.extensions) {
             if !is_ready {
                 ui.ctx().request_repaint();
@@ -153,11 +160,16 @@ impl Hand<'_, '_> {
         }
         if !is_ready {
             self.sculpting.waiting = None;
+            let was_held = std::mem::take(&mut self.sculpting.is_held);
+            if let Some(when) = self.catching_up() {
+                self.sculpting.late.add(steps(ui, self.ctx.view), when);
+                self.sculpting.is_held = self.sculpting.late.is_held();
+            }
             if self.ctx.view.hover_pos().is_some() {
                 self.run_shortcuts(ui, None);
             }
             ui.ctx().request_repaint();
-            return std::mem::take(&mut self.sculpting.is_held);
+            return was_held || self.sculpting.is_held;
         }
         let Some(kind) = self.settings.kind(self.ctx.extensions) else {
             return false;
@@ -305,7 +317,11 @@ impl Hand<'_, '_> {
             return self.ctx.commands.preview(unknown);
         };
         if ui.input(|input| input.key_pressed(Key::Escape)) {
-            self.ctx.commands.preview(clay.take_back());
+            let before = match clay.is_fine() {
+                true => self.sculptor.start_again(),
+                false => clay.take_back(),
+            };
+            self.ctx.commands.preview(before);
             self.sculpting.stroke = None;
         }
         self.ctx.commands.hold_shortcuts();
@@ -317,27 +333,63 @@ impl Hand<'_, '_> {
     ///
     /// * `ui` - What has the mouse.
     fn follow(&mut self, ui: &Ui) {
-        let mut is_ours = true;
-        for (step, pressure) in pen_moves(ui) {
-            self.sculpting.pressure = pressure.unwrap_or(self.sculpting.pressure);
-            if let Move::Press(place, modifiers) = step {
-                is_ours = is_pressed_on(ui, self.ctx.view, place);
-                self.end_stroke();
-                self.sculpting.pressure = pressure.unwrap_or(1.0);
-                self.sculpting.waiting = (is_ours && !modifiers.alt).then_some((place, modifiers));
+        let now = self.late_when(self.target.mesh.clone());
+        let mut all = self.sculpting.late.take(&now);
+        all.extend(steps(ui, self.ctx.view));
+        for (index, step) in all.iter().enumerate() {
+            if let Some(when) = self.catching_up() {
+                return self.sculpting.late.add(all.split_off(index), when);
             }
-            if !is_ours {
-                continue;
-            }
-            if self.sculpting.waiting.is_some() {
-                self.start(ui, step.place());
-            }
-            self.go_to(step.place());
-            if matches!(step, Move::Release(_)) {
-                self.end_stroke();
-            }
+            self.follow_step(ui, step);
         }
         self.start_late(ui);
+    }
+
+    /// Does something that the mouse did.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - What has the mouse.
+    /// * `step` - What it did.
+    fn follow_step(&mut self, ui: &Ui, step: &Step) {
+        let Step {
+            go,
+            pressure,
+            is_ours,
+        } = *step;
+        self.sculpting.pressure = pressure.unwrap_or(self.sculpting.pressure);
+        if let Move::Press(place, modifiers) = go {
+            self.end_stroke();
+            self.sculpting.pressure = pressure.unwrap_or(1.0);
+            self.sculpting.waiting = (is_ours && !modifiers.alt).then_some((place, modifiers));
+        }
+        if self.sculpting.waiting.is_some() {
+            self.start(ui, go.place());
+        }
+        self.go_to(go.place());
+        if matches!(go, Move::Release(_)) {
+            self.end_stroke();
+        }
+    }
+
+    /// What the user works with while the faces that the last stroke changed are not ready to be sculpted. `None` once they
+    /// are.
+    fn catching_up(&mut self) -> Option<LateWhen> {
+        let made = self.sculptor.clay()?.made()?.clone();
+        Some(self.late_when(made))
+    }
+
+    /// What the user works with.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - What they sculpt.
+    fn late_when(&self, mesh: Arc<EditMesh>) -> LateWhen {
+        LateWhen {
+            view: self.view(),
+            brush: self.settings.brush.clone(),
+            mesh,
+        }
     }
 
     /// Starts a stroke that waited for the image of its brush, even if the mouse does not move.
@@ -401,7 +453,11 @@ impl Hand<'_, '_> {
         settings.is_inverted ^= modifiers.command;
         let symmetry = self.settings.symmetry;
         let extensions = self.ctx.extensions;
-        let brush = settings.held(&kind, extensions, &self.target.space, symmetry);
+        let mut brush = settings.held(&kind, extensions, &self.target.space, symmetry);
+        let detail = &self.settings.detail;
+        let is_fine = kind.detail == DetailUse::Only || (detail.is_on && kind.can_refine());
+        let detail = (is_fine && !method.is_single()).then(|| detail.of_stroke());
+        brush.builds_up |= detail.is_some();
         let mut action = Sculpt::new(self.target.object, &kind, &settings, self.settings);
         let falloff = settings.falloff(extensions);
         action.falloff = falloff.map(|shape| shape.id.to_owned());
@@ -410,6 +466,10 @@ impl Hand<'_, '_> {
             cursor.center - ray.direction * FAR
         }));
         action.view = Some(self.view());
+        action.detail = detail;
+        if action.detail.is_some() && !self.refine() {
+            return;
+        }
         self.sculpting.count = self.sculpting.count.wrapping_add(1);
         action.seed = self.sculpting.count;
         let known = sculpt_guards(extensions);
@@ -441,6 +501,17 @@ impl Hand<'_, '_> {
             frame: ui.ctx().cumulative_frame_nr(),
             first_frame: ui.ctx().cumulative_frame_nr(),
         });
+    }
+
+    /// Lets the stroke that starts change the faces. Returns whether it can.
+    fn refine(&mut self) -> bool {
+        let clay = self.sculptor.clay();
+        let drawn = clay.and_then(|clay| clay.refine(self.ctx.world, self.target.object));
+        let can_refine = drawn.is_some();
+        if let Some(drawn) = drawn {
+            self.ctx.commands.preview(drawn);
+        }
+        can_refine
     }
 
     /// How the user sees the world.
@@ -489,9 +560,12 @@ impl Hand<'_, '_> {
     /// * `place` - The place.
     /// * `size` - The one of the brush.
     pub fn cursor(&mut self, place: Pos2, size: &BrushSize) -> Option<Cursor> {
-        let surface = &self.sculptor.clay()?.surface;
+        let clay = self.sculptor.clay()?;
+        if clay.made().is_some() {
+            return None;
+        }
         let space = &self.target.space;
-        Cursor::find(surface, space, self.ctx.projection, place, size)
+        Cursor::find(clay, space, self.ctx.projection, place, size)
     }
 
     /// Where the symmetry also puts the brush, in the world.
@@ -510,7 +584,7 @@ impl Hand<'_, '_> {
             radius: cursor.radius,
             ..DabPlace::default()
         });
-        let others = symmetry.others(&clay.surface, &place).into_iter();
+        let others = symmetry.others(clay.limits(), &place).into_iter();
         others
             .map(|place| space.to_world.transform_point3(place))
             .collect()
@@ -656,10 +730,20 @@ impl Hand<'_, '_> {
     /// * `pressure` - How hard the user pushes the pen.
     fn touch(&mut self, active: &mut Active, cursor: &Cursor, pressure: f32) {
         active.action.go_to(cursor, pressure);
-        let place = active.action.dab(active.action.points.len() - 1);
+        if let Some(detail) = &mut active.action.detail {
+            let point = self.ctx.projection.length_at(cursor.center);
+            let longest = self
+                .settings
+                .detail
+                .longest(cursor.radius, point.unwrap_or(cursor.radius));
+            detail.longest.push(longest);
+        }
+        let index = active.action.points.len() - 1;
+        let space = &self.target.space;
+        let detail = active.action.detail_at(index, space);
         if let Some(clay) = self.sculptor.clay() {
-            let place = self.target.space.dab(place);
-            let changed = active.stroke.touch(&mut clay.surface, place);
+            let place = space.dab(active.action.dab(index));
+            let changed = clay.touch(&mut active.stroke, place, detail);
             active.changed.extend(changed);
         }
     }
@@ -678,7 +762,9 @@ impl Hand<'_, '_> {
         let Some((active, clay)) = stroke.zip(self.sculptor.clay()) else {
             return;
         };
-        if !active.changed.is_empty() {
+        if let Some(drawn) = clay.redraw_fine() {
+            self.ctx.commands.preview(drawn);
+        } else if !active.changed.is_empty() {
             let changed = std::mem::take(&mut active.changed);
             let moved = clay.moved(changed, SculptLook::Moving);
             self.ctx.commands.preview(moved);
@@ -690,8 +776,10 @@ impl Hand<'_, '_> {
         if let Some(mut active) = self.sculpting.stroke.take() {
             let places = active.trail.end(on_screen(active.last));
             self.touch_all(&mut active, &places);
+            let last = active.action.points.len().saturating_sub(1);
+            let detail = active.action.detail_at(last, &self.target.space);
             if let Some(clay) = self.sculptor.clay() {
-                active.changed.extend(active.stroke.end(&mut clay.surface));
+                active.changed.extend(clay.end(&mut active.stroke, detail));
             }
             self.sculpting.stroke = Some(active);
         }
@@ -710,10 +798,14 @@ impl Hand<'_, '_> {
             self.ctx.commands.act_late(&active.action);
         }
         if let Some(clay) = self.sculptor.clay() {
-            let look = SculptLook::Mesh(clay.mesh.clone());
-            self.ctx
-                .commands
-                .preview(clay.moved(SculptChange::default(), look));
+            let shown = match clay.is_fine() {
+                true => MoveDrawn::default(),
+                false => {
+                    let look = SculptLook::Mesh(clay.mesh.clone());
+                    clay.moved(SculptChange::default(), look)
+                }
+            };
+            self.ctx.commands.preview(shown);
         }
     }
 

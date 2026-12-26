@@ -2,7 +2,7 @@ use edit_mesh_types::EditMesh;
 use glam::Vec3;
 use mesh_testing::grid;
 use sculpt_brushes_editor::brushes;
-use sculpt_editor_types::{OwnUnit, SculptBrushKind};
+use sculpt_editor_types::{DetailUse, OwnUnit, SculptBrushKind};
 use sculpt_types::{
     DabPlace, PenUse, Reach, SculptBrush, SculptStroke, SculptSurface, SculptSymmetry,
 };
@@ -143,7 +143,9 @@ fn mirror(axes: [bool; 3]) -> SculptSymmetry {
 #[test]
 fn every_brush_changes_what_it_touches_and_nothing_else() {
     let mesh = ground(0.6);
-    for kind in brushes().filter(|kind| kind.mark.is_none() && !kind.reads_groups) {
+    let moves_vertices = |kind: &SculptBrushKind| kind.mark.is_none() && !kind.reads_groups;
+    let all = brushes().filter(moves_vertices);
+    for kind in all.filter(|kind| kind.detail != DetailUse::Only) {
         let ways = if kind.ways.is_some() { 2 } else { 1 };
         for strength in [1.0, -1.0].into_iter().take(ways) {
             let moves = moves(&mesh, &stroke(&mesh, held(&kind, strength)));

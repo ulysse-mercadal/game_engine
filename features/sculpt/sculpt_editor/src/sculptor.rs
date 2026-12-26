@@ -1,13 +1,19 @@
+use crate::fine_clay::FineClay;
 use crate::target::Target;
 use edit_mesh_types::{EditMesh, Topology, names};
 use editor_api::WorldView;
 use engine_api::ecs::{Entity, Resource};
 use engine_api::{ResourceMap, Task, Tasks};
+use glam::Vec3;
+use mesh_detail_types::Detail;
+use mesh_tools_types::Ray;
 use modeling_types::{MeshInSculpt, Modified, ModifiedMeshes, MoveDrawn, SculptLook};
+use scene_types::MeshChange;
 use sculpt_types::{
-    DrawnSource, DrawnSurface, DrawnValues, SculptChange, SculptSurface, ShownGroups, ShownMask,
-    group_color, is_same_sculpture,
+    DabPlace, DrawnSource, DrawnSurface, DrawnValues, SculptChange, SculptHit, SculptStroke,
+    SculptSurface, ShownGroups, ShownMask, group_color, is_same_sculpture,
 };
+use std::ops::Range;
 use std::sync::Arc;
 
 /// Keeps the surface that the user sculpts, with what is drawn for it. It is in the session.
@@ -30,6 +36,8 @@ pub struct Clay {
     /// What it looks like, out of a stroke.
     pub mesh: Arc<EditMesh>,
     pub surface: SculptSurface,
+    /// What the user sculpts in place of it, once a stroke changes the faces.
+    fine: Option<FineClay>,
     drawn: DrawnSurface,
     /// The meshes of the renderer.
     names: Vec<String>,
@@ -103,12 +111,15 @@ impl Sculptor {
         {
             return;
         }
-        if !clay.masks.is_empty() {
-            let meshes = clay.masks.clone();
+        let fine = clay.fine.as_ref();
+        let masks = fine.map_or(&clay.masks, FineClay::masks);
+        if !masks.is_empty() {
+            let meshes = masks.clone();
             settings.insert(ShownMask { object, meshes });
         }
-        if !clay.groups.is_empty() {
-            let meshes = clay.groups.clone();
+        let groups = fine.map_or(&clay.groups, FineClay::groups);
+        if !groups.is_empty() {
+            let meshes = groups.clone();
             settings.insert(ShownGroups { object, meshes });
         }
     }
@@ -158,6 +169,17 @@ impl Sculptor {
     /// changed.
     pub fn keep(&mut self) -> Option<[Arc<EditMesh>; 2]> {
         let clay = self.clay.as_mut()?;
+        if let Some(fine) = &mut clay.fine {
+            let after = Arc::new(fine.mesh());
+            let has_new_faces = fine.surface.has_new_faces();
+            if !has_new_faces && is_same_sculpture(&after, &clay.mesh) {
+                fine.made = Some(clay.mesh.clone());
+                return None;
+            }
+            fine.made = Some(after.clone());
+            self.pointed = None;
+            return Some([clay.mesh.clone(), after]);
+        }
         if is_same_sculpture(clay.surface.mesh(), &clay.mesh) {
             return None;
         }
@@ -208,6 +230,7 @@ impl Clay {
             names: modified.corners.keys().cloned().collect(),
             masks: Arc::default(),
             groups: Arc::default(),
+            fine: None,
             surface,
         };
         clay.redraw_mask(&[]);
@@ -274,6 +297,9 @@ impl Clay {
     /// * `look` - What is drawn.
     /// * `mesh` - The new version.
     fn follow(&mut self, look: &SculptLook, mesh: &Arc<EditMesh>) -> Option<Option<MoveDrawn>> {
+        if self.fine.is_some() {
+            return None;
+        }
         let is_drawn = is(look, mesh);
         if Arc::ptr_eq(&self.mesh, mesh) {
             return is_drawn.then_some(None);
@@ -296,7 +322,8 @@ impl Clay {
     /// * `drawn` - What the renderer has.
     fn is_drawn(&self, object: Entity, drawn: &MeshInSculpt) -> bool {
         let is_moving = matches!(drawn.look, SculptLook::Moving);
-        drawn.object == Some(object) && (is_moving || is(&drawn.look, &self.mesh))
+        let is_shown = is_moving || self.made().is_none();
+        drawn.object == Some(object) && is_shown && (is_moving || is(&drawn.look, &self.mesh))
     }
 
     /// Moves what is drawn.
@@ -312,9 +339,97 @@ impl Clay {
         self.redraw_groups(&grouped);
         let moves = self.drawn.redraw(&self.surface, &moved);
         MoveDrawn {
-            meshes: self.names.iter().cloned().zip(moves).collect(),
+            meshes: self
+                .names
+                .iter()
+                .cloned()
+                .zip(moves.into_iter().map(MeshChange::Moves))
+                .collect(),
             look,
         }
+    }
+
+    /// Lets a stroke change the faces from now on. The surface has to be prepared again after it. Returns what to draw
+    /// instead, or `None` if nothing is drawn for the object.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `object` - What the user sculpts.
+    pub fn refine(&mut self, world: WorldView, object: Entity) -> Option<MoveDrawn> {
+        let (fine, drawn) = FineClay::new(&self.surface, world, object)?;
+        self.fine = Some(fine);
+        Some(drawn)
+    }
+
+    /// Whether a stroke changes its faces, or did so.
+    pub fn is_fine(&self) -> bool {
+        self.fine.is_some()
+    }
+
+    /// What a stroke that could change its faces made, once it is over. The surface then has to be prepared again.
+    pub fn made(&self) -> Option<&Arc<EditMesh>> {
+        self.fine.as_ref()?.made.as_ref()
+    }
+
+    /// The first place that a ray meets, on either side. `None` if it meets nothing.
+    ///
+    /// # Arguments
+    ///
+    /// * `ray` - The ray.
+    /// * `distances` - The distances to look at.
+    pub fn hit(&self, ray: Ray, distances: Range<f32>) -> Option<SculptHit> {
+        match &self.fine {
+            Some(fine) => fine.surface.hit(ray, distances),
+            None => self.surface.hit(ray, distances),
+        }
+    }
+
+    /// The lowest and the highest corner of a box around what is visible.
+    pub fn limits(&self) -> [Vec3; 2] {
+        match &self.fine {
+            Some(fine) => fine.surface.limits(),
+            None => self.surface.limits(),
+        }
+    }
+
+    /// Touches the surface. Returns what changed, but for a stroke that changes the faces.
+    ///
+    /// # Arguments
+    ///
+    /// * `stroke` - What the user does.
+    /// * `place` - Where the brush is.
+    /// * `detail` - How large the triangles have to be, for a stroke that changes them.
+    pub fn touch(
+        &mut self,
+        stroke: &mut SculptStroke,
+        place: DabPlace,
+        detail: Option<Detail>,
+    ) -> SculptChange {
+        let Some((fine, detail)) = self.fine.as_mut().zip(detail) else {
+            return stroke.touch(&mut self.surface, place);
+        };
+        fine.touch(stroke, &self.surface, place, &detail);
+        SculptChange::default()
+    }
+
+    /// Does what is left once the user releases the brush. Returns the same as [`touch`](Self::touch).
+    ///
+    /// # Arguments
+    ///
+    /// * `stroke` - What the user did.
+    /// * `detail` - How large the triangles have to be, for a stroke that changes them.
+    pub fn end(&mut self, stroke: &mut SculptStroke, detail: Option<Detail>) -> SculptChange {
+        let Some((fine, detail)) = self.fine.as_mut().zip(detail) else {
+            return stroke.end(&mut self.surface);
+        };
+        fine.end(stroke, &self.surface, &detail);
+        SculptChange::default()
+    }
+
+    /// What to draw since the last time, for a stroke that changes the faces. `None` if there is nothing.
+    pub fn redraw_fine(&mut self) -> Option<MoveDrawn> {
+        self.fine.as_mut()?.redraw()
     }
 
     /// Becomes the mesh that it was out of a stroke. Returns what to move in what is drawn.

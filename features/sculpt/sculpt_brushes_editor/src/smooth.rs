@@ -2,7 +2,7 @@ use crate::shared::rate;
 use editor_api::ui_kit::Icon;
 use glam::Vec3;
 use sculpt_editor_types::{
-    BrushFamily, OwnSetting, OwnUnit, PlaneUse, SculptBrushKind, SculptDefaults,
+    BrushFamily, DetailUse, OwnSetting, OwnUnit, PlaneUse, SculptBrushKind, SculptDefaults,
 };
 use sculpt_types::{Dab, SculptPlane, SculptSample, smooth};
 
@@ -37,6 +37,7 @@ pub const ALL: [SculptBrushKind; 8] = [
         help: "Softens bumps",
         icon: Icon::Smooth,
         effect: smooth,
+        detail: DetailUse::Never,
         plane_use: PlaneUse::Nothing,
         passes: 4,
         ..BASE
