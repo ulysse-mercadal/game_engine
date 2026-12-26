@@ -2,6 +2,7 @@
 
 mod actions;
 mod binding;
+mod check_look;
 mod cursor;
 mod kept;
 mod last;
@@ -24,6 +25,7 @@ mod tool_section;
 
 pub use actions::MakeMeshEditable;
 pub use binding::{BindTarget, BoundModifier, ModifierBinding, ModifierBindings, with_settings};
+pub use check_look::{CheckLook, CheckLooks};
 pub use cursor::{CopiedNormal, Cursor};
 pub use kept::KeptSettings;
 pub use last::LastOperation;

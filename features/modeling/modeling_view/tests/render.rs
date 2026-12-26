@@ -7,10 +7,11 @@ use engine_api::{Command, Tasks};
 use glam::Vec3;
 use mesh_testing::cube;
 use mesh_tools_types::Selection;
-use modeling_types::{EditedMesh, MeshDetails};
+use modeling_types::{EditedMesh, Findings, MeshDetails};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
 use scene_types::{Camera, Transform};
+use std::sync::Arc;
 use std::time::Duration;
 
 const SIZE: [u32; 2] = [400, 400];
@@ -98,6 +99,7 @@ impl Studio {
             sees_through: false,
             scale: 1.0,
             details: MeshDetails::default(),
+            findings: None,
         }
     }
 }
@@ -235,4 +237,31 @@ fn normals_go_away_from_a_mirrored_mesh() {
         usual > 0 && mirrored.abs_diff(usual) < usual / 4,
         "{usual} {mirrored}"
     );
+}
+
+/// Faces and edges have the color of what was found there, and nothing is drawn for a mesh that has other
+/// elements since.
+#[test]
+fn what_is_found_has_a_color() {
+    for gpu in render_testing::all() {
+        let mut studio = Studio::new(gpu, cube());
+        let edited = studio.edited(Domain::Edge);
+        let mut red = |domain, count: usize| {
+            let findings = Findings {
+                domain,
+                values: vec![1.0; count],
+            };
+            let image = studio.draw(Some(EditedMesh {
+                findings: Some(Arc::new(findings)),
+                ..edited.clone()
+            }));
+            self::count(&image, |[r, g, b]| {
+                r > 140 && r.saturating_sub(g.max(b)) > 50
+            })
+        };
+        let [faces, edges, old] = [(Domain::Face, 6), (Domain::Edge, 12), (Domain::Face, 5)]
+            .map(|(domain, count)| red(domain, count));
+        assert!(faces > edges * 3 && edges > 200, "{faces} {edges}");
+        assert_eq!(old, 0);
+    }
 }

@@ -49,6 +49,7 @@ struct Pipelines {
     /// Copies the image below.
     copy: CopyImage,
     layout: BindGroupLayout,
+    found: RenderPipeline,
     fills: RenderPipeline,
     lines: RenderPipeline,
     points: RenderPipeline,
@@ -125,7 +126,9 @@ impl RenderNode for CageNode {
         };
         pass.set_bind_group(0, &group, &[]);
         for (pipeline, elements, vertices) in [
+            (&gpu.found, &cage.found.faces, 3),
             (&gpu.fills, &cage.fills, 3),
+            (&gpu.lines, &cage.found.edges, 6),
             (&gpu.lines, &cage.lines, 6),
             (&gpu.lines, &cage.normals, 6),
             (&gpu.points, &cage.points, 6),
@@ -250,9 +253,13 @@ impl Pipelines {
         };
         let corners = vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
         let ends = vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Float32x3, 3 => Uint32];
+        let found = vertex_attr_array![
+            0 => Float32x3, 1 => Uint32, 2 => Float32x3, 3 => Uint32, 4 => Float32x3, 5 => Uint32,
+        ];
         let point = vertex_attr_array![0 => Float32x3, 1 => Uint32];
         Self {
             copy: CopyImage::new(device, format),
+            found: over("found_vertex", "found", instances(48, &found)),
             fills: over("fill_vertex", "fill", instances(36, &corners)),
             lines: over("line_vertex", "line", instances(32, &ends)),
             points: over("point_vertex", "point", instances(16, &point)),

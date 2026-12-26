@@ -390,3 +390,41 @@ fn the_settings_of_an_ai_are_not_kept_for_the_user() {
     let button = session.window.get_by_role_and_label(Role::Button, name);
     assert_eq!(button.accesskit_node().toggled(), Some(Toggled::False));
 }
+
+#[test]
+fn an_ai_checks_a_mesh() {
+    let mut session = Session::new();
+    let check =
+        |kind: &str, settings: Value| json!({ "object": "$1", "kind": kind, "settings": settings });
+    let hanging = check("check.overhangs", json!({ "angle": 30.0 }));
+    let folds = check("check.sharp_edges", json!({ "angle": 80.0 }));
+    let answers = run(
+        &mut session,
+        json!([
+            { "action": "mesh.add", "settings": { "kind": "mesh.add_cube" } },
+            { "action": "mesh.check", "settings": hanging },
+            { "action": "mesh.check", "settings": folds },
+        ]),
+    );
+    for expected in [
+        "\"count\":1",
+        "\"elements\":\"faces\"",
+        "\"count\":12",
+        "\"elements\":\"edges\"",
+        "\"version\":",
+    ] {
+        assert!(answers.contains(expected), "{expected} {answers}");
+    }
+    let shown = json!({ "kind": "check.sharp_edges", "settings": { "angle": 30.0 } });
+    run(
+        &mut session,
+        json!([
+            { "action": "modeling.show_check", "settings": shown },
+            { "action": "modeling.show_check", "settings": {} },
+        ]),
+    );
+    let settings = json!({ "kind": "check.group_weights", "settings": { "group": "Arm" } });
+    fails(&mut session, "mesh.check", settings);
+    let why = fails(&mut session, "mesh.check", json!({ "kind": "check.moon" }));
+    assert!(why.contains("check.moon"), "{why}");
+}
