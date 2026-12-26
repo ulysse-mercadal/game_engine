@@ -19,8 +19,8 @@ use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
 use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{FalloffShape, falloffs};
-use sculpt_editor_types::{OwnUnit, PlaneUse, SculptBrushKind};
-use sculpt_types::{Footprint, Mark, Reach};
+use sculpt_editor_types::{AreaTool, OwnUnit, PlaneUse, SculptBrushKind};
+use sculpt_types::{Footprint, Mark, Reach, SculptSymmetry};
 
 /// The settings of the current brush.
 pub struct BrushPanel;
@@ -39,6 +39,9 @@ impl Panel for BrushPanel {
             missing_field(ui, ctx, missing);
         }
         let settings = ctx.session.get_or_default::<SculptSettings>();
+        if let Some(tool) = settings.area.held(ctx.extensions) {
+            return area_fields(ui, &tool, settings);
+        }
         let Some(kind) = settings.kind(ctx.extensions) else {
             return caption(ui, tr("No plugin has a brush."));
         };
@@ -108,6 +111,33 @@ impl Panel for BrushPanel {
             });
         });
     }
+}
+
+/// The settings of a tool that works on a part of the view.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `tool` - The tool.
+/// * `settings` - What the user chose.
+fn area_fields(ui: &mut Ui, tool: &AreaTool, settings: &mut SculptSettings) {
+    ScrollArea::vertical().show(ui, |ui| {
+        let id = ui.scope_id().with(tool.id);
+        Block::new(id, tool.icon, tr(tool.label)).show(ui, |ui| {
+            caption(ui, tr(tool.help));
+            settings.area.fields(ui, tool);
+        });
+        let sides = SculptSymmetry {
+            locked: [false; 3],
+            repeated: [false; 3],
+            ..settings.symmetry
+        };
+        let summary = symmetry_panel::summary(&sides);
+        let block = Block::new(id.with("symmetry"), Icon::Symmetry, tr("Symmetry"));
+        block.closed(&summary).show(ui, |ui| {
+            symmetry_panel::side_fields(ui, &mut settings.symmetry);
+        });
+    });
 }
 
 /// Says why nothing can be sculpted, with a button if one can help.

@@ -1,11 +1,15 @@
 //! The workspace where the user sculpts a mesh.
 
 mod actions;
+mod area;
+mod area_settings;
+mod area_view;
 mod brush_panel;
 mod brushes_panel;
 mod change;
 mod command_menu;
 mod cursor;
+mod gesture;
 mod guards;
 mod hand;
 mod plane;
@@ -18,20 +22,25 @@ mod target;
 mod texture;
 mod texture_panel;
 mod tool;
+mod toolbar;
 mod trail;
+mod whole;
 
 use brush_panel::BrushPanel;
 use brushes_panel::BrushesPanel;
 use command_menu::{CommandMenus, CommandPanel};
 use editor_api::ui_kit::{Icon, Language};
-use editor_api::{EditorPlugin, EditorRegistrar, Place, Workspace, export_editor_plugin};
+use editor_api::{
+    EditorPlugin, EditorRegistrar, Place, ToolbarParts, Workspace, export_editor_plugin,
+};
 use engine_api::Manifest;
 use paint_editor_types::Falloffs;
 use render_api::Pipeline;
 use scene_editor_types::{ViewButtons, ViewOverlay, ViewOverlays, ViewTools};
-use sculpt_editor_types::{SculptBrushes, SculptCommands, SculptGuards};
+use sculpt_editor_types::{SculptAreaTools, SculptBrushes, SculptCommands, SculptGuards};
 use std::sync::Arc;
 use tool::SculptTool;
+use toolbar::SculptButtons;
 
 /// Id of the workspace.
 const WORKSPACE: &str = "sculpt";
@@ -57,6 +66,7 @@ impl EditorPlugin for SculptEditor {
         registrar.extension_point::<SculptBrushes>();
         registrar.extension_point::<SculptCommands>();
         registrar.extension_point::<SculptGuards>();
+        registrar.extension_point::<SculptAreaTools>();
         registrar.extension_point::<Falloffs>();
         registrar.workspace(
             Workspace::new(WORKSPACE, "Sculpture", Icon::Bump)
@@ -77,7 +87,9 @@ impl EditorPlugin for SculptEditor {
         }
         registrar.provide::<ViewTools>(Box::new(SculptTool));
         actions::register(registrar);
+        registrar.provide::<ToolbarParts>(Box::new(SculptButtons));
         registrar.action(change::look());
+        registrar.action(area::look());
     }
 }
 

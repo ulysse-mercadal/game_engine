@@ -200,6 +200,7 @@ scene_editor = { path = "features/scene/scene_editor" }
 scene_editor_types = { path = "features/scene/scene_editor_types" }
 scene_render_types = { path = "features/scene/scene_render_types" }
 scene_types = { path = "features/scene/scene_types" }
+sculpt_areas_editor = { path = "features/sculpt/sculpt_areas_editor" }
 sculpt_brushes_editor = { path = "features/sculpt/sculpt_brushes_editor" }
 sculpt_commands_editor = { path = "features/sculpt/sculpt_commands_editor" }
 sculpt_editor = { path = "features/sculpt/sculpt_editor" }

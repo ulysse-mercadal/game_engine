@@ -1,17 +1,18 @@
 use crate::WORKSPACE;
 use crate::actions::Known;
+use crate::area_view;
 use crate::hand::{Hand, Sculpting};
 use crate::sculptor::Sculptor;
 use crate::settings::SculptSettings;
 use crate::target::Target;
 use crate::texture::BrushImages;
 use edit_mesh_types::Domain;
-use editor_api::egui::{Key, KeyboardShortcut, Ui};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, Theme, tr, tr_with};
 use engine_api::ResourceMap;
 use paint_editor_types::BRUSH_KEYS;
 use scene_editor_types::{ToolContext, ToolKey, ToolView, ViewTool, view_hint};
-use sculpt_editor_types::sculpt_commands;
+use sculpt_editor_types::{area_tools, sculpt_commands};
 
 /// Sculpts the selected mesh.
 pub struct SculptTool;
@@ -45,6 +46,8 @@ impl ViewTool for SculptTool {
         let mut keys = BRUSH_KEYS.to_vec();
         let commands = sculpt_commands(view.extensions).into_iter();
         keys.extend(commands.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
+        let areas = area_tools(view.extensions).into_iter();
+        keys.extend(areas.filter_map(|it| Some(ToolKey::new(Modifiers::NONE, it.key?, it.label))));
         keys
     }
 
@@ -56,7 +59,7 @@ impl ViewTool for SculptTool {
 
     fn is_busy(&self, session: &ResourceMap) -> bool {
         let sculpting = session.get::<Sculpting>();
-        sculpting.is_some_and(Sculpting::has_stroke)
+        sculpting.is_some_and(Sculpting::is_busy)
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
@@ -81,9 +84,12 @@ impl ViewTool for SculptTool {
                 let faces = tr_with("{count} faces", &[("count", &faces)]);
                 let help = match sculptor.is_waiting() {
                     true => tr("The mesh is being prepared."),
-                    false => {
-                        tr("Shift smooths, Ctrl does the opposite, F size, Shift + F strength")
-                    }
+                    false => match settings.area.held(ctx.extensions) {
+                        Some(tool) => area_view::help(&tool, tool.shape(settings.area.shape)),
+                        None => {
+                            tr("Shift smooths, Ctrl does the opposite, F size, Shift + F strength")
+                        }
+                    },
                 };
                 view_hint(ui, ctx.view.rect, &faces, help, muted);
                 is_taken
