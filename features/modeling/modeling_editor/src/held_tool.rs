@@ -3,13 +3,16 @@
 use crate::keys;
 use crate::pick::Picker;
 use crate::state::{Edited, Modeling};
-use editor_api::egui::{Align, Frame, Key, Layout, Rect, Ui, UiBuilder, vec2};
+use editor_api::egui::{Align, Frame, Key, Layout, Rect, Ui, UiBuilder, pos2};
 use editor_api::ui_kit::{Theme, tool_toggle, tr};
 use engine_api::{Extensions, ResourceMap};
 use modeling_editor_types::{
     HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, ToolStep, WorkOn,
 };
 use scene_editor_types::ToolContext;
+
+/// Between the buttons at the top of the view and those of the tools.
+const SPACE: f32 = 8.0;
 
 /// The tools for what the user changes, in order.
 ///
@@ -51,7 +54,8 @@ pub fn use_tools(
     let old = *ctx.session.get_or_default::<HeldTool>();
     let mut held = old;
     if !state.is_tool_busy {
-        held = choose(ui, ctx, &looks, old, is_over);
+        let top = state.bar_bottom.max(ctx.view.rect.top()) + SPACE;
+        held = choose(ui, ctx, &looks, old, is_over, top);
     }
     if !looks.iter().any(|look| Some(look.id) == held.id) {
         held = HeldTool::default();
@@ -68,7 +72,8 @@ pub fn use_tools(
         leave(ctx.extensions, ctx.session, held);
         held = HeldTool::default();
     }
-    state.has_tool = held.id.is_some();
+    let mut held_looks = looks.iter().filter(|look| Some(look.id) == held.id);
+    state.has_tool = held_looks.any(|look| !look.selects);
     ctx.session.insert(held);
     step
 }
@@ -82,14 +87,18 @@ pub fn use_tools(
 /// * `looks` - The tools.
 /// * `held` - The one that they hold.
 /// * `is_over` - Whether the keys are for the view.
+/// * `top` - Where the buttons start on the screen.
 fn choose(
     ui: &mut Ui,
     ctx: &mut ToolContext,
     looks: &[MeshToolLook],
     held: HeldTool,
     is_over: bool,
+    top: f32,
 ) -> HeldTool {
-    let clicked = buttons(ui, ctx.view.rect, looks, held);
+    let mut place = ctx.view.rect;
+    place.min = pos2(place.left() + 10.0, top);
+    let clicked = buttons(ui, place, looks, held);
     if clicked.is_some() {
         return HeldTool {
             id: clicked.filter(|id| held.id != Some(*id)),
@@ -118,16 +127,15 @@ fn choose(
 /// # Arguments
 ///
 /// * `ui` - The view.
-/// * `view` - Where the image is.
+/// * `place` - Where they can go.
 /// * `looks` - The tools.
 /// * `held` - The one that the user holds.
 fn buttons(
     ui: &mut Ui,
-    view: Rect,
+    place: Rect,
     looks: &[MeshToolLook],
     held: HeldTool,
 ) -> Option<&'static str> {
-    let place = Rect::from_min_max(view.min + vec2(10.0, 80.0), view.max);
     let layout = Layout::top_down(Align::Min);
     let mut column = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
     let mut clicked = None;

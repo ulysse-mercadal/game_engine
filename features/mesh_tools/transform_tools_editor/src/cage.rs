@@ -1,0 +1,114 @@
+use crate::handle::{Handle, Shape, along, color_of, use_handles};
+use crate::selected::{Known, Selected, corners_of};
+use editor_api::egui::Ui;
+use editor_api::ui_kit::{Icon, tr};
+use engine_api::ResourceMap;
+use glam::{Affine3A, Vec3};
+use modeling_editor_types::{
+    HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Sketch, StartMotion, ToolStep,
+};
+
+/// A box around what is selected. Its corners resize everything, and its sides along one axis. The
+/// other side does not move.
+pub struct CageTool;
+
+impl MeshTool for CageTool {
+    fn look(&self) -> MeshToolLook {
+        MeshToolLook::new("transform_tools.cage", "Scale cage", Icon::Cage, 10).selects()
+    }
+
+    fn leave(&self, session: &mut ResourceMap) {
+        session.remove::<Known>();
+    }
+
+    fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
+        let help = tr("Drag a corner to resize everything, or the middle of a side for one axis.");
+        ctx.hint(ui, tr("Scale cage"), help);
+        let selected = Selected::of(ctx);
+        let bounds = selected.and_then(|it| Some((it.place, it.bounds?)));
+        let Some((place, bounds)) = bounds else {
+            return ToolStep::Waits;
+        };
+        let sketch = Sketch::new(ui, ctx.tool, Sketch::STILL);
+        let corners = corners_of(bounds);
+        for (start, axis) in (0..8).flat_map(|start| (0..3).map(move |axis| (start, axis))) {
+            let end = start | 1 << axis;
+            if end != start {
+                let ends = [corners[start], corners[end]];
+                sketch.line(ends.map(|corner| place.transform_point3(corner)));
+            }
+        }
+        use_handles(ui, ctx, &handles(&place, bounds))
+    }
+}
+
+/// The handles of the cage.
+///
+/// # Arguments
+///
+/// * `place` - Where the box is.
+/// * `bounds` - The ends of the box.
+fn handles(place: &Affine3A, bounds: [Vec3; 2]) -> Vec<Handle> {
+    const FLATTEST: f32 = 1e-5;
+    let [low, high] = bounds;
+    if (high - low).max_element() < FLATTEST {
+        return Vec::new();
+    }
+    let resize = |from: Vec3, center: Vec3, limit: Option<HeldAxis>| Handle {
+        shape: Shape::Dot(place.transform_point3(from)),
+        color: limit.map_or(Sketch::STILL, |limit| color_of(limit.axis)),
+        motion: StartMotion {
+            operation: "mesh.resize",
+            center: Some(place.transform_point3(center)),
+            limit,
+        },
+    };
+    let middle = low.midpoint(high);
+    let wide = (0..3).filter(|axis| high[*axis] - low[*axis] >= FLATTEST);
+    let sides = wide.flat_map(|axis| {
+        let ends = bounds.map(|end| {
+            let mut side = middle;
+            side[axis] = end[axis];
+            side
+        });
+        [(ends[0], ends[1]), (ends[1], ends[0])].map(|(from, center)| {
+            let limit = Some(along(axis, true));
+            resize(from, center, limit)
+        })
+    });
+    let corners = corners_of(bounds);
+    let corners = (0..8).map(|index| resize(corners[index], corners[7 - index], None));
+    sides.chain(corners).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where the center of a handle is.
+    ///
+    /// # Arguments
+    ///
+    /// * `handle` - The handle.
+    fn ends(handle: &Handle) -> [Vec3; 2] {
+        let Shape::Dot(place) = handle.shape else {
+            panic!("it is not a point");
+        };
+        [place, handle.motion.center.unwrap()]
+    }
+
+    #[test]
+    fn each_handle_keeps_the_other_side() {
+        let bounds = [Vec3::ZERO, Vec3::new(1.0, 2.0, 3.0)];
+        let all = handles(&Affine3A::from_translation(Vec3::X), bounds);
+        assert_eq!(all.len(), 14);
+        let middle = Vec3::new(1.5, 1.0, 1.5);
+        for handle in &all {
+            let [place, center] = ends(handle);
+            assert!(place.midpoint(center).distance(middle) < 1e-5);
+        }
+        let flat = handles(&Affine3A::IDENTITY, [Vec3::ZERO, Vec3::new(1.0, 0.0, 1.0)]);
+        assert_eq!(flat.len(), 12);
+        assert!(handles(&Affine3A::IDENTITY, [Vec3::ONE; 2]).is_empty());
+    }
+}

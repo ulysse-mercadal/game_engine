@@ -4,6 +4,7 @@ use crate::area::Mode;
 use crate::cursor_tool::{self, is_for_cursor};
 use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit, first_possible, start};
+use crate::handle::start_asked;
 use crate::held_tool::use_tools;
 use crate::hint::show_motion;
 use crate::keys::{self, is_pressed};
@@ -165,7 +166,8 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     let edited = state.edited(ctx.world, main);
     let step = use_tools(ui, ctx, state, edited.as_ref(), is_over);
     if matches!(step, Some(ToolStep::Busy | ToolStep::Done)) {
-        state.ignores_mouse = !state.is_tool_busy;
+        start_asked(ui, ctx, state, edited.as_ref());
+        state.ignores_mouse = !state.is_busy();
         ui.request_repaint();
         return true;
     }

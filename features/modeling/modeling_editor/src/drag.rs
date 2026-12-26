@@ -10,7 +10,7 @@ use editor_api::egui::{KeyboardShortcut, Pos2, Ui};
 use engine_api::ecs::Value;
 use glam::Affine3A;
 use mesh_tools_types::Selection;
-use modeling_editor_types::{KeptSettings, Operate, ReadyOperation, Target};
+use modeling_editor_types::{KeptSettings, Operate, ReadyOperation, StartMotion, Target};
 use modeling_types::Gesture;
 use scene_editor_types::{Snap, ToolContext};
 use std::sync::Arc;
@@ -89,6 +89,16 @@ impl Drag {
             }
             None => Some(drag),
         }
+    }
+
+    /// The same operation, for a handle that the user pressed.
+    ///
+    /// # Arguments
+    ///
+    /// * `asked` - What the handle does.
+    pub fn from_handle(mut self, asked: &StartMotion) -> Self {
+        self.motion = self.motion.from_handle(asked);
+        self
     }
 
     /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What

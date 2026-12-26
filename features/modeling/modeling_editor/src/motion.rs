@@ -2,6 +2,7 @@
 
 use editor_api::egui::{Event, InputState, Key, MouseWheelUnit, Pos2, Vec2};
 use glam::{Affine3A, Mat3, Vec3};
+use modeling_editor_types::{HeldAxis, StartMotion};
 use modeling_types::{Gesture, Limit};
 use scene_editor_types::{Projection, Snap, round_to, snap_angle, snap_move};
 
@@ -26,20 +27,12 @@ pub struct Motion {
     pointer: Pos2,
     /// How much it turned around the center.
     angle: f32,
-    limit: Option<Held>,
+    limit: Option<HeldAxis>,
+    /// Releasing the button of the mouse accepts, instead of pressing it.
+    is_held: bool,
     typed: String,
     /// In notches of the wheel.
     scrolled: f32,
-}
-
-/// The axis that a movement is held to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Held {
-    axis: usize,
-    /// Everything except this axis.
-    is_plane: bool,
-    /// Of the object, instead of the world.
-    is_local: bool,
 }
 
 impl Motion {
@@ -56,8 +49,24 @@ impl Motion {
             pointer,
             angle: 0.0,
             limit: None,
+            is_held: false,
             typed: String::new(),
             scrolled: 0.0,
+        }
+    }
+
+    /// The same movement, for a handle that the user pressed: it ends when they release it.
+    ///
+    /// # Arguments
+    ///
+    /// * `asked` - What the handle does.
+    #[must_use]
+    pub fn from_handle(self, asked: &StartMotion) -> Self {
+        Self {
+            center: asked.center.unwrap_or(self.center),
+            limit: asked.limit,
+            is_held: true,
+            ..self
         }
     }
 
@@ -116,9 +125,15 @@ impl Motion {
         if input.pointer.secondary_pressed() || is_pressed(Key::Escape) {
             return Some(End::Cancel);
         }
+        let is_ended = match self.is_held {
+            true => !input.pointer.primary_down(),
+            false => input.pointer.primary_pressed(),
+        };
+        if is_ended && self.is_held && self.pointer == self.start && self.typed.is_empty() {
+            return Some(End::Cancel);
+        }
         let mut keys = [Key::Enter, Key::Space].into_iter();
-        let is_accepted = input.pointer.primary_pressed() || keys.any(is_pressed);
-        is_accepted.then_some(End::Accept)
+        (is_ended || keys.any(is_pressed)).then_some(End::Accept)
     }
 
     /// Moves the pointer, and changes the angle by how much it turned around the center.
@@ -153,13 +168,13 @@ impl Motion {
     /// * `is_plane` - Whether to hold to the two other axes instead.
     /// * `is_local` - Whether the first system is the one of the object.
     fn hold(&mut self, axis: usize, is_plane: bool, is_local: bool) {
-        let new = Held {
+        let new = HeldAxis {
             axis,
             is_plane,
             is_local,
         };
         self.limit = match self.limit {
-            Some(old) if old == new => Some(Held {
+            Some(old) if old == new => Some(HeldAxis {
                 is_local: !is_local,
                 ..new
             }),
@@ -287,37 +302,6 @@ impl Motion {
             (axis, [self.center - direction, self.center + direction])
         });
         lines.collect()
-    }
-}
-
-impl Held {
-    /// The direction of an axis, in the world.
-    ///
-    /// # Arguments
-    ///
-    /// * `axis` - The axis: X, Y or Z.
-    /// * `object` - Where the object is, which gives the local axes.
-    fn direction(self, axis: usize, object: &Affine3A) -> Vec3 {
-        match self.is_local {
-            true => object
-                .transform_vector3(AXES[axis])
-                .normalize_or(AXES[axis]),
-            false => AXES[axis],
-        }
-    }
-
-    /// What the movement is held to, in the world.
-    ///
-    /// # Arguments
-    ///
-    /// * `object` - Where the object is, which gives the local axes.
-    fn of(self, object: &Affine3A) -> Limit {
-        if !self.is_plane {
-            return Limit::Axis(self.direction(self.axis, object));
-        }
-        let [a, b] = [(self.axis + 1) % 3, (self.axis + 2) % 3];
-        let normal = self.direction(a, object).cross(self.direction(b, object));
-        Limit::Plane(normal.normalize_or(AXES[self.axis]))
     }
 }
 

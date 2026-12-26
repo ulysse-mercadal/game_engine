@@ -53,6 +53,8 @@ pub struct MeshToolLook {
     pub shortcuts: Vec<KeyboardShortcut>,
     /// `None` for both.
     pub work_on: Option<WorkOn>,
+    /// A click beside its handles selects, as without a tool.
+    pub selects: bool,
 }
 
 impl MeshToolLook {
@@ -72,6 +74,7 @@ impl MeshToolLook {
             order,
             shortcuts: Vec::new(),
             work_on: None,
+            selects: false,
         }
     }
 
@@ -83,6 +86,13 @@ impl MeshToolLook {
     #[must_use]
     pub fn shortcut(mut self, shortcut: KeyboardShortcut) -> Self {
         self.shortcuts.push(shortcut);
+        self
+    }
+
+    /// Lets the user select where the tool does nothing.
+    #[must_use]
+    pub fn selects(mut self) -> Self {
+        self.selects = true;
         self
     }
 

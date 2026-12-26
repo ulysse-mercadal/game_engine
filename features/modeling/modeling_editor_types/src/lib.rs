@@ -13,6 +13,7 @@ mod operation;
 mod quiet;
 mod running;
 mod sketch;
+mod start_motion;
 
 pub use actions::MakeMeshEditable;
 pub use cursor::{CopiedNormal, Cursor};
@@ -32,6 +33,7 @@ pub use operation::{
 pub use quiet::Quiet;
 pub use running::{RunningOperation, apply_operation, find_operation};
 pub use sketch::Sketch;
+pub use start_motion::{HeldAxis, StartMotion};
 
 /// Id of the workspace.
 pub const MODELING: &str = "modeling";

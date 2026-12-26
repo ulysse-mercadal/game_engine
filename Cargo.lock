@@ -1622,6 +1622,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "draw_tools_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "modeling_editor_types",
+ "scene_editor_types",
+ "scene_types",
+ "serde_json",
+]
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1726,6 +1740,7 @@ dependencies = [
  "deform_modifier_editor",
  "displace_modifier",
  "displace_modifier_editor",
+ "draw_tools_editor",
  "easing",
  "ecs",
  "edit_mesh_types",
@@ -1752,6 +1767,7 @@ dependencies = [
  "material",
  "material_editor",
  "material_types",
+ "measure_tool_editor",
  "mesh_operations",
  "mesh_operations_editor",
  "mesh_testing",
@@ -1812,6 +1828,7 @@ dependencies = [
  "sys-locale",
  "tempfile",
  "thiserror 2.0.24",
+ "transform_tools_editor",
  "triangulate_modifier",
  "triangulate_modifier_editor",
  "uv",
@@ -3414,6 +3431,18 @@ name = "maybe-dangling"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59dbb09ed53f8e4f314e353dc6c1853ae5b4c480a668a422657804a544ea9f65"
+
+[[package]]
+name = "measure_tool_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "modeling_editor_types",
+ "scene_editor_types",
+]
 
 [[package]]
 name = "memchr"
@@ -6078,6 +6107,20 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "transform_tools_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_tools_types",
+ "modeling_editor_types",
+ "scene_editor_types",
+ "scene_types",
+]
 
 [[package]]
 name = "tree_magic_mini"
