@@ -193,7 +193,7 @@ fn a_line_of_edges_cuts_its_face() {
 
 #[test]
 fn a_subdivision_is_taken_back() {
-    let cuts = Subdivide { cuts: 1 };
+    let cuts = Subdivide::default();
     let finer = cuts.apply(&all(cube())).unwrap();
     let back = Unsubdivide::default().apply(&finer).unwrap();
     assert_eq!(counts(&back), counts(&cube()));
@@ -470,7 +470,7 @@ fn a_subdivision_is_taken_back_only_where_it_is_selected() {
     let part = Unsubdivide::default().apply(&part).unwrap();
     assert_eq!(part.count(Domain::Face), 33);
     assert!((area(&part) - 36.0).abs() < 1e-3);
-    let mut seams = Subdivide { cuts: 1 }.apply(&all(cube())).unwrap();
+    let mut seams = Subdivide::default().apply(&all(cube())).unwrap();
     seams
         .values_mut::<bool>(Domain::Edge, names::SEAM)
         .fill(true);

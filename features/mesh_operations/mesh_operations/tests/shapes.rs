@@ -256,26 +256,86 @@ fn a_loop_slides_the_same_way_everywhere() {
 #[test]
 fn faces_are_subdivided() {
     let mesh = select_all(cube());
-    let cut = Subdivide { cuts: 2 }.apply(&mesh).unwrap();
+    let cut = Subdivide {
+        cuts: 2,
+        ..Subdivide::default()
+    }
+    .apply(&mesh)
+    .unwrap();
     assert_ball(&cut);
     close(volume(&cut), 8.0);
     assert_eq!(cut.count(Domain::Face), 6 * 9);
     assert_eq!(selected(&cut), counts(&cut));
 
     let triangles = select_all(Triangulate.apply(&mesh).unwrap());
-    let cut = Subdivide { cuts: 3 }.apply(&triangles).unwrap();
+    let cut = Subdivide {
+        cuts: 3,
+        ..Subdivide::default()
+    }
+    .apply(&triangles)
+    .unwrap();
     assert_ball(&cut);
     assert_eq!(cut.count(Domain::Face), 12 * 16);
     close(volume(&cut), 8.0);
 }
 
+/// The corners stay, and the sides swell until the cube is almost a ball.
+#[test]
+fn a_smooth_subdivision_is_round() {
+    let cube = select_all(cube());
+    let subdivide = |mesh: &EditMesh, smoothness| {
+        let operation = Subdivide {
+            cuts: 5,
+            smoothness,
+        };
+        operation.apply(mesh).unwrap()
+    };
+    let round = subdivide(&cube, 1.0);
+    assert_ball(&round);
+    let radius = 3.0_f32.sqrt();
+    for (vertex, place) in round.positions().iter().enumerate() {
+        let far = place.length() / radius;
+        let is_corner = vertex < 8;
+        assert!((0.95..1.12).contains(&far), "{place}");
+        assert!(!is_corner || *place == cube.position(vertex as u32));
+    }
+    let half = volume(&subdivide(&cube, 0.5));
+    assert!(volume(&round) > half && half > 8.0);
+    let flat = grid(2);
+    let smooth = subdivide(&select_all(flat), 1.0);
+    assert!(smooth.positions().iter().all(|place| place.y.abs() < 1e-6));
+}
+
+/// A wire that stands on a surface is cut into equal parts.
+#[test]
+fn a_smooth_subdivision_keeps_wires_straight() {
+    let positions = vec![
+        Vec3::ZERO,
+        Vec3::Z,
+        Vec3::new(1.0, 0.0, 1.0),
+        Vec3::X,
+        Vec3::new(0.5, 2.0, 0.0),
+    ];
+    let mesh = EditMesh::new(positions, &[vec![0, 1, 2, 3]], &[[0, 4]]).unwrap();
+    let operation = Subdivide {
+        cuts: 1,
+        smoothness: 1.0,
+    };
+    let cut = operation.apply(&select_all(mesh)).unwrap();
+    let middle = Vec3::new(0.25, 1.0, 0.0);
+    assert!(cut.positions().contains(&middle));
+}
+
 #[test]
 fn cuts_keep_texture_coordinates() {
     let mesh = grid(2);
-    let all = Subdivide { cuts: 2 }
-        .apply(&select_all(mesh.clone()))
-        .unwrap();
-    let some = Subdivide { cuts: 1 }
+    let all = Subdivide {
+        cuts: 2,
+        ..Subdivide::default()
+    }
+    .apply(&select_all(mesh.clone()))
+    .unwrap();
+    let some = Subdivide::default()
         .apply(&select_edges(mesh.clone(), &[0]))
         .unwrap();
     let ring = LoopCut {
@@ -711,7 +771,14 @@ fn a_face_is_not_added_twice() {
 #[test]
 fn cuts_that_are_too_many_are_refused() {
     let mesh = select_all(grid(50));
-    assert!(Subdivide { cuts: 500 }.apply(&mesh).is_err());
+    assert!(
+        Subdivide {
+            cuts: 500,
+            ..Subdivide::default()
+        }
+        .apply(&mesh)
+        .is_err()
+    );
 }
 
 /// Around some vertices, crossing an edge comes back to the same face.
