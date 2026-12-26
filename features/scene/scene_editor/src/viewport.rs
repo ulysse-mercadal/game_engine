@@ -16,7 +16,7 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{
-    Projection, ToolContext, ToolSettings, ToolView, ViewButtons, ViewModes, ViewOverlays,
+    Projection, ToolContext, ToolSettings, ToolView, ViewBar, ViewButtons, ViewModes, ViewOverlays,
     view_menu_button,
 };
 use scene_render_types::{Highlight, camera_viewpoint};
@@ -313,7 +313,7 @@ impl SceneView {
         }
     }
 
-    /// The buttons at the top left of the image.
+    /// The buttons at the top left of the image. They go to the next line when the view is narrow.
     ///
     /// The buttons for what goes over the image are only there when the game is stopped,
     /// since nothing goes over the image during the game.
@@ -324,8 +324,11 @@ impl SceneView {
     /// * `area` - Where the view is in the window.
     /// * `ctx` - What the panel can read and change.
     fn controls(&mut self, ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
-        let place = Rect::from_min_size(area.min + vec2(10.0, 10.0), vec2(area.width(), 28.0));
-        let layout = Layout::left_to_right(Align::Center);
+        const MARGIN: f32 = 10.0;
+        const BELOW: f32 = 8.0;
+        let space = vec2(area.width() - 2.0 * MARGIN - ViewBar::AXES, 28.0);
+        let place = Rect::from_min_size(area.min + vec2(MARGIN, MARGIN), space);
+        let layout = Layout::left_to_right(Align::Center).with_main_wrap(true);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
         self.mode_menu(&mut ui, ctx);
         self.camera_menu(&mut ui);
@@ -334,6 +337,8 @@ impl SceneView {
             overlay::toggle(&mut ui, Icon::Gizmo, tr("Gizmos"), &mut self.shows_marks);
             plugin_buttons(&mut ui, ctx);
         }
+        let height = ui.min_rect().bottom() - area.top() + BELOW;
+        ctx.session.insert(ViewBar { height });
     }
 
     /// The menu of the cameras: the free one, its sides and the one of the game.
@@ -634,7 +639,7 @@ fn use_tool(
 fn plugin_buttons(ui: &mut Ui, ctx: &mut PanelContext) {
     let extensions = ctx.extensions;
     let buttons = extensions.get::<ViewButtons>().filter_map(|button| {
-        let is_there = |only: &str| only == ctx.workspace.id;
+        let is_there = |only| ctx.workspace.uses(Some(only));
         let order = button.call(|it| it.workspace().is_none_or(is_there).then(|| it.order()));
         Some((order??, button))
     });

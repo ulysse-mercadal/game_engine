@@ -1,6 +1,7 @@
 use editor_api::PanelContext;
 use editor_api::egui::{Popup, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use editor_api::ui_kit::{CHEVRON, Icon, SMALL, Theme, line_top, semibold};
+use engine_api::ecs::Resource;
 
 engine_api::extension_point! {
     /// Buttons over the view, after its own. They are only there while no game runs.
@@ -12,7 +13,8 @@ pub trait ViewButton: Send + Sync {
     /// The one with the smallest number comes first.
     fn order(&self) -> i32;
 
-    /// The only [`Workspace`](editor_api::Workspace) that has it, by id. `None` for all of them.
+    /// The only [`Workspace`](editor_api::Workspace) that has it, by id, with those that
+    /// [have its tools](editor_api::Workspace::with_tools_of). `None` for all of them.
     fn workspace(&self) -> Option<&str> {
         None
     }
@@ -24,6 +26,25 @@ pub trait ViewButton: Send + Sync {
     /// * `ui` - Where to draw. Buttons go from left to right.
     /// * `ctx` - What the button can read and change.
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext);
+}
+
+/// The room that the buttons of the view take below its top, for tools that put others there. It is in the
+/// session, and is the one of the frame before.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+#[resource(id = "scene.view_bar")]
+pub struct ViewBar {
+    pub height: f32,
+}
+
+impl ViewBar {
+    /// The room that the axes of the view take on the right.
+    pub const AXES: f32 = 80.0;
+}
+
+impl Default for ViewBar {
+    fn default() -> Self {
+        Self { height: 46.0 }
+    }
 }
 
 /// A button over the view that opens a menu or a window, which the caller shows.
