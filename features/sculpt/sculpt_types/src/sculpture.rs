@@ -1,3 +1,4 @@
+use crate::MeshColors;
 use edit_mesh_types::{AttributeValue, Domain, EditMesh, Topology, names};
 use glam::{Vec3, Vec4};
 
@@ -13,6 +14,10 @@ pub struct SculptInput<'a> {
     pub hidden: &'a [bool],
     /// The face that the user points at.
     pub face: Option<u32>,
+    /// The color that the user paints with, that hides all that is below. See [`names::COLOR`].
+    pub color: Vec4,
+    /// How far from a color another one can be to count as the same, from 0 to 1.
+    pub tolerance: f32,
     /// Another one gives another chance.
     pub seed: u32,
     /// How thick what is copied into another object is.
@@ -30,6 +35,8 @@ pub enum SculptEdit {
     Hidden(Vec<bool>),
     /// Where each vertex is.
     Places(Vec<Vec3>),
+    /// The colors over the material. What has them stays the same.
+    Colors(MeshColors),
     /// Another mesh.
     Mesh(Box<EditMesh>),
     /// Another object at the same place.

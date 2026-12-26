@@ -206,6 +206,7 @@ without its modifiers, and without the pose of its bones.
 | Shift while sculpting | Smooth |
 | Escape while sculpting | Take the stroke back |
 | B | Protect what is in a box, or go back to the brush |
+| X, Shift+X | Swap the two colors, or take the one under the mouse |
 | Alt and the left button, middle or right button | Turn around the model, or slide the image |
 
 There are 47 brushes, in six families: those that add volume, those that smooth and flatten, those that pull, those
@@ -245,6 +246,9 @@ The menus over the view and the tab `Mask` change the whole mesh at once:
 What is protected can also be sliced off, with or without a face over the holes, or go in another object: moved there, or
 copied with a thickness. A group can be copied the same way.
 
+A mask can also be made from the color under the mouse, with a tolerance. The menu `Color` covers what the mask leaves
+free with the first color, or uncovers it.
+
 The tab `Mesh` makes the faces again. Ctrl+R gives a surface of small squares that are all the same
 size, for more detail everywhere or after a shape was stretched. The mask, the groups and the colors of the vertices
 follow. `Remesh with quads` gives about as many faces of four sides as wanted instead, along the shape and its sharp
@@ -276,7 +280,8 @@ A plugin adds such a tool with the extension point `SculptAreaTools`, and the on
 
 The tool `Filter` changes the shape of the whole mesh: it smooths, evens the faces, inflates, or brings out the details.
 Dragging to the right makes it stronger, dragging to the left does the opposite for the filters that have one, and
-Escape gives it up. It leaves what is protected or hidden. A plugin adds one with the extension point `SculptFilters`,
+Escape gives it up. It leaves what is protected or hidden. The tool `Color filter` does the same with the colors: it
+lays one, mixes them, or changes their hue, their saturation, their contrast and the like. A plugin adds one with the extension point `SculptFilters`,
 and the ones that come with the editor are in `sculpt_filters_editor`.
 
 The last tools of the toolbar move, turn and resize what the mask leaves free, with the same handles as the objects of a

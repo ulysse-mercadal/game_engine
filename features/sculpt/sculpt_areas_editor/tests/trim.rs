@@ -62,6 +62,8 @@ impl Cut {
                 face: None,
                 seed: 0,
                 thickness: 0.0,
+                color: glam::Vec4::ZERO,
+                tolerance: 0.0,
             },
             area: &area,
             is_opposite: self.is_opposite,

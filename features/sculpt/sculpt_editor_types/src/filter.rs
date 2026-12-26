@@ -3,7 +3,7 @@ use engine_api::Extensions;
 use sculpt_types::{FilterEffect, FilterWay};
 
 engine_api::extension_point! {
-    /// What changes the shape of a whole sculpture, as much as the user moves the mouse.
+    /// What changes the shape or the colors of a whole sculpture, as much as the user moves the mouse.
     pub SculptFilters("sculpt.filters"): SculptFilterKind
 }
 
@@ -22,6 +22,13 @@ pub struct SculptFilterKind {
     pub uses_pivot: bool,
     pub way: FilterWay,
     pub effect: FilterEffect,
+}
+
+impl SculptFilterKind {
+    /// Whether it changes the colors, and not the shape.
+    pub fn changes_colors(&self) -> bool {
+        matches!(self.effect, FilterEffect::Color(_))
+    }
 }
 
 /// Every filter, the first one to show first.

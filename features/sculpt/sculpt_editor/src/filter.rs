@@ -1,5 +1,6 @@
 use crate::actions::unknown;
 use crate::axes::AxesOf;
+use crate::colors::cover;
 use crate::target::{Space, Target};
 use crate::texture::View;
 use crate::whole::{Changed, Job, edited};
@@ -9,15 +10,15 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Prepared};
 use engine_api::Task;
 use engine_api::ecs::{Component, Entity};
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use sculpt_editor_types::{SculptFilterKind, sculpt_filters};
-use sculpt_types::{FilterWay, FilterWork, SculptEdit, SculptFilter, SculptInput};
+use sculpt_types::{FilterWay, FilterWork, SculptFilter, SculptInput};
 use std::sync::Arc;
 
 /// The largest amount, one way or the other.
 pub const MOST: f32 = 20.0;
 
-/// Changes the shape of a whole sculpture at once, such as smoothing it. It leaves what is protected and what is put away.
+/// Changes the shape or the colors of a whole sculpture at once, such as smoothing it. It leaves what is protected and what is put away.
 /// Lengths are those of the mesh, before the size of its object.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "sculpt.filter")]
@@ -27,10 +28,14 @@ pub struct FilterSculpture {
     /// What to do. `filter_smooth`, `filter_smooth_surface` that keeps the volume, `filter_relax` that evens the faces, and
     /// `filter_relax_groups` for the borders of the groups of faces only go one way. `filter_sharpen`, `filter_details`,
     /// `filter_inflate`, `filter_scale`, `filter_sphere` and `filter_random` do the opposite below 0. They all start with
-    /// `sculpt.`. Other plugins can add more.
+    /// `sculpt.`. Other plugins can add more. These change the colors: `color_fill` lays `color` and removes the colors below
+    /// 0, `color_smooth` only goes one way, and `color_hue`, `color_saturation`, `color_value`, `color_brightness`,
+    /// `color_contrast`, `color_red`, `color_green` and `color_blue` only change what is painted.
     pub filter: String,
     /// How strong it is. 1 is already a lot.
     pub amount: f32,
+    /// What a filter lays if it adds a color, as red, green and blue on a screen, from 0 to 1. Without it, what the user chose.
+    pub color: Option<Vec3>,
     /// The axes that the surface can move along: X, Y and Z.
     pub axes: [bool; 3],
     /// Which axes these are.
@@ -51,6 +56,7 @@ impl Default for FilterSculpture {
             object: None,
             filter: "sculpt.filter_smooth".to_owned(),
             amount: 0.5,
+            color: None,
             axes: [true; 3],
             axes_of: AxesOf::default(),
             view: View::default(),
@@ -89,7 +95,7 @@ impl FilterSculpture {
         if self.amount < 0.0 && kind.way == FilterWay::ByPasses {
             return Err(ActionError::new(tr("This filter only goes one way")));
         }
-        if self.axes == [false; 3] {
+        if self.axes == [false; 3] && !kind.changes_colors() {
             return Err(ActionError::new(tr("Nothing moves without an axis")));
         }
         let object = ctx.object(self.object)?;
@@ -111,11 +117,13 @@ impl FilterSculpture {
     ///
     /// * `kind` - What it does.
     /// * `space` - Where the object is.
+    /// * `color` - What it lays, see [`cover`].
     /// * `input` - The sculpture.
     pub fn held(
         &self,
         kind: &SculptFilterKind,
         space: &Space,
+        color: Vec4,
         input: &SculptInput,
     ) -> SculptFilter {
         let group = self.only_group_of.map(|face| input.groups[face as usize]);
@@ -126,6 +134,7 @@ impl FilterSculpture {
             effect: kind.effect,
             way: kind.way,
             center: pivot.unwrap_or_default(),
+            color,
             seed: self.seed,
             axes: self.axes,
             to_axes: self.axes_of.of_mesh(space, &self.view),
@@ -146,12 +155,13 @@ impl FilterSculpture {
     fn job(&self, ctx: &ActionContext) -> Result<Job, ActionError> {
         let (target, kind) = self.target(ctx)?;
         let (action, space) = (self.clone(), target.space);
+        let color = cover(self.color, ctx.session);
         let work = move |mesh: &Arc<EditMesh>, topology: &Arc<Topology>| {
             let mut new = EditMesh::clone(mesh);
             let object = edited(&mut new, topology, |input| {
-                let filter = action.held(&kind, &space, &input);
+                let filter = action.held(&kind, &space, color, &input);
                 let mut work = FilterWork::new(filter, mesh.clone(), topology.clone());
-                Ok(SculptEdit::Places(work.go_to(action.amount)))
+                Ok(work.go_to(action.amount))
             })?;
             Ok(Changed { mesh: new, object })
         };

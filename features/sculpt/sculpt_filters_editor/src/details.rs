@@ -1,7 +1,7 @@
 use editor_api::ui_kit::Icon;
 use glam::Vec3;
 use sculpt_editor_types::SculptFilterKind;
-use sculpt_types::{FilterInput, FilterWay};
+use sculpt_types::{FilterEffect, FilterInput, FilterWay};
 
 /// How many times the surface is smoothed to find what sticks out of it.
 const SMOOTH_PASSES: usize = 8;
@@ -19,7 +19,7 @@ pub const ALL: [SculptFilterKind; 2] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
-        effect: |input| away_from_smooth(input, SMOOTH_PASSES),
+        effect: FilterEffect::Shape(|input| away_from_smooth(input, SMOOTH_PASSES)),
     },
     SculptFilterKind {
         id: "sculpt.filter_details",
@@ -29,7 +29,7 @@ pub const ALL: [SculptFilterKind; 2] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
-        effect: |input| away_from_smooth(input, 1),
+        effect: FilterEffect::Shape(|input| away_from_smooth(input, 1)),
     },
 ];
 

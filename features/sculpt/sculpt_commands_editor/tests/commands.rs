@@ -1,5 +1,5 @@
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Vec3, Vec4};
 use mesh_testing::{assert_closed, ball, cube, grid, volume};
 use sculpt_commands_editor::{commands, pivots};
 use sculpt_editor_types::CommandKind;
@@ -77,6 +77,8 @@ impl State {
             face: self.face,
             seed: self.seed,
             thickness: 0.2,
+            color: Vec4::ONE,
+            tolerance: 0.2,
         })
     }
 }
@@ -93,6 +95,7 @@ fn changed(id: &str, mesh: &EditMesh, mask: &[f32], seed: u32) -> Vec<f32> {
     let state = State {
         mask: mask.to_vec(),
         seed,
+        face: Some(0),
         ..State::new(mesh)
     };
     match done(id, mesh, &state) {
@@ -676,4 +679,91 @@ fn a_pivot_follows_the_mask_and_what_is_put_away() {
     close(place("border", &state), 0.5);
     state.mask.fill(1.0);
     assert_eq!(place("free", &state), None);
+}
+
+/// The colors that a command makes.
+///
+/// # Arguments
+///
+/// * `id` - The command, without the name of the feature.
+/// * `mesh` - The mesh.
+/// * `state` - What it has before.
+fn colored(id: &str, mesh: &EditMesh, state: &State) -> Vec<Vec4> {
+    match done(id, mesh, state) {
+        Ok(SculptEdit::Colors(colors)) => colors.values,
+        other => panic!("{id} gives {other:?}"),
+    }
+}
+
+#[test]
+fn what_is_free_is_covered_and_uncovered() {
+    let mut mesh = grid(3);
+    let mut state = State::new(&mesh);
+    state.mask[0] = 1.0;
+    state.mask[1] = 0.5;
+    let filled = colored("colors_fill", &mesh, &state);
+    assert_eq!(filled[..3], [Vec4::ZERO, Vec4::ONE * 0.5, Vec4::ONE]);
+    mesh.values_mut::<Vec4>(Domain::Vertex, names::COLOR)
+        .fill(Vec4::W);
+    let removed = colored("colors_none", &mesh, &state);
+    assert_eq!(removed[..3], [Vec4::W, Vec4::W * 0.5, Vec4::ZERO]);
+}
+
+#[test]
+fn a_mask_can_take_the_color_that_is_pointed_at() {
+    let mut mesh = grid(8);
+    let places = mesh.positions().to_vec();
+    let colors = mesh.values_mut::<Vec4>(Domain::Vertex, names::COLOR);
+    for (color, place) in colors.iter_mut().zip(&places) {
+        *color = if place.x < 3.5 { Vec4::ONE } else { Vec4::W };
+    }
+    let mut state = State::new(&mesh);
+    assert!(done("mask_color", &mesh, &state).is_err());
+    let faces = 0..mesh.count(Domain::Face) as u32;
+    state.face = faces
+        .into_iter()
+        .find(|face| mesh.face_center(*face).x < 2.0);
+    let mask = mask_below(&mesh, &state);
+    for (mask, place) in mask.iter().zip(&places) {
+        assert_eq!(*mask, f32::from(u8::from(place.x < 3.5)));
+    }
+}
+
+/// The mask of the color that is pointed at.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `state` - What it has before.
+fn mask_below(mesh: &EditMesh, state: &State) -> Vec<f32> {
+    match done("mask_color", mesh, state) {
+        Ok(SculptEdit::Mask(mask)) => mask,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The corners of a vertex keep their own colors, and the mask takes the one of the face.
+#[test]
+fn faces_can_have_different_colors_at_the_same_vertex() {
+    let mut mesh = grid(8);
+    let is_white = |face: usize| mesh.face_center(face as u32).x < 4.0;
+    let corners = mesh.faces().enumerate().flat_map(|(face, corners)| {
+        let color = if is_white(face) { Vec4::ONE } else { Vec4::W };
+        vec![color; corners.len()]
+    });
+    let corners: Vec<_> = corners.collect();
+    let face = (0..mesh.count(Domain::Face)).find(|face| !is_white(*face));
+    mesh.set_values(Domain::Corner, names::COLOR, corners.clone())
+        .unwrap();
+    let mut state = State::new(&mesh);
+    state.face = face.map(|face| face as u32);
+    state.mask.fill(0.99);
+    let removed = colored("colors_none", &mesh, &state);
+    for (before, after) in corners.iter().zip(removed) {
+        assert!(before.distance(after) < 0.021, "{before} {after}");
+    }
+    let mask = mask_below(&mesh, &state);
+    for (mask, place) in mask.iter().zip(mesh.positions()) {
+        assert_eq!(*mask, f32::from(u8::from(place.x >= 4.0)));
+    }
 }

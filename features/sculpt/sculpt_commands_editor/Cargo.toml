@@ -17,6 +17,7 @@ editor_api.workspace = true
 engine_api.workspace = true
 glam.workspace = true
 mesh_tools_types.workspace = true
+scene_types.workspace = true
 sculpt_editor_types.workspace = true
 sculpt_types.workspace = true
 
