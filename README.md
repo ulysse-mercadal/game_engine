@@ -146,7 +146,7 @@ the window needs the library `xkbcommon-x11` under X11.
   of the timeline. Then G moves the keys, S scales them, Shift+D duplicates them, T chooses the
   interpolation and V the handles. The right button of the mouse opens the list of everything
   else, and the tab `Curves` shows the values. Space plays the animation.
-- Go from one workspace to another with the tabs at the top, or with Ctrl+Page Up and
+- Go from one workspace to another with the button at the start of the toolbar, or with Ctrl+Page Up and
   Ctrl+Page Down. Each one has the panels that its task needs, arranged as you left them.
 - Give a material to an object in the panel `Material`. A material that comes with a model is
   copied in a file of the project to be changed.
@@ -396,8 +396,8 @@ A plugin also tells how its components look: their icon, the names and units of 
 the view. `light_editor` does only that. Components need no panel: the inspector builds
 theirs from their type.
 
-A workspace is a tab at the top of the window with panels arranged for a task. Each one comes
-from a plugin, with `EditorRegistrar::workspace`, and can show the panels of others. The one
+A workspace is a set of panels arranged for a task, in the list of the first button of the
+toolbar. Each one comes from a plugin, with `EditorRegistrar::workspace`, and can show the panels of others. The one
 of the scene has every panel added with `EditorRegistrar::panel`; those added with
 `workspace_panel` are only in the workspaces that name them. A workspace that has its own
 tools can lend them to another one, see `Workspace::with_tools_of`.

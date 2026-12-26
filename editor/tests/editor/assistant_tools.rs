@@ -373,7 +373,7 @@ fn an_ai_gives_a_material_to_a_part_of_a_mesh() {
 #[test]
 fn the_settings_of_an_ai_are_not_kept_for_the_user() {
     let mut session = Session::new();
-    open_tab(&mut session.window, "Espace de travail Modélisation");
+    open_workspace(&mut session.window, "Modélisation");
     let spread = json!({ "spread": { "radius": 3.0, "follows_edges": false } });
     run(
         &mut session,

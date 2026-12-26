@@ -12,12 +12,12 @@ use glam::Vec3;
 use scene_types::Transform;
 use skeleton_types::{Bone, Clip, ClipLayer, ClipPlayer, Moves, Track, Values};
 
-const WORKSPACE: &str = "Espace de travail Animation";
+const WORKSPACE: &str = "Animation";
 
 /// The animation of a selected object.
 pub fn open_animation() -> (Window, Entity) {
     let mut window = open();
-    open_tab(&mut window, WORKSPACE);
+    open_workspace(&mut window, WORKSPACE);
     let lamp = find(window.state().world(), "Lamp");
     click(&mut window, "Lamp");
     (window, lamp)
@@ -510,11 +510,11 @@ fn what_changes_is_recorded_as_keys() {
     redo(&mut window);
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
 
-    open_tab(&mut window, "Espace de travail Scène");
+    open_workspace(&mut window, "Scène");
     write_number(&mut window, "Position X", "4");
     assert_eq!(frames(&window, lamp, "translation", 0), [1.0]);
     undo(&mut window);
-    open_tab(&mut window, WORKSPACE);
+    open_workspace(&mut window, WORKSPACE);
 
     click(&mut window, record);
     write_number(&mut window, "Position X", "3");
@@ -530,7 +530,7 @@ fn what_changes_is_recorded_as_keys() {
 fn the_clips_of_a_model_are_chosen_in_a_list() {
     let copy = Copy::new();
     let mut window = copy.open();
-    open_tab(&mut window, WORKSPACE);
+    open_workspace(&mut window, WORKSPACE);
     let crates = find(window.state().world(), "Crates");
     click(&mut window, "Crates");
     let before = translation(&window, crates);

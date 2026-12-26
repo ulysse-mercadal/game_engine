@@ -187,6 +187,9 @@ pub fn editor(project: &Project) -> Editor {
 /// Same as when the editor is opened.
 pub const SIZE: Vec2 = Vec2::new(1440.0, 900.0);
 
+/// What the list of the workspaces is called.
+pub const WORKSPACES: &str = "Espace de travail";
+
 pub type Window = Harness<'static, Editor>;
 
 /// A component with fields of many kinds.
@@ -483,6 +486,39 @@ pub fn click_box(window: &mut Window, label: &str) {
 pub fn open_tab(window: &mut Window, title: &str) {
     window.get_by_role_and_label(Role::Tab, title).click();
     window.run_steps(3);
+}
+
+/// Chooses a workspace in the list of the toolbar.
+///
+/// Other buttons can have the same name, so the line of the list is the one that was not there
+/// before.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the workspace is called.
+pub fn open_workspace(window: &mut Window, name: &str) {
+    let places = |window: &Window| {
+        let buttons = window.query_all_by_role_and_label(Role::Button, name);
+        buttons.map(|button| button.rect()).collect::<Vec<_>>()
+    };
+    let before = places(window);
+    let list = window.get_by_role_and_label(Role::ComboBox, WORKSPACES);
+    list.click();
+    window.run_steps(3);
+    let mut entries = places(window).into_iter();
+    let entry = entries.find(|place| !before.contains(place));
+    click_at(window, entry.expect("it is in the list").center());
+}
+
+/// The name of the workspace that is open.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+pub fn workspace_name(window: &Window) -> String {
+    let list = window.get_by_role_and_label(Role::ComboBox, WORKSPACES);
+    list.value().expect("the button says it")
 }
 
 /// Presses keys, and releases them.

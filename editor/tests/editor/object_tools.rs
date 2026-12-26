@@ -382,7 +382,7 @@ fn the_keys_of_objects_open_their_menus() {
         &[("scene.select", json!({ "objects": all([one, two]) }))],
     );
     let window = &mut session.window;
-    open_tab(window, "Espace de travail Modélisation");
+    open_workspace(window, "Modélisation");
     window.hover_at(pos2(700.0, 420.0));
     window.run_steps(2);
     press(window, Modifiers::COMMAND, Key::A);
