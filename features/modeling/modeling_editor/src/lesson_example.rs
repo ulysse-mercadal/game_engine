@@ -100,7 +100,8 @@ impl<'a> Example<'a> {
         let forward = projection.forward();
         let is_ours = |handle: &Handle| {
             let is_for_it = handle.motion.operation == choice.look.id();
-            self.lesson.grab.is(handle) && (is_for_it || choice.entry.handle.is_some())
+            let is_grabbed = handles.len() == 1 || self.lesson.grab.is(handle);
+            is_grabbed && (is_for_it || choice.entry.handle.is_some())
         };
         let near = handles.iter().enumerate();
         let near = near.filter(|(_, handle)| is_ours(handle));

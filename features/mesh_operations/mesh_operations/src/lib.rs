@@ -62,7 +62,7 @@ pub use deform::{PushPull, Randomize, Shear, ToSphere};
 pub use delete::{Delete, Removed};
 pub use dissolve::Dissolve;
 pub use duplicate::{Duplicate, Split};
-pub use extrude::{Extrude, ExtrudeFaces};
+pub use extrude::{Extrude, ExtrudeEdges, ExtrudeFaces, ExtrudeVertices};
 pub use faces::{
     Beautify, ChangeDiagonal, ConnectPairs, Flip, GridFill, MakeConsistent, Poke, ReverseUvs,
     RotateEdge, RotateUvs, SolidifyFaces, SplitByEdges, TrianglesToQuads, Triangulate, Unsubdivide,
@@ -168,6 +168,8 @@ impl LogicPlugin for MeshOperations {
             DissolveFlat,
             Duplicate,
             Extrude,
+            ExtrudeEdges,
+            ExtrudeVertices,
             ExtrudeAlongNormals,
             ExtrudeFaces,
             ExtrudeManifold,

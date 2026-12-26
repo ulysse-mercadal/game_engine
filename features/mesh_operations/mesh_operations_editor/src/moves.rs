@@ -1,6 +1,6 @@
 //! What slides, leans, rounds and extrudes in other ways.
 
-use crate::change::{length, with_spread};
+use crate::change::{EXTRUDE, length, with_spread};
 use crate::faces::angle;
 use crate::lessons;
 use edit_mesh_types::Domain;
@@ -114,14 +114,20 @@ fn offset_loops() -> OperationLook {
 }
 
 fn extrude_manifold() -> OperationLook {
-    let entry = OperationEntry::new("Extrude without extra edges", &menus::EXTRUDE);
+    let entry = OperationEntry::new("Extrude without extra edges", &menus::EXTRUDE)
+        .way_of(EXTRUDE)
+        .handle(MotionHandle::Pull)
+        .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude_manifold")
         .field(length("offset", "Distance"))
         .entry(entry.only_for(Domain::Face).carries(Carried::Selection))
 }
 
 fn extrude_along_normals() -> OperationLook {
-    let entry = OperationEntry::new("Extrude along the normals", &menus::EXTRUDE);
+    let entry = OperationEntry::new("Extrude along the normals", &menus::EXTRUDE)
+        .way_of(EXTRUDE)
+        .handle(MotionHandle::Out)
+        .by_mouse(&["distance"]);
     OperationLook::new("mesh.extrude_along_normals")
         .field(length("distance", "Distance"))
         .field(FieldLook::new("is_even", "Evenly"))
@@ -129,7 +135,7 @@ fn extrude_along_normals() -> OperationLook {
 }
 
 fn extrude_to() -> OperationLook {
-    let entry = OperationEntry::new("Extrude to the cursor", &menus::MESH_MORE);
+    let entry = OperationEntry::new("Extrude to the cursor", &menus::EXTRUDE);
     let to_mouse = OperationEntry::hidden("Extrude to the mouse");
     let to_mouse = to_mouse.clicked_with(PointerButton::Secondary, Modifiers::COMMAND);
     OperationLook::new("mesh.extrude_to")

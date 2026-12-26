@@ -242,7 +242,12 @@ fn a_plane_leaves_what_is_behind_a_gap() {
     let around = around.map(|[x, y]| Vec3::new(x as f32, y as f32, 0.0));
     let flat = EditMesh::new(around.to_vec(), &[(0..8).collect()], &[]).unwrap();
     let offset = Vec3::Z * 0.5;
-    let solid = Extrude { offset }.apply(&all(flat)).unwrap();
+    let solid = Extrude {
+        offset,
+        ..Extrude::default()
+    }
+    .apply(&all(flat))
+    .unwrap();
     let seen = Bisect {
         point: Vec3::Y * 2.0,
         seen_from: Some(SeenFrom {

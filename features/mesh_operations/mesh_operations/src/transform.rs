@@ -441,11 +441,8 @@ impl Default for SmoothVertices {
 impl Operation for SmoothVertices {
     /// They go further as the mouse leaves the middle, and the wheel does it again.
     fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
-        let factor = gesture.typed.unwrap_or(self.factor * gesture.scale);
-        Self {
-            factor: factor.clamp(0.0, 1.0),
-            repeat: self.repeat.saturating_add_signed(gesture.scrolled).max(1),
-        }
+        let (factor, repeat) = smoother(self.factor, self.repeat, gesture);
+        Self { factor, repeat }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
@@ -455,6 +452,19 @@ impl Operation for SmoothVertices {
         smooth(&mut mesh, amount, self.repeat.min(1000));
         Ok(mesh)
     }
+}
+
+/// How much a gesture smooths, and how many times.
+///
+/// # Arguments
+///
+/// * `factor` - How much before the gesture.
+/// * `repeat` - How many times before it.
+/// * `gesture` - The gesture.
+fn smoother(factor: f32, repeat: u32, gesture: &Gesture) -> (f32, u32) {
+    let factor = gesture.typed.unwrap_or(factor * gesture.scale);
+    let repeat = repeat.saturating_add_signed(gesture.scrolled).max(1);
+    (factor.clamp(0.0, 1.0), repeat)
 }
 
 /// Moves each vertex towards the middle of its neighbors, without making the shape smaller.
@@ -477,6 +487,12 @@ impl Default for SmoothInPlace {
 }
 
 impl Operation for SmoothInPlace {
+    /// See [`SmoothVertices`].
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        let (factor, repeat) = smoother(self.factor, self.repeat, gesture);
+        Self { factor, repeat }
+    }
+
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let factor = self.factor.clamp(0.0, 1.0);
