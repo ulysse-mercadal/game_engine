@@ -308,7 +308,7 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   circle of `Resize` for a size. What it gives is written beside the mouse.
   Escape lets the tool go. K takes the knife.
 - An example of the tool plays in a corner of the view, such as an arrow that pulls a face for `Extrude`. A light
-  bulb over it tells the rest. The cross closes it, for every tool and for the next times, and `?` over the view
+  bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and `?` over the view
   brings it back.
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
