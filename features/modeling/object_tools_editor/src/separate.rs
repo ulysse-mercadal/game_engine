@@ -19,12 +19,12 @@ const KEYS: &[KeyboardShortcut] = &[shortcut(Modifiers::NONE, Key::P)];
 const IN_MESH: OperationMenu =
     OperationMenu::new("object_tools.separate", "Separate into objects", 24)
         .opened_with(KEYS)
-        .inside(&menus::MESH);
+        .inside(&menus::MESH_MORE);
 /// For whole objects.
 const OF_OBJECT: OperationMenu =
     OperationMenu::new("object_tools.separate_objects", "Separate into objects", 10)
         .opened_with(KEYS)
-        .inside(&menus::OBJECT);
+        .inside(&menus::OBJECT_MORE);
 
 /// Adds the tool.
 ///

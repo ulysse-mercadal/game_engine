@@ -24,16 +24,19 @@ fn knife() -> OperationLook {
 
 /// Cuts with what the user sees of the other selected objects.
 fn project() -> OperationEntry {
-    OperationEntry::new("Cut along the outline of the other objects", &menus::MESH)
-        .with("selects_inside", true)
-        .given("lines", Given::Outlines)
-        .given("eye", Given::Eye)
-        .given("direction", Given::Sight)
-        .leaves(Domain::Face)
+    OperationEntry::new(
+        "Cut along the outline of the other objects",
+        &menus::EDGE_CUT,
+    )
+    .with("selects_inside", true)
+    .given("lines", Given::Outlines)
+    .given("eye", Given::Eye)
+    .given("direction", Given::Sight)
+    .leaves(Domain::Face)
 }
 
 fn bisect() -> OperationLook {
-    let entry = OperationEntry::new("Cut at the cursor", &menus::MESH);
+    let entry = OperationEntry::new("Cut at the cursor", &menus::EDGE_CUT);
     OperationLook::new("mesh.bisect")
         .field(length("point", "Point"))
         .field(FieldLook::new("normal", "Direction of the plane").decimals(3))

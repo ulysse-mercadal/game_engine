@@ -575,28 +575,64 @@ pub mod menus {
         .opened_with(&[key(Modifiers::ALT, Key::N)])
         .inside(&MESH);
     pub const SET_STRENGTH: OperationMenu =
-        OperationMenu::new("modeling.set_strength", "Set the strength", 25).inside(&NORMALS);
+        OperationMenu::new("modeling.set_strength", "Set the strength", 25).inside(&SET_NORMALS);
     pub const SELECT_STRENGTH: OperationMenu =
-        OperationMenu::new("modeling.select_strength", "Select by strength", 26).inside(&NORMALS);
-    pub const HIDE: OperationMenu =
-        OperationMenu::new("modeling.hide", "Hide or show", 27).inside(&MESH);
+        OperationMenu::new("modeling.select_strength", "Select by strength", 26)
+            .inside(&SET_NORMALS);
     pub const MIRROR: OperationMenu = OperationMenu::new("modeling.mirror", "Mirror", 28)
         .opened_with(&[key(Modifiers::COMMAND, Key::M)])
-        .inside(&MESH);
+        .inside(&MESH_MORE);
     pub const CLEAN: OperationMenu =
-        OperationMenu::new("modeling.clean", "Clean up", 29).inside(&MESH);
+        OperationMenu::new("modeling.clean", "Clean up", 29).inside(&MESH_MORE);
     pub const SORT: OperationMenu =
-        OperationMenu::new("modeling.sort", "Sort the elements", 30).inside(&MESH);
+        OperationMenu::new("modeling.sort", "Sort the elements", 30).inside(&MESH_MORE);
     pub const VERTEX: OperationMenu =
         OperationMenu::new("modeling.vertex", "Vertices", 30).to("Change the selected vertices");
     pub const GROUPS: OperationMenu =
         OperationMenu::new("modeling.groups", "Groups of vertices", 31)
             .opened_with(&[key(Modifiers::COMMAND, Key::G)])
-            .inside(&VERTEX);
+            .inside(&VERTEX_MORE);
     pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edges", 40)
         .to("Change the selected edges")
         .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
     pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Faces", 50)
         .to("Change the selected faces")
         .opened_with(&[key(Modifiers::COMMAND, Key::F)]);
+
+    /// What starts from the selection to select more or less.
+    pub const GROW: OperationMenu =
+        OperationMenu::new("modeling.grow", "Extend or reduce", 11).inside(&SELECT);
+    /// What leaves out a part of the mesh.
+    pub const SELECT_SOME: OperationMenu =
+        OperationMenu::new("modeling.select_some", "Select a part", 13).inside(&SELECT);
+    /// Where the cursor goes.
+    pub const CURSOR: OperationMenu =
+        OperationMenu::new("modeling.cursor", "Place the cursor", 30).inside(&ALIGN);
+    /// What changes the shape of the selection, whatever is around.
+    pub const DEFORM: OperationMenu =
+        OperationMenu::new("modeling.deform", "Deform", 20).inside(&ALIGN);
+    /// What removes elements without a hole.
+    pub const DISSOLVE: OperationMenu =
+        OperationMenu::new("modeling.dissolve", "Dissolve", 10).inside(&DELETE);
+    pub const SET_NORMALS: OperationMenu =
+        OperationMenu::new("modeling.set_normals", "Adjust the normals", 10).inside(&NORMALS);
+    pub const EDGE_CUT: OperationMenu =
+        OperationMenu::new("modeling.edge_cut", "Cut and turn", 10).inside(&EDGE);
+    /// What edges keep for the other tools.
+    pub const MARKS: OperationMenu =
+        OperationMenu::new("modeling.marks", "Marks and creases", 20).inside(&EDGE);
+    pub const EXTRUDE: OperationMenu =
+        OperationMenu::new("modeling.extrude", "Extrude in other ways", 10).inside(&FACE);
+    /// What few users need. It comes last, for the list to stay short.
+    pub const OBJECT_MORE: OperationMenu =
+        OperationMenu::new("modeling.object_more", "Other tools", 90).inside(&OBJECT);
+    /// See [`OBJECT_MORE`].
+    pub const MESH_MORE: OperationMenu =
+        OperationMenu::new("modeling.mesh_more", "Other tools", 90).inside(&MESH);
+    /// See [`OBJECT_MORE`].
+    pub const VERTEX_MORE: OperationMenu =
+        OperationMenu::new("modeling.vertex_more", "Other tools", 90).inside(&VERTEX);
+    /// See [`OBJECT_MORE`].
+    pub const FACE_MORE: OperationMenu =
+        OperationMenu::new("modeling.face_more", "Fill, cut and join", 90).inside(&FACE);
 }

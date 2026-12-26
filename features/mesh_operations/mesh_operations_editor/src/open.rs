@@ -13,7 +13,7 @@ use modeling_editor_types::{
 /// How to show the operations that open or cut a surface.
 pub fn looks() -> Vec<OperationLook> {
     let path = vertex("Connect by a path").key(Key::J);
-    let intersect = OperationEntry::new("Cut where faces cross", &menus::FACE);
+    let intersect = OperationEntry::new("Cut where faces cross", &menus::FACE_MORE);
     let extend = MeshToolLook::new(
         "mesh_operations.rip_extend",
         "Extend",
@@ -28,7 +28,7 @@ pub fn looks() -> Vec<OperationLook> {
         OperationLook::new("mesh.rip_extend")
             .field(length("offset", "Distance"))
             .entry(
-                vertex("Rip and extend")
+                OperationEntry::new("Rip and extend", &menus::VERTEX_MORE)
                     .shortcut(Modifiers::ALT, Key::D)
                     .held_as(extend)
                     .handle(MotionHandle::Move)
@@ -52,12 +52,13 @@ fn vertex(label: &'static str) -> OperationEntry {
 fn rip() -> OperationLook {
     let tool = MeshToolLook::new("mesh_operations.rip", "Rip", Icon::Rip, &sections::CUT, 50)
         .taught_by(lessons::RIP);
-    let fill = vertex("Rip and fill").shortcut(Modifiers::ALT, Key::V);
+    let fill =
+        OperationEntry::new("Rip and fill", &menus::VERTEX_MORE).shortcut(Modifiers::ALT, Key::V);
     OperationLook::new("mesh.rip")
         .field(length("offset", "Distance"))
         .field(FieldLook::new("fills", "Fill the hole"))
         .entry(
-            vertex("Rip")
+            OperationEntry::new("Rip", &menus::VERTEX_MORE)
                 .key(Key::V)
                 .held_as(tool)
                 .handle(MotionHandle::Move)
@@ -68,7 +69,7 @@ fn rip() -> OperationLook {
 }
 
 fn combine() -> OperationLook {
-    let entry = OperationEntry::new("Boolean operation", &menus::FACE);
+    let entry = OperationEntry::new("Boolean operation", &menus::FACE_MORE);
     let variants = &[
         ("Difference", "Difference"),
         ("Union", "Union"),

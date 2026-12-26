@@ -8,7 +8,7 @@ use modeling_editor_types::{OperationEntry, OperationLook, menus};
 
 /// How to show the operations on faces and on the edges between them.
 pub fn looks() -> Vec<OperationLook> {
-    let connect = OperationEntry::new("Connect two by two", &menus::VERTEX);
+    let connect = OperationEntry::new("Connect two by two", &menus::VERTEX_MORE);
     vec![
         OperationLook::new("mesh.connect_pairs").entry(connect),
         subdivide_ring(),
@@ -23,20 +23,16 @@ pub fn looks() -> Vec<OperationLook> {
         build_face(),
         place_vertex(),
         remove_element(),
-        OperationLook::new("mesh.split_by_edges").entry(face("Split by the edges")),
+        OperationLook::new("mesh.split_by_edges")
+            .entry(OperationEntry::new("Split by the edges", &menus::FACE_MORE)),
         rotate_uvs(),
-        OperationLook::new("mesh.reverse_uvs").entry(face("Reverse the UVs")),
-        OperationLook::new("mesh.change_diagonal").entry(face("Change the diagonal")),
+        OperationLook::new("mesh.reverse_uvs")
+            .entry(OperationEntry::new("Reverse the UVs", &menus::MESH_MORE)),
+        OperationLook::new("mesh.change_diagonal").entry(OperationEntry::new(
+            "Change the diagonal",
+            &menus::FACE_MORE,
+        )),
     ]
-}
-
-/// An entry of the menu of the edges.
-///
-/// # Arguments
-///
-/// * `label` - What the user reads.
-fn edge(label: &'static str) -> OperationEntry {
-    OperationEntry::new(label, &menus::EDGE)
 }
 
 /// An entry of the menu of the faces.
@@ -64,13 +60,13 @@ fn subdivide_ring() -> OperationLook {
     OperationLook::new("mesh.subdivide_ring")
         .field(FieldLook::new("cuts", "Cuts").limits(1.0, 500.0))
         .field(roundness.decimals(2))
-        .entry(edge("Subdivide the ring"))
+        .entry(OperationEntry::new("Subdivide the ring", &menus::EDGE_CUT))
 }
 
 fn unsubdivide() -> OperationLook {
     OperationLook::new("mesh.unsubdivide")
         .field(FieldLook::new("levels", "Levels").limits(1.0, 10.0))
-        .entry(edge("Undo a subdivision"))
+        .entry(OperationEntry::new("Undo a subdivision", &menus::EDGE_CUT))
 }
 
 fn build_face() -> OperationLook {
@@ -102,8 +98,14 @@ fn remove_element() -> OperationLook {
 fn rotate_edge() -> OperationLook {
     OperationLook::new("mesh.rotate_edge")
         .field(FieldLook::new("backwards", "The other way"))
-        .entry(edge("Turn the edge to the right"))
-        .entry(edge("Turn the edge to the left").with("backwards", true))
+        .entry(OperationEntry::new(
+            "Turn the edge to the right",
+            &menus::EDGE_CUT,
+        ))
+        .entry(
+            OperationEntry::new("Turn the edge to the left", &menus::EDGE_CUT)
+                .with("backwards", true),
+        )
 }
 
 fn poke() -> OperationLook {
@@ -113,11 +115,15 @@ fn poke() -> OperationLook {
             "is_relative",
             "Follows the size of the face",
         ))
-        .entry(face("Cut from the center"))
+        .entry(OperationEntry::new(
+            "Cut from the center",
+            &menus::FACE_MORE,
+        ))
 }
 
 fn triangles_to_quads() -> OperationLook {
-    let entry = face("Triangles to quads").shortcut(Modifiers::ALT, Key::J);
+    let entry = OperationEntry::new("Triangles to quads", &menus::FACE_MORE)
+        .shortcut(Modifiers::ALT, Key::J);
     OperationLook::new("mesh.triangles_to_quads")
         .field(angle("bend", "Largest fold"))
         .field(angle("skew", "Largest corner error"))
@@ -134,24 +140,27 @@ fn wireframe() -> OperationLook {
     OperationLook::new("mesh.wireframe")
         .field(length("thickness", "Thickness").at_least(0.0))
         .field(FieldLook::new("replaces", "Replace the faces"))
-        .entry(face("Wireframe").only_for(Domain::Face))
+        .entry(OperationEntry::new("Wireframe", &menus::FACE_MORE).only_for(Domain::Face))
 }
 
 fn grid_fill() -> OperationLook {
     OperationLook::new("mesh.grid_fill")
         .field(FieldLook::new("columns", "Columns, 0 for automatic").at_least(0.0))
         .field(FieldLook::new("turn", "Turn the corners"))
-        .entry(face("Fill with a grid"))
+        .entry(OperationEntry::new("Fill with a grid", &menus::FACE_MORE))
 }
 
 fn beautify() -> OperationLook {
     OperationLook::new("mesh.beautify")
         .field(angle("angle", "Largest angle"))
-        .entry(face("Make the triangles even"))
+        .entry(OperationEntry::new(
+            "Make the triangles even",
+            &menus::FACE_MORE,
+        ))
 }
 
 fn rotate_uvs() -> OperationLook {
     OperationLook::new("mesh.rotate_uvs")
         .field(FieldLook::new("backwards", "The other way"))
-        .entry(face("Turn the UVs"))
+        .entry(OperationEntry::new("Turn the UVs", &menus::MESH_MORE))
 }

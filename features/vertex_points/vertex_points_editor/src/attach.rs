@@ -19,7 +19,7 @@ use vertex_points_types::VertexPoint;
 pub fn register(registrar: &mut EditorRegistrar) {
     const LABEL: &str = "Attach objects to the vertices";
     registrar.action(ActionLook::<AttachToVertices>::new(LABEL));
-    let line = MenuAction::new(LABEL, &menus::VERTEX, AttachToVertices::default());
+    let line = MenuAction::new(LABEL, &menus::VERTEX_MORE, AttachToVertices::default());
     let line = line.shortcut(KeyboardShortcut::new(Modifiers::COMMAND, Key::P));
     registrar.provide::<MenuActions>(Box::new(line.only_on(WorkOn::Mesh)));
 }

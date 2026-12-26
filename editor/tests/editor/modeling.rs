@@ -603,6 +603,7 @@ fn keys_are_for_the_mesh_that_is_edited() {
     let mut window = edit_cube();
     let object = main_object(&mut window);
     press(&mut window, Modifiers::NONE, Key::Delete);
+    click(&mut window, "Dissoudre");
     assert!(window.query_by_label("Dissoudre les faces").is_some());
     press(&mut window, Modifiers::NONE, Key::Escape);
     press(&mut window, Modifiers::NONE, Key::H);
@@ -875,6 +876,20 @@ fn align(window: &mut Window, line: &str) {
     wait(window);
 }
 
+/// Places the cursor with the menu that aligns.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `line` - What the line of the menu says.
+fn place_cursor(window: &mut Window, line: &str) {
+    window.hover_at(OVER);
+    press(window, Modifiers::SHIFT, Key::S);
+    click(window, "Placer le curseur");
+    click(window, line);
+    wait(window);
+}
+
 #[test]
 fn the_cursor_is_placed_with_the_mouse_and_gathers_the_selection() {
     let mut window = edit_cube();
@@ -894,7 +909,7 @@ fn the_cursor_is_placed_with_the_mouse_and_gathers_the_selection() {
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
     assert!(window.query_by_label("Lisser les sommets").is_none());
 
-    align(&mut window, "Curseur au centre du monde");
+    place_cursor(&mut window, "Curseur au centre du monde");
     assert_eq!(cursor(&mut window), Vec3::ZERO);
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::A);
@@ -928,7 +943,7 @@ fn objects_go_to_the_cursor_and_the_cursor_to_objects() {
     assert!(place(&mut window).distance(Vec3::new(1.1, 2.0, 3.0)) < 1e-5);
     align(&mut window, "Aligner sur la grille");
     assert!(place(&mut window).distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-5);
-    align(&mut window, "Curseur sur la sélection");
+    place_cursor(&mut window, "Curseur sur la sélection");
     assert!(cursor(&mut window).distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-5);
     undo(&mut window);
     undo(&mut window);
@@ -1157,6 +1172,7 @@ fn a_normal_is_copied_to_other_faces() {
     let choose = |window: &mut Window, line: &str| {
         window.hover_at(OVER);
         press(window, Modifiers::ALT, Key::N);
+        click(window, "Régler les normales");
         click(window, line);
         window.run_steps(2);
     };
@@ -1241,7 +1257,9 @@ fn area_in_outlines(window: &mut Window, objects: &[Entity]) -> f32 {
         .select_all(objects.iter().copied());
     window.run_steps(1);
     let before = mesh(window);
-    click(window, "Maillage");
+    click(window, "Faces");
+    click(window, "Arêtes");
+    click(window, "Couper et tourner");
     click(window, "Couper le long du contour des autres objets");
     let after = mesh(window);
     let inside: Vec<_> = Selection::of(&after).elements(Domain::Face).collect();
@@ -2416,6 +2434,19 @@ fn what_is_wrong_in_a_mesh_is_found_again_when_it_changes() {
     assert!(window.query_by_label("Rien n'a été trouvé.").is_some());
     look_for(&mut window, "Aucun");
     assert!(window.query_by_label("Rien n'a été trouvé.").is_none());
+}
+
+/// The list of the mesh fits on a screen, and does not repeat the tools beside the view.
+#[test]
+fn the_list_of_the_mesh_is_short() {
+    let mut window = edit_cube();
+    click(&mut window, "Maillage");
+    let line = |name| window.get_by_role_and_label(Role::Button, name).rect();
+    let height = line("Autres outils").bottom() - line("Faces planes").top();
+    assert!(height < 360.0, "{height}");
+    for tool in ["Déplacer", "Tourner", "Lisser", "Couteau", "Déchirer"] {
+        assert_eq!(window.query_all_by_label(tool).count(), 1, "{tool}");
+    }
 }
 
 /// The list shows how light goes over the mesh now, and changes it.
