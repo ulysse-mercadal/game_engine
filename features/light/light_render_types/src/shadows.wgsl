@@ -16,6 +16,9 @@ const INSIDE: f32 = 0.95;
 const SHARP: f32 = 1.0;
 /// Of the blur with a softness of 1, in pixels of the map.
 const SOFT: f32 = 5.0;
+/// Turns the points that the blur reads by 30 degrees. In line with the pixels of the map, they could all fall on the
+/// same ones among the holes that glass has in it.
+const TURN: mat2x2f = mat2x2f(0.8660254, 0.5, -0.5, 0.8660254);
 
 /// How much of a light reaches a point, from 0 to 1. For the sun, the first map that has the
 /// point is read: what is further than one can still be in the next one.
@@ -90,7 +93,8 @@ fn lit_in_map(index: u32, position: vec3f, normal: vec3f, distance: f32) -> f32 
     var lit = 0.0;
     for (var y = -1.5; y < 2.0; y += 1.0) {
         for (var x = -1.5; x < 2.0; x += 1.0) {
-            let at = clamp(center + vec2f(x, y) * pixel * blur / 1.5, lowest, highest);
+            let away = TURN * vec2f(x, y) * blur / 1.5;
+            let at = clamp(center + away * pixel, lowest, highest);
             lit += textureSampleCompareLevel(shadow_maps, shadow_sampler, at, place.z);
         }
     }

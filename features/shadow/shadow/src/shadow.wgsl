@@ -10,7 +10,8 @@ const ORDER = array<f32, 16>(
 );
 
 /// Whether light goes through a point of the map. A light only sees one surface at each point, so what lets a part of
-/// the light through is full of holes, which disappear when the map is smoothed.
+/// the light through is full of holes, which disappear when the map is smoothed. The holes of two of them are at the
+/// same places, so the shadow of both is the one of the darkest.
 ///
 /// # Arguments
 ///
