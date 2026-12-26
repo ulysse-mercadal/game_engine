@@ -120,14 +120,14 @@ impl<'a> Skeleton<'a> {
             let mut waiting = VecDeque::from([Step { vertex, from: None }]);
             while let Some(step) = waiting.pop_front() {
                 let limbs = self.limbs(step);
-                for ([_, other], limb) in self.links[step.vertex as usize].iter().zip(&limbs) {
-                    if !std::mem::replace(&mut is_known[*other as usize], true) {
-                        waiting.push_back(Step {
-                            vertex: *other,
-                            from: Some([limb.along, limb.side]),
-                        });
-                    }
-                }
+                let links = self.links[step.vertex as usize].iter().zip(&limbs);
+                let next = links.filter(|([_, other], _)| {
+                    !std::mem::replace(&mut is_known[*other as usize], true)
+                });
+                waiting.extend(next.map(|([_, other], limb)| Step {
+                    vertex: *other,
+                    from: Some([limb.along, limb.side]),
+                }));
                 let radius = self.radiuses[step.vertex as usize];
                 joints.push((step.vertex, Joint::new(&limbs, radius)));
             }
