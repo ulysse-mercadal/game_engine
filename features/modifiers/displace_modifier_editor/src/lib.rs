@@ -1,7 +1,9 @@
 //! Shows the settings of the modifier "Displace".
 
 use editor_api::ui_kit::{Icon, Language};
-use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
+use editor_api::{
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
+};
 use engine_api::Manifest;
 use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
@@ -38,7 +40,9 @@ fn look() -> ComponentLook {
             ("Clouds", "Clouds"),
             ("Cells", "Cells"),
             ("Rings", "Rings"),
+            ("Image", "Image"),
         ]))
+        .field(FieldLook::new("image", "Image").kind(FieldKind::File("asset.image")))
         .field(FieldLook::new("direction", "Direction").variants(&[
             ("Normal", "Away from the surface"),
             ("X", "X"),
@@ -56,6 +60,6 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("detail", "Detail").limits(0.0, 8.0))
         .field(FieldLook::new("seed", "Seed"))
         .field(group_field())
-        .main(&["pattern", "strength"])
+        .main(&["pattern", "image", "strength"])
         .group("Details", &["middle", "detail", "seed"])
 }
