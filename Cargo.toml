@@ -102,6 +102,8 @@ cast_modifier = { path = "features/modifiers/cast_modifier" }
 cast_modifier_editor = { path = "features/modifiers/cast_modifier_editor" }
 corrective_smooth_modifier = { path = "features/modifiers/corrective_smooth_modifier" }
 corrective_smooth_modifier_editor = { path = "features/modifiers/corrective_smooth_modifier_editor" }
+data_transfer_modifier = { path = "features/modifiers/data_transfer_modifier" }
+data_transfer_modifier_editor = { path = "features/modifiers/data_transfer_modifier_editor" }
 decimate_modifier = { path = "features/modifiers/decimate_modifier" }
 decimate_modifier_editor = { path = "features/modifiers/decimate_modifier_editor" }
 deform_modifier = { path = "features/modifiers/deform_modifier" }
