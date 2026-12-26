@@ -4,7 +4,6 @@ mod attach;
 mod automatic;
 mod bent;
 mod change;
-mod heat;
 mod painted;
 mod place;
 mod stroke;

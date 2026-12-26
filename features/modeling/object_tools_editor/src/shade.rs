@@ -1,4 +1,4 @@
-use crate::steps::{InSteps, Steps, with_mesh};
+use crate::targets::with_mesh;
 use crate::{line, provide};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
@@ -7,7 +7,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity};
 use mesh_tools_types::sharp_edges;
-use modeling_editor_types::{OperationMenu, menus};
+use modeling_editor_types::{InSteps, OperationMenu, Steps, menus};
 
 const MENU: OperationMenu =
     OperationMenu::new("object_tools.shade", "Shade", 50).inside(&menus::OBJECT);

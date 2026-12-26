@@ -1,11 +1,11 @@
-use crate::steps::{InSteps, Steps, with_mesh};
+use crate::targets::with_mesh;
 use crate::{line, provide};
 use bevy_reflect::Reflect;
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, DespawnAll, Extensions};
-use modeling_editor_types::menus;
+use modeling_editor_types::{InSteps, Steps, menus};
 use modeling_types::{ModifierStep, modifiers_of};
 
 /// Adds the tool.
@@ -68,7 +68,7 @@ fn convert(steps: &mut Steps, object: Entity) -> Result<(), CommandError> {
     for modifier in &modifiers {
         let step = ModifierStep::read(steps.world, &extensions, object, *modifier);
         if let Some(step) = step {
-            mesh = step.apply(&mesh).unwrap_or(mesh);
+            mesh = step.apply(&mesh, &stored.mesh).unwrap_or(mesh);
         }
     }
     drop(extensions);

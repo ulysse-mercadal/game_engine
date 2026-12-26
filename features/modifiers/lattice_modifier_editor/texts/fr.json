@@ -1,0 +1,15 @@
+{
+  "Cage": "Cage",
+  "Curve": "Courbe",
+  "Group of vertices": "Groupe de sommets",
+  "Points along X": "Points en X",
+  "Points along Y": "Points en Y",
+  "Points along Z": "Points en Z",
+  "Put in a soft cage": "Mettre dans une cage souple",
+  "Soft cage": "Cage souple",
+  "Soft curve": "Courbe souple",
+  "Straight lines": "Lignes droites",
+  "Strength": "Force",
+  "The object has no mesh of its own. `mesh.make_editable` gives it one.": "L'objet n'a pas son propre maillage. `mesh.make_editable` lui en donne un.",
+  "Through the points": "Par les points"
+}

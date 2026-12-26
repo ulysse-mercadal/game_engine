@@ -9,9 +9,9 @@ use editor_api::{
     Action, ActionContext, ActionError, ActionKind, ActionLook, ActionSettings, EditorRegistrar,
 };
 use engine_api::ecs::{ChildOf, Component, Entity, Value};
-use engine_api::{Batch, Command, Despawn, EnableComponent, SetComponent, Spawn};
+use engine_api::{Batch, Command, Despawn, EnableComponent, Extensions, SetComponent, Spawn};
 use inspector_editor_types::completed;
-use modeling_editor_types::Quiet;
+use modeling_editor_types::{ModifierBinding, Quiet, with_settings};
 use modeling_types::{ApplyModifier, StackedModifier};
 use scene_types::Name;
 
@@ -23,6 +23,7 @@ use scene_types::Name;
 pub fn register(registrar: &mut EditorRegistrar) {
     registrar.action(ActionLook::<AddModifier>::new("Add a modifier"));
     registrar.action(ActionLook::<SetModifier>::new("Change a modifier"));
+    registrar.action(ActionLook::<BindModifier>::new("Bind a modifier"));
     registrar.action(ActionLook::<EnableModifier>::new(
         "Turn a modifier on or off",
     ));
@@ -71,7 +72,7 @@ impl Action for AddModifier {
         let position = position.unwrap_or(shown.len()).min(shown.len());
         let settings = match self.settings.0 {
             Value::Null => Value::Object(Default::default()),
-            settings => settings,
+            settings => bound_at_once(ctx, object, look.component, settings)?,
         };
         let order = match is_last {
             true => order,
@@ -130,14 +131,128 @@ impl Action for SetModifier {
         let id = found.modifier().look.component;
         let gone = || ActionError::new(tr("There is no such modifier"));
         let component = ctx.world.component(id).ok_or_else(gone)?;
+        let value = completed(ctx, self.modifier, component, &self.settings.0)?;
         let set = SetComponent {
             entity: self.modifier,
             component: id.to_owned(),
-            value: completed(ctx, self.modifier, component, &self.settings.0)?,
+            value: following(ctx, &found, value)?,
         };
         found.run(ctx, "Change a modifier", Box::new(set));
         Ok(())
     }
+}
+
+/// The settings of a modifier that may be bound to an object. If the user chose another one, what it
+/// remembers of the first one makes no sense anymore.
+///
+/// # Arguments
+///
+/// * `ctx` - What runs the action.
+/// * `found` - The modifier, as it was before.
+/// * `settings` - The new ones.
+fn following(ctx: &ActionContext, found: &Found, settings: Value) -> Result<Value, ActionError> {
+    let Shown { entity, look, .. } = found.modifier();
+    let Some(binding) = binding(ctx.extensions, look.component) else {
+        return Ok(settings);
+    };
+    let before = ctx
+        .world
+        .value(*entity, look.component)
+        .and_then(Result::ok);
+    let target = (binding.target)(&settings);
+    if target == before.and_then(|before| (binding.target)(&before)) {
+        return Ok(settings);
+    }
+    let change = match target.is_some() && binding.binds_at_once {
+        true => (binding.bind)(ctx.world, found.object, &settings)?,
+        false => (binding.release)(&settings)?,
+    };
+    Ok(with_settings(settings, change))
+}
+
+/// The settings of a new modifier, that is bound to an object from the start if it has to be.
+///
+/// # Arguments
+///
+/// * `ctx` - What runs the action.
+/// * `object` - What gets the modifier.
+/// * `component` - The component of its settings.
+/// * `settings` - Those that the user gives.
+fn bound_at_once(
+    ctx: &ActionContext,
+    object: Entity,
+    component: &str,
+    settings: Value,
+) -> Result<Value, ActionError> {
+    let binding = binding(ctx.extensions, component).filter(|binding| {
+        let has_target = || (binding.target)(&settings).is_some();
+        binding.binds_at_once && !binding.has_rest(&settings) && has_target()
+    });
+    let Some(binding) = binding else {
+        return Ok(settings);
+    };
+    let change = (binding.bind)(ctx.world, object, &settings)?;
+    Ok(with_settings(settings, change))
+}
+
+/// Makes a modifier remember how the object that it follows is now: the mesh then changes when this
+/// object moves or bends from there. Only some modifiers need it, such as `modifier.hook`. It can be
+/// done again after changing the object.
+#[derive(Component, Reflect, Clone, Debug)]
+#[component(id = "modifier.bind")]
+pub struct BindModifier {
+    /// The modifier, as `mesh.read` gives it.
+    pub modifier: Entity,
+    /// Whether it follows the object, or forgets how it was. It does nothing then.
+    pub is_bound: bool,
+}
+
+impl Default for BindModifier {
+    fn default() -> Self {
+        Self {
+            modifier: Entity::default(),
+            is_bound: true,
+        }
+    }
+}
+
+impl Action for BindModifier {
+    fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
+        let found = Found::of(ctx, self.modifier)?;
+        let binding = binding(ctx.extensions, found.modifier().look.component);
+        let useless = || ActionError::new(tr("This modifier does not have to be bound"));
+        binding.map(drop).ok_or_else(useless)
+    }
+
+    fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
+        self.check(ctx)?;
+        let found = Found::of(ctx, self.modifier)?;
+        let id = found.modifier().look.component;
+        let settings = ctx.world.value(self.modifier, id).and_then(Result::ok);
+        let Some((binding, settings)) = binding(ctx.extensions, id).zip(settings) else {
+            return Ok(());
+        };
+        let settings = match self.is_bound {
+            true => (binding.bind)(ctx.world, found.object, &settings)?,
+            false => (binding.release)(&settings)?,
+        };
+        let set = SetModifier {
+            modifier: self.modifier,
+            settings: ActionSettings(settings),
+        };
+        set.run(ctx)
+    }
+}
+
+/// How a modifier is bound to an object. `None` if it does not have to be.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+/// * `component` - The one of the modifier.
+pub fn binding(extensions: &Extensions, component: &str) -> Option<ModifierBinding> {
+    let mut bindings = ModifierBinding::all(extensions).into_iter();
+    bindings.find(|binding| binding.component == component)
 }
 
 /// Turns a modifier on or off. One that is off keeps its settings, and does nothing.

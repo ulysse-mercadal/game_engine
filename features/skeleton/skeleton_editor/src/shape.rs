@@ -1,12 +1,12 @@
 //! Lets the mouse find meshes where their bones put them.
 
-use crate::View;
 use editor_api::WorldView;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Vec3};
 use scene_editor_types::MeshShape;
 use scene_types::{GlobalTransform, Mesh};
+use skeleton_editor_types::SceneLinks;
 use skeleton_types::{Binding, Influences, Skeleton, Skin, find_around};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -102,7 +102,7 @@ fn with_moves<R>(
     let binding = world.get::<Binding>(entity);
     let skeleton = Skeleton::of(&assets, &skin, binding.as_deref(), influences)?;
     let names = skeleton.bones.iter().map(|bone| bone.name.as_str());
-    let bones = find_around(&View(world), entity, names).into_iter();
+    let bones = find_around(&SceneLinks(world), entity, names).into_iter();
     let places = bones.map(|bone| Some(world.get::<GlobalTransform>(bone?)?.affine));
     let moves = skeleton.moves(&place.affine, places)?;
     let is_bent = influences.fits(mesh);

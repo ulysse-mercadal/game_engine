@@ -1,0 +1,10 @@
+{
+  "Attach objects to the vertices": "Attacher des objets aux sommets",
+  "Point": "Point",
+  "Point of a mesh": "Point d'un maillage",
+  "Select one or three vertices": "Sélectionnez un ou trois sommets",
+  "Select the objects to attach too": "Sélectionnez aussi les objets à attacher",
+  "The mesh does not have this element": "Le maillage n'a pas cet élément",
+  "The mesh is not ready yet": "Le maillage n'est pas encore prêt",
+  "Vertices": "Sommets"
+}

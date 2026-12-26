@@ -1,0 +1,14 @@
+{
+  "A mesh cannot be hooked to itself": "Un maillage ne peut pas être accroché à lui-même",
+  "Group of vertices": "Groupe de sommets",
+  "Hook": "Crochet",
+  "Hook to a new object": "Accrocher à un nouvel objet",
+  "Hook to the other selected object": "Accrocher à l'autre objet sélectionné",
+  "Hooks": "Crochets",
+  "No limit": "Sans limite",
+  "Object": "Objet",
+  "Radius": "Rayon",
+  "Select another object too": "Sélectionnez aussi un autre objet",
+  "Select vertices first": "Sélectionnez d'abord des sommets",
+  "Strength": "Force"
+}

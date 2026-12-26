@@ -5,13 +5,13 @@ use engine_api::ecs::{ChildOf, Component, Entity, World};
 use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::Vec3;
 use modeling_types::{
-    ApplyModifier, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
+    ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
     ModifierError, Places, ReadyKey, ReadyMeshes, Recipe, StackedModifier, describe,
     provide_modifier, ready_path,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Moves every vertex, then doubles their distance to the center.
@@ -21,6 +21,9 @@ struct Push {
     offset: f32,
     /// Another object that says where to go.
     toward: Option<Entity>,
+    /// How many times it was applied since something else than its settings changed.
+    #[reflect(ignore)]
+    count: Memory<Mutex<u32>>,
 }
 
 impl Modifier for Push {
@@ -28,7 +31,12 @@ impl Modifier for Push {
         self.toward.into_iter().collect()
     }
 
+    fn remember(&self, before: &Self) {
+        self.count.take_from(&before.count);
+    }
+
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
+        *self.times().lock().unwrap() += 1;
         assert!(self.offset < 1000.0, "too far");
         if self.offset < 0.0 {
             return Err(ModifierError::new("it cannot go back"));
@@ -40,6 +48,13 @@ impl Modifier for Push {
             position.x = (position.x + self.offset + toward) * 2.0;
         }
         Ok(mesh)
+    }
+}
+
+impl Push {
+    /// See `count`.
+    fn times(&self) -> Arc<Mutex<u32>> {
+        self.count.get_or(|_| true, Mutex::default)
     }
 }
 
@@ -127,6 +142,7 @@ impl Fixture {
     /// * `offset` - How far it moves the mesh.
     fn push(&mut self, object: Entity, order: i32, offset: f32) -> Entity {
         let push = Push {
+            count: Memory::default(),
             offset,
             toward: None,
         };
@@ -641,4 +657,22 @@ fn a_modifier_cannot_put_vertices_infinitely_far() {
     let modified = it.modified(object);
     assert!(modified.mesh.positions().iter().all(|it| it.is_finite()));
     assert_eq!(modified.errors.len(), 1);
+}
+
+#[test]
+fn a_modifier_remembers_its_work_when_its_settings_change() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    let modifier = it.push(object, 0, 1.0);
+    it.update();
+    let times = it.world().get::<Push>(modifier).unwrap().times();
+    assert_eq!(*times.lock().unwrap(), 1);
+    let other = Push {
+        offset: 3.0,
+        ..Push::default()
+    };
+    it.world().insert(modifier, other).unwrap();
+    it.update();
+    assert_eq!(it.x(object), 6.0);
+    assert_eq!(*times.lock().unwrap(), 2);
 }

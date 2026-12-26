@@ -1,0 +1,18 @@
+[package]
+name = "vertex_points"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+engine_api.workspace = true
+modeling_types.workspace = true
+scene_types.workspace = true
+vertex_points_types.workspace = true

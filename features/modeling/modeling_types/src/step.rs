@@ -146,6 +146,19 @@ impl ModifierStep {
         Some(())
     }
 
+    /// Takes what the last steps computed for the same modifier, see
+    /// [`Modifier::remember`](crate::Modifier::remember).
+    ///
+    /// # Arguments
+    ///
+    /// * `before` - The last steps of the object.
+    pub fn remember(&self, before: &[Self]) {
+        let last = before.iter().find(|step| step.modifier == self.modifier);
+        if let Some(last) = last {
+            self.kind.call(|_| self.settings.remember(&*last.settings));
+        }
+    }
+
     /// Whether it changes when other objects move.
     pub fn follows_objects(&self) -> bool {
         self.follows_objects
@@ -161,13 +174,19 @@ impl ModifierStep {
     /// # Arguments
     ///
     /// * `mesh` - The one that comes out of the modifier before.
+    /// * `edited` - The one that the user edits, before any modifier.
     ///
     /// # Errors
     ///
     /// Fails if the modifier refuses the mesh, if it panics, or if it puts a vertex too far to
     /// be counted: a file with it could not be opened again.
-    pub fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
-        let result = self.kind.call(|_| self.settings.apply(mesh, &self.places));
+    pub fn apply(
+        &self,
+        mesh: &EditMesh,
+        edited: &Arc<EditMesh>,
+    ) -> Result<EditMesh, ModifierError> {
+        let places = self.places.clone().with_edited(edited.clone());
+        let result = self.kind.call(|_| self.settings.apply(mesh, &places));
         let stopped = || Err(ModifierError::new("the modifier stopped working"));
         let mesh = result.unwrap_or_else(stopped)?;
         match mesh.positions().iter().all(|place| place.is_finite()) {

@@ -59,13 +59,15 @@ impl Recipe {
     /// * `before` - A recipe with what came out of its modifiers. There can be fewer results
     ///   than modifiers.
     pub fn run(&self, before: Option<(&Self, &[StepResult])>) -> Vec<StepResult> {
+        let last_steps = before.map_or(&[][..], |(before, _)| &before.steps);
         let known = before.filter(|(before, _)| Arc::ptr_eq(&before.source, &self.source));
         let known = known.map_or(&[][..], |(before, results)| {
             &results[..self.same_steps(before).min(results.len())]
         });
         let mut results = known.to_vec();
         for step in &self.steps[results.len()..] {
-            let result = step.apply(self.last(&results));
+            step.remember(last_steps);
+            let result = step.apply(self.last(&results), &self.source);
             results.push(result.map(Arc::new).map_err(|error| error.to_string()));
         }
         results

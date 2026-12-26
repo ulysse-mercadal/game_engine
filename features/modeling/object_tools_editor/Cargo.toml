@@ -22,6 +22,7 @@ modeling_editor_types.workspace = true
 modeling_types.workspace = true
 scene_editor_types.workspace = true
 scene_types.workspace = true
+vertex_points_types.workspace = true
 
 [dev-dependencies]
 mesh_testing.workspace = true

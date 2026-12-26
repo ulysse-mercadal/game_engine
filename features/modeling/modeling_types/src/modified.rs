@@ -106,6 +106,6 @@ fn result(world: &World, modifier: Entity, path: &str) -> Result<EditMesh, Comma
     let extensions = extensions.ok_or_else(|| CommandError::new("there are no plugins"))?;
     let step = ModifierStep::read(world, &extensions, object, modifier)
         .ok_or_else(|| CommandError::new("the modifier is disabled"))?;
-    let result = step.apply(&mesh);
+    let result = step.apply(&mesh, &mesh);
     result.map_err(|error| CommandError::new(error.to_string()))
 }
