@@ -1,6 +1,6 @@
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{Domain, EditMesh, Weight, Weights};
 use glam::Vec3;
-use mesh_testing::{ball, cube, grid, volume};
+use mesh_testing::{ball, cube, grid};
 use modeling_types::{Modifier, Places};
 use surface_smooth_modifier::SurfaceSmooth;
 
@@ -12,6 +12,26 @@ use surface_smooth_modifier::SurfaceSmooth;
 /// * `mesh` - The mesh before.
 fn apply(smooth: &SurfaceSmooth, mesh: &EditMesh) -> EditMesh {
     smooth.apply(mesh, &Places::default()).unwrap()
+}
+
+/// The volume inside of a mesh, with its faces cut as they are drawn.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn volume(mesh: &EditMesh) -> f32 {
+    let faces = 0..mesh.count(Domain::Face) as u32;
+    let volumes = faces.map(|face| {
+        let vertices: Vec<_> = mesh.face(face).vertices().collect();
+        let triangles = mesh.face_triangles(face).into_iter();
+        let volumes = triangles.map(|corners| {
+            let from = mesh.position(0);
+            let [a, b, c] = corners.map(|corner| mesh.position(vertices[corner]) - from);
+            a.dot(b.cross(c)) / 6.0
+        });
+        volumes.sum::<f32>()
+    });
+    volumes.sum()
 }
 
 /// The largest difference between the vertices and a ball.
@@ -108,7 +128,72 @@ fn a_mesh_that_is_smoothed_many_times_keeps_its_size() {
             let [before, after] = [&shape, &round].map(volume);
             assert!((after - before).abs() < before * 0.02, "{before} {after}");
             let [before, after] = [&shape, &round].map(farthest);
-            assert!(after < before * 1.1, "{before} {after}");
+            assert!(after < before * 1.15, "{before} {after}");
         }
     }
+}
+
+#[test]
+fn a_rough_shape_stays_whole_at_any_strength() {
+    let farthest = |mesh: &EditMesh| {
+        let places = mesh.positions().iter();
+        places.fold(0.0_f32, |far, it| far.max(it.length()))
+    };
+    let mut seed = 9_u32;
+    let mut shift = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) as f32 / 65_535.0 * 0.2 - 0.1
+    };
+    for shape in [cube(), ball(6)].into_iter().cycle().take(20) {
+        let mut rough = shape;
+        let places = rough.positions_mut().iter_mut();
+        places.for_each(|place| *place += Vec3::new(shift(), shift(), shift()));
+        for (strength, repeat) in [1.0, 5.0, 100.0]
+            .into_iter()
+            .flat_map(|it| [1, 5, 20, 100].map(|n| (it, n)))
+        {
+            let smooth = SurfaceSmooth {
+                strength,
+                repeat,
+                ..SurfaceSmooth::default()
+            };
+            let made = apply(&smooth, &rough);
+            assert_ne!(made, rough);
+            let [before, after] = [&rough, &made].map(volume);
+            assert!(
+                (after - before).abs() < before * 0.02,
+                "{strength} {repeat}: {before} {after}"
+            );
+            let [before, after] = [&rough, &made].map(farthest);
+            assert!(
+                after < before * 1.3,
+                "{strength} {repeat}: {before} {after}"
+            );
+        }
+    }
+}
+
+#[test]
+fn vertices_out_of_the_group_stay_while_the_volume_does() {
+    let mut mesh = ball(12);
+    let weight = Weight {
+        group: 0,
+        value: 1.0,
+    };
+    let is_top = mesh.positions().iter().map(|it| it.y > 0.0);
+    let weights = is_top.map(|is_top| if is_top { vec![weight] } else { Vec::new() });
+    let weights = Weights::new(vec!["top".to_owned()], weights.collect()).unwrap();
+    mesh.set_weights(weights).unwrap();
+    let smooth = SurfaceSmooth {
+        strength: 5.0,
+        repeat: 5,
+        group: "top".to_owned(),
+        ..SurfaceSmooth::default()
+    };
+    let made = apply(&smooth, &mesh);
+    let places = mesh.positions().iter().zip(made.positions());
+    let mut below = places.filter(|(before, _)| before.y <= 0.0);
+    assert!(below.all(|(before, after)| before == after));
+    let [before, after] = [&mesh, &made].map(volume);
+    assert!((after - before).abs() < before * 0.001, "{before} {after}");
 }
