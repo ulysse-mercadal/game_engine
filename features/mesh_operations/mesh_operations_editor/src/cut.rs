@@ -25,7 +25,6 @@ fn knife() -> OperationLook {
 /// Cuts with what the user sees of the other selected objects.
 fn project() -> OperationEntry {
     OperationEntry::new("Cut along the outline of the other objects", &menus::MESH)
-        .with("cuts_through", true)
         .with("selects_inside", true)
         .given("lines", Given::Outlines)
         .given("eye", Given::Eye)
@@ -38,10 +37,14 @@ fn bisect() -> OperationLook {
     OperationLook::new("mesh.bisect")
         .field(length("point", "Point"))
         .field(FieldLook::new("normal", "Direction of the plane").decimals(3))
-        .field(FieldLook::new("fills", "Close the shape"))
+        .field(FieldLook::new("fills", "Fill the cut"))
         .field(FieldLook::new("clears_behind", "Take away what is behind"))
         .field(FieldLook::new("clears_front", "Take away what is in front"))
         .field(length("closer_than", "On the plane closer than").decimals(4))
         .group("Precision", &["closer_than"])
-        .entry(entry.given("point", Given::Cursor))
+        .entry(
+            entry
+                .given("point", Given::Cursor)
+                .given("normal", Given::Up),
+        )
 }

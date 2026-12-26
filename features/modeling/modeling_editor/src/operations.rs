@@ -65,6 +65,7 @@ pub fn given(given: Given, ctx: &mut ToolContext, place: &Affine3A) -> Value {
             let view = Mat3::from_cols(axes[0], axes[1], axes[2]).transpose();
             json!(Mat3::from(to_mesh.matrix3) * view)
         }
+        Given::Up => json!(Mat3::from(place.matrix3).transpose() * Vec3::Y),
         Given::Eye => json!(eye(ctx.projection).map(|eye| to_mesh.transform_point3(eye))),
         Given::Sight => json!(to_mesh.transform_vector3(sight(ctx.projection))),
         Given::Outlines => {

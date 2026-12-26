@@ -1,7 +1,7 @@
 //! What the user sees around objects.
 
 use crate::state::Edited;
-use edit_mesh_types::{Domain, EditMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh};
 use editor_api::Lens;
 use glam::{Affine3A, Vec3};
 use modeling_types::ModifiedMeshes;
@@ -56,6 +56,7 @@ pub fn outlines(ctx: &ToolContext, place: &Affine3A) -> Vec<[Vec3; 2]> {
 }
 
 /// The edges between what the user sees of a mesh and what they do not see, and those of its borders.
+/// They all go around the faces the same way, once for each layer of the surface that ends there.
 ///
 /// # Arguments
 ///
@@ -63,24 +64,20 @@ pub fn outlines(ctx: &ToolContext, place: &Affine3A) -> Vec<[Vec3; 2]> {
 /// * `eye` - Where the user looks from, with perspective.
 /// * `direction` - Where they look, without perspective.
 fn outline(mesh: &EditMesh, eye: Option<Vec3>, direction: Vec3) -> Vec<[Vec3; 2]> {
-    let topology = Topology::new(mesh);
-    let looks_at_eye = |face: u32| {
-        let way = eye.map_or(direction, |eye| mesh.face_center(face) - eye);
-        mesh.face_area_normal(face).dot(way) < 0.0
-    };
-    let is_seen: Vec<_> = (0..mesh.count(Domain::Face) as u32)
-        .map(looks_at_eye)
-        .collect();
-    let edges = (0..).zip(mesh.edges()).filter(|(edge, _)| {
-        let mut faces = topology
-            .edge_faces(*edge)
-            .map(|face| is_seen[face as usize]);
-        match (faces.next(), faces.next(), faces.next()) {
-            (Some(one), Some(other), None) => one != other,
-            _ => true,
+    let mut turns = vec![0_i32; mesh.count(Domain::Edge)];
+    for (index, face) in (0..).zip(mesh.faces()) {
+        let way = eye.map_or(direction, |eye| mesh.face_center(index) - eye);
+        let is_seen = mesh.face_area_normal(index).dot(way) < 0.0;
+        for (vertex, edge) in face.vertices().zip(face.edges()) {
+            let is_forwards = mesh.edges()[edge as usize][0] == vertex;
+            turns[edge as usize] += if is_forwards == is_seen { 1 } else { -1 };
         }
+    }
+    let lines = mesh.edges().iter().zip(turns).flat_map(|(ends, turns)| {
+        let [a, b] = ends.map(|end| mesh.position(end));
+        let line = if turns > 0 { [a, b] } else { [b, a] };
+        (0..turns.abs()).map(move |_| line)
     });
-    let lines = edges.map(|(_, ends)| ends.map(|end| mesh.position(end)));
     lines.collect()
 }
 
@@ -92,13 +89,13 @@ mod tests {
     #[test]
     fn a_cube_has_a_square_around_it() {
         let front = outline(&cube(), None, Vec3::NEG_Z);
-        assert_eq!(front.len(), 4);
+        assert_eq!(front.len(), 8);
         let eye = Some(Vec3::Z * 5.0);
         let seen = outline(&cube(), eye, Vec3::NEG_Z);
-        assert_eq!(seen.len(), 4);
+        assert_eq!(seen.len(), 8);
         assert!(seen.iter().flatten().all(|end| end.z == 1.0));
         let corner = outline(&cube(), Some(Vec3::splat(5.0)), Vec3::NEG_ONE);
-        assert_eq!(corner.len(), 6);
+        assert_eq!(corner.len(), 12);
     }
 
     #[test]

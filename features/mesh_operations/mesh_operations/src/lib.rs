@@ -19,6 +19,7 @@ mod fill;
 mod hull;
 mod inset;
 mod intersect;
+mod into_face;
 mod knife;
 mod loops;
 mod marks;

@@ -3,7 +3,7 @@
 use crate::area::Mode;
 use crate::cursor_tool::{self, is_for_cursor};
 use crate::drag::Followed;
-use crate::edit_mode::{DOMAINS, edit, start_first};
+use crate::edit_mode::{DOMAINS, edit, first_possible, start};
 use crate::hint::show_motion;
 use crate::keys::{self, is_pressed};
 use crate::mesh_actions::SetMode;
@@ -215,9 +215,12 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         show_motion(ui, ctx, drag.motion(), drag.label(), drag.place(), None);
         state.object_drag = drag.follow(ui, ctx, steps, settings.is_local);
     }
-    if let Some(drag) = state.drag.take_if(|drag| is_pressed(ui, drag.again())) {
-        let (edited, operations) = drag.give_up(ctx);
-        start_first(ui, ctx, state, &edited, operations);
+    let again = state.drag.as_ref();
+    let again = again.filter(|drag| is_pressed(ui, drag.again()));
+    let again = again.and_then(|drag| first_possible(ctx, drag.next()));
+    if let Some((drag, choice)) = again.and_then(|choice| Some((state.drag.take()?, choice))) {
+        let edited = drag.give_up(ctx);
+        start(ui, ctx, state, &edited, choice);
     } else if let Some(drag) = state.drag.take() {
         let (motion, label) = (drag.motion(), drag.label());
         show_motion(ui, ctx, motion, label, drag.place(), drag.error());

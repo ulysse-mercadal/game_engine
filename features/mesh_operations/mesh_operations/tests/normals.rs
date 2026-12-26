@@ -287,7 +287,11 @@ fn a_direction_survives_all_that_cuts_and_joins_faces() {
         inset.apply(&face),
         up.apply(&pulled),
         decimate.apply(&triangles),
-        Symmetrize::default().apply(
+        Symmetrize {
+            keeps: Half::Above,
+            ..Symmetrize::default()
+        }
+        .apply(
             &SetNormals {
                 direction: Vec3::Y + Vec3::Z,
             }

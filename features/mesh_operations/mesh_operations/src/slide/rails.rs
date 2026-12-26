@@ -1,25 +1,45 @@
 //! The ways on both sides of lines of edges.
 
 use super::Glide;
+use crate::into_face::{IntoFace, along_edge, into_face};
 use crate::loops::Chain;
 use edit_mesh_types::{EditMesh, Topology};
 use glam::Vec3;
 
 /// Where a vertex of a line can go, on each side of it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Rails {
     vertex: u32,
     sides: [Rail; 2],
 }
 
-/// One way. It has no length if there is nothing on this side.
-#[derive(Clone, Copy, Debug, Default)]
-struct Rail {
-    edge: Option<u32>,
-    way: Vec3,
+/// The mean of some ways. It has no length if there is none.
+#[derive(Clone, Debug, Default)]
+pub struct Rail {
+    pub way: Vec3,
+    /// Each of these ways, on every face that has it.
+    pub parts: Vec<Vec<IntoFace>>,
+}
+
+impl Rail {
+    /// The mean of these ways.
+    ///
+    /// # Arguments
+    ///
+    /// * `parts` - Each way, on every face that has it.
+    pub fn new(parts: Vec<Vec<IntoFace>>) -> Self {
+        let ways = parts.iter().filter_map(|part| Some(part.first()?.way));
+        let way = ways.sum::<Vec3>() / parts.len().max(1) as f32;
+        Self { way, parts }
+    }
 }
 
 impl Rails {
+    /// The vertex that has these ways.
+    pub fn vertex(&self) -> u32 {
+        self.vertex
+    }
+
     /// How far the vertex can go on a side.
     ///
     /// # Arguments
@@ -40,11 +60,9 @@ impl Rails {
     ///
     /// * `slide` - From -1, the end of the second side, to 1, the end of the first one.
     pub fn at(&self, slide: f32) -> Glide {
-        let rail = self.sides[usize::from(slide < 0.0)];
         Glide {
             vertex: self.vertex,
-            edge: rail.edge,
-            way: rail.way * slide.abs(),
+            rail: self.sides[usize::from(slide < 0.0)].clone(),
             part: slide.abs(),
         }
     }
@@ -85,17 +103,17 @@ pub fn all_rails(mesh: &EditMesh, topology: &Topology, lines: &[Chain]) -> Vec<R
     all
 }
 
+/// What a face has beside a line, at one of its vertices.
+struct Beside {
+    /// The edge that leaves the line. `None` if the face has the line on both sides of the vertex: the
+    /// way then goes inside of it.
+    edge: Option<u32>,
+    ways: Vec<IntoFace>,
+}
+
 struct Walk<'a> {
     mesh: &'a EditMesh,
     topology: &'a Topology,
-}
-
-/// What a face has beside a line, at one of its vertices.
-enum Beside {
-    /// An edge that leaves the line.
-    Edge(u32),
-    /// The face has the line on both sides of the vertex. This way goes inside of it.
-    Inside(Vec3),
 }
 
 impl Walk<'_> {
@@ -135,25 +153,9 @@ impl Walk<'_> {
             before.and_then(|other| self.beside([other, vertex], vertex, is_backwards, around)),
             after.and_then(|other| self.beside([vertex, other], vertex, is_backwards, around)),
         ];
-        let ways = sides.iter().flatten().map(|beside| match beside {
-            Beside::Edge(edge) => self.way(*edge, vertex),
-            Beside::Inside(way) => *way,
-        });
-        let count = sides.iter().flatten().count().max(1) as f32;
-        let edges = sides.iter().flatten().map(|beside| match beside {
-            Beside::Edge(edge) => Some(*edge),
-            Beside::Inside(_) => None,
-        });
-        let mut edges = edges.collect::<Vec<_>>();
-        edges.dedup();
-        let edge = match edges[..] {
-            [edge] => edge,
-            _ => None,
-        };
-        Rail {
-            edge,
-            way: ways.sum::<Vec3>() / count,
-        }
+        let mut parts: Vec<_> = sides.into_iter().flatten().collect();
+        parts.dedup_by_key(|part| part.edge);
+        Rail::new(parts.into_iter().map(|part| part.ways).collect())
     }
 
     /// What the face on one side of an edge of the line has beside a vertex.
@@ -181,34 +183,23 @@ impl Walk<'_> {
         let start = corners.into_iter();
         let mut start = start.filter(|it| self.mesh.corner_vertex(next(*it)) == to);
         let start = start.next()?;
-        let (edge_corner, other) = match vertex == from {
-            true => {
-                let before = self.topology.previous(start);
-                (before, before)
-            }
-            false => (next(start), next(next(start))),
+        let before = self.topology.previous(start);
+        let (corner, edge_corner, other) = match vertex == from {
+            true => (start, before, before),
+            false => (next(start), next(start), next(next(start))),
         };
         let other = self.mesh.corner_vertex(other);
-        if !around.contains(&Some(other)) {
-            return Some(Beside::Edge(self.mesh.corner_edge(edge_corner)));
+        if around.contains(&Some(other)) {
+            let way = into_face(self.mesh, self.topology, corner);
+            return Some(Beside {
+                edge: None,
+                ways: way.into_iter().collect(),
+            });
         }
-        let own = self.mesh.position(vertex);
-        let ways = around
-            .iter()
-            .flatten()
-            .map(|it| self.mesh.position(*it) - own);
-        Some(Beside::Inside(ways.sum()))
-    }
-
-    /// The way along an edge.
-    ///
-    /// # Arguments
-    ///
-    /// * `edge` - The edge.
-    /// * `vertex` - Where to start from.
-    fn way(&self, edge: u32, vertex: u32) -> Vec3 {
-        let [a, b] = self.mesh.edges()[edge as usize];
-        let other = if a == vertex { b } else { a };
-        self.mesh.position(other) - self.mesh.position(vertex)
+        let edge = self.mesh.corner_edge(edge_corner);
+        Some(Beside {
+            edge: Some(edge),
+            ways: along_edge(self.mesh, self.topology, edge, vertex),
+        })
     }
 }

@@ -1,11 +1,13 @@
 use crate::common::{selected, with_selection};
-use crate::fill::{is_face, rings, turned_like_neighbors};
-use crate::plane::{Plane, cut_along};
+use crate::fill::{is_face, rings_of, turned_like_neighbors};
+use crate::patchwork::Around;
+use crate::plane::{Plane, cut_along, without_side};
+use crate::slice::{Lines, slice};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{Kept, Selection};
+use mesh_tools_types::{FlatFace, Selection};
 use modeling_types::{Operation, OperationError};
 use std::collections::HashSet;
 
@@ -17,7 +19,7 @@ pub struct Bisect {
     pub point: Vec3,
     /// The direction that the plane looks to. Its length does not matter.
     pub normal: Vec3,
-    /// Closes the shape where a side is taken away.
+    /// Fills the shape where it is cut.
     pub fills: bool,
     /// Takes away what is behind the plane.
     pub clears_behind: bool,
@@ -56,7 +58,10 @@ impl Operation for Bisect {
         let cut = cut_along(mesh, &selection, plane).mesh;
         let near = plane.near.max(cut_error(mesh));
         let plane = Plane { near, ..plane };
-        let mesh = self.kept(&cut, plane);
+        let away = |vertex: u32| plane.away(cut.position(vertex));
+        let mesh = without_side(&cut, away, |away| {
+            (self.clears_front && away > 0.0) || (self.clears_behind && away < 0.0)
+        });
         let on_plane = |vertex: u32| plane.away(mesh.position(vertex)) == 0.0;
         let was_selected = Selection::of(&mesh).vertices;
         let line = Selection::of_edges(&mesh, |edge| {
@@ -75,40 +80,6 @@ impl Operation for Bisect {
     }
 }
 
-impl Bisect {
-    /// The mesh without what is selected on the sides that leave.
-    ///
-    /// # Arguments
-    ///
-    /// * `mesh` - The mesh, where nothing goes through the plane.
-    /// * `plane` - The plane.
-    fn kept(&self, mesh: &EditMesh, plane: Plane) -> EditMesh {
-        let selection = Selection::of(mesh);
-        let leaves = |vertices: &mut dyn Iterator<Item = u32>| {
-            let away = vertices.map(|vertex| plane.away(mesh.position(vertex)));
-            let farthest = away.max_by(|a, b| a.abs().total_cmp(&b.abs()));
-            farthest.is_some_and(|away| {
-                (self.clears_front && away > 0.0) || (self.clears_behind && away < 0.0)
-            })
-        };
-        let vertices = (0..).zip(&selection.vertices);
-        let edges = mesh.edges().iter().zip(&selection.edges);
-        let faces = mesh.faces().zip(&selection.faces);
-        let kept = Kept {
-            vertices: vertices
-                .map(|(vertex, takes)| !takes || !leaves(&mut [vertex].into_iter()))
-                .collect(),
-            edges: edges
-                .map(|(ends, takes)| !takes || !leaves(&mut ends.iter().copied()))
-                .collect(),
-            faces: faces
-                .map(|(face, takes)| !takes || !leaves(&mut face.vertices()))
-                .collect(),
-        };
-        kept.with_needs(mesh).of(mesh)
-    }
-}
-
 /// How far from the plane a cut can be, because numbers are rounded.
 ///
 /// # Arguments
@@ -122,7 +93,8 @@ fn cut_error(mesh: &EditMesh) -> f32 {
     places.fold(0.0, f32::max) * 1e-6
 }
 
-/// The mesh with a face in each closed line of the cut that has nothing on one side.
+/// The mesh with a face in each closed line of the cut. Lines that are inside of another one are holes
+/// in its face, and those inside of a hole have their own face again.
 ///
 /// # Arguments
 ///
@@ -132,22 +104,23 @@ fn filled(mesh: &EditMesh, line: &Selection) -> EditMesh {
     let topology = Topology::new(mesh);
     let mut builder = MeshBuilder::new(mesh);
     builder.copy_all(|place| place);
-    let rings = rings(mesh, &topology, line).into_iter();
-    let rings = rings.filter(|ring| !is_face(mesh, &topology, ring));
-    for ring in rings {
-        let around: HashSet<_> = ring.iter().copied().collect();
-        let corner = |vertex: u32| {
-            let corners = topology.vertex_corners(vertex).iter().copied();
-            let mut beside = corners.filter(|corner| {
-                let face = mesh.face(topology.corner_face(*corner));
-                face.vertices().filter(|it| around.contains(it)).count() > 1
-            });
-            beside.next().map_or(Mix::nothing(), Mix::copy)
-        };
-        let face = topology.vertex_faces(ring[0]).next();
-        let ring = turned_like_neighbors(mesh, &topology, ring).into_iter();
-        let corners: Vec<_> = ring.map(|vertex| (vertex, corner(vertex))).collect();
-        builder.face(corners, face.map_or(Mix::nothing(), Mix::copy));
+    let rings = rings_of(mesh, line.elements(Domain::Edge));
+    let flat: Vec<_> = rings.iter().map(|ring| flat_ring(mesh, ring)).collect();
+    let is_inside = |ring: usize, other: usize| {
+        let start = mesh.position(rings[ring][0]);
+        ring != other && flat[other].contains(flat[other].flatten(start))
+    };
+    let around = |ring: usize| (0..rings.len()).filter(move |other| is_inside(ring, *other));
+    let depth: Vec<_> = (0..rings.len()).map(|ring| around(ring).count()).collect();
+    for ring in (0..rings.len()).filter(|ring| depth[*ring].is_multiple_of(2)) {
+        let holes = 0..rings.len();
+        let holes = holes.filter(|hole| depth[*hole] == depth[ring] + 1 && is_inside(*hole, ring));
+        let holes: Vec<_> = holes.map(|hole| &*rings[hole]).collect();
+        let is_there = holes.is_empty() && is_face(mesh, &topology, &rings[ring]);
+        if !is_there {
+            let ring = turned_like_neighbors(mesh, &topology, rings[ring].clone());
+            add_face(mesh, &topology, &mut builder, &ring, &holes);
+        }
     }
     let count = mesh.count(Domain::Edge);
     let mesh = builder.finish();
@@ -155,4 +128,67 @@ fn filled(mesh: &EditMesh, line: &Selection) -> EditMesh {
         (edge as usize) < count && line.edges[edge as usize]
     });
     with_selection(mesh, &selection)
+}
+
+/// Adds a face that can have holes. It is then in several parts, or with a link to each hole.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh that is copied.
+/// * `topology` - The topology of `mesh`.
+/// * `builder` - What gets the face.
+/// * `ring` - The vertices around the face.
+/// * `holes` - Those around each hole.
+fn add_face(
+    mesh: &EditMesh,
+    topology: &Topology,
+    builder: &mut MeshBuilder,
+    ring: &[u32],
+    holes: &[&[u32]],
+) {
+    let on_line: HashSet<_> = holes.iter().copied().chain([ring]).flatten().collect();
+    let corner = |vertex: u32| {
+        let corners = topology.vertex_corners(vertex).iter().copied();
+        let mut beside = corners.filter(|corner| {
+            let face = mesh.face(topology.corner_face(*corner));
+            face.vertices().filter(|it| on_line.contains(it)).count() > 1
+        });
+        beside.next().map_or(Mix::nothing(), Mix::copy)
+    };
+    let mut lines = Lines::default();
+    for hole in holes {
+        let sides = hole.iter().zip(hole.iter().cycle().skip(1));
+        sides.for_each(|(a, b)| lines.add([*a, *b]));
+    }
+    let flat = flat_ring(mesh, ring);
+    let around = ring.iter().map(|vertex| (*vertex, corner(*vertex)));
+    let place = |vertex: u32| flat.flatten(mesh.position(vertex));
+    let of_hole = |part: &Around| holes.iter().any(|hole| is_ring(part, hole));
+    let parts = slice(&flat, around.collect(), lines, place).into_iter();
+    let face = topology.vertex_faces(ring[0]).next();
+    for part in parts.filter(|part| !of_hole(part)) {
+        let corners = part.into_iter().map(|(vertex, _)| (vertex, corner(vertex)));
+        builder.face(corners, face.map_or(Mix::nothing(), Mix::copy));
+    }
+}
+
+/// Whether a part of a face is the inside of a hole.
+///
+/// # Arguments
+///
+/// * `part` - The corners of the part.
+/// * `hole` - The vertices around the hole.
+fn is_ring(part: &Around, hole: &[u32]) -> bool {
+    part.len() == hole.len() && part.iter().all(|(vertex, _)| hole.contains(vertex))
+}
+
+/// A closed line, as it is seen from its front.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `ring` - The vertices of the line.
+fn flat_ring(mesh: &EditMesh, ring: &[u32]) -> FlatFace {
+    let points = ring.iter().map(|vertex| mesh.position(*vertex));
+    FlatFace::new(&points.collect::<Vec<_>>())
 }

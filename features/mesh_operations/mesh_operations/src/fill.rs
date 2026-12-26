@@ -67,9 +67,21 @@ impl Operation for Fill {
 /// * `topology` - The topology of `mesh`.
 /// * `selection` - What is selected.
 pub(crate) fn rings(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> Vec<Vec<u32>> {
-    let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
     let edges = selection.elements(Domain::Edge);
-    for edge in edges.filter(|edge| topology.edge_corners(*edge).len() < 2) {
+    let has_room = |edge: &u32| topology.edge_corners(*edge).len() < 2;
+    rings_of(mesh, edges.filter(has_room))
+}
+
+/// The closed lines of some edges. Those that do not close are left out, and those with a vertex that
+/// has more than two of these edges.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `edges` - The edges.
+pub(crate) fn rings_of(mesh: &EditMesh, edges: impl Iterator<Item = u32>) -> Vec<Vec<u32>> {
+    let mut next: HashMap<u32, Vec<u32>> = HashMap::new();
+    for edge in edges {
         let [a, b] = mesh.edges()[edge as usize];
         next.entry(a).or_default().push(b);
         next.entry(b).or_default().push(a);
