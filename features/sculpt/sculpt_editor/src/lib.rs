@@ -5,6 +5,7 @@ mod brush_panel;
 mod brushes_panel;
 mod cursor;
 mod hand;
+mod plane;
 mod sculptor;
 mod settings;
 mod target;

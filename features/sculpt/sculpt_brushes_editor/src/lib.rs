@@ -1,13 +1,14 @@
 //! The brushes that sculpt.
 
 mod pull;
+mod shared;
 mod smooth;
 mod volume;
 
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
-use sculpt_editor_types::SculptBrushes;
+use sculpt_editor_types::{SculptBrushKind, SculptBrushes};
 
 #[derive(Default)]
 struct SculptBrushesEditor;
@@ -21,8 +22,14 @@ impl EditorPlugin for SculptBrushesEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
-        for brush in volume::ALL.iter().chain(&smooth::ALL).chain(&pull::ALL) {
-            registrar.provide::<SculptBrushes>(Box::new(*brush));
+        for (order, brush) in (0..).zip(brushes()) {
+            registrar.provide::<SculptBrushes>(Box::new(SculptBrushKind { order, ..brush }));
         }
     }
+}
+
+/// Every brush, in the order of the panel.
+pub fn brushes() -> impl Iterator<Item = SculptBrushKind> {
+    let all = volume::ALL.into_iter().chain(smooth::ALL);
+    all.chain(pull::ALL)
 }

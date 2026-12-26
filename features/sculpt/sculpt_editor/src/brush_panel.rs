@@ -1,16 +1,17 @@
+use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings};
 use crate::target::{Missing, Target};
 use editor_api::egui::{Pos2, ScrollArea, Sense, Shape, Stroke, Ui, vec2};
 use editor_api::ui_kit::{
-    Block, Button, ButtonKind, Icon, Number, Property, Theme, axis_toggles, caption, choice,
-    number, segments, tr,
+    Block, Button, ButtonKind, Icon, Number, Property, Theme, axis_toggles, caption, check_row,
+    choice, number, segments, tr,
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
 use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{FalloffShape, RADIUS, falloffs};
-use sculpt_editor_types::SculptBrushKind;
-use sculpt_types::Reach;
+use sculpt_editor_types::{OwnUnit, SculptBrushKind};
+use sculpt_types::{Footprint, Reach};
 
 /// The settings of the current brush.
 pub struct BrushPanel;
@@ -40,7 +41,19 @@ impl Panel for BrushPanel {
                 brush_fields(ui, &kind, settings);
             });
             Block::new(id.with("falloff"), Icon::Curve, tr("Falloff")).show(ui, |ui| {
-                falloff_fields(ui, ctx.extensions, settings.of_mut(&kind));
+                let own = settings.of_mut(&kind);
+                falloff_fields(ui, ctx.extensions, own);
+                border_fields(ui, &kind, own);
+            });
+            if !kind.own.is_empty() {
+                Block::new(id.with("own"), Icon::Options, tr("Only this brush")).show(ui, |ui| {
+                    own_fields(ui, &kind, settings.of_mut(&kind));
+                });
+            }
+            let title = tr("Plane and normal");
+            let block = Block::new(id.with("plane"), Icon::AlongNormals, title);
+            block.closed("").show(ui, |ui| {
+                plane::fields(ui, &mut settings.of_mut(&kind).plane);
             });
             Block::new(id.with("symmetry"), Icon::Symmetry, tr("Symmetry")).show(ui, |ui| {
                 symmetry_field(ui, &mut settings.symmetry);
@@ -81,11 +94,6 @@ fn missing_field(ui: &mut Ui, ctx: &mut PanelContext, missing: Missing) {
 /// * `kind` - The brush.
 /// * `settings` - What the user chose.
 fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettings) {
-    let level = Number {
-        range: 0.0..=1.0,
-        has_gauge: true,
-        ..Number::default()
-    };
     let size = Number {
         range: f64::from(*RADIUS.start())..=f64::from(*RADIUS.end()),
         decimals: 0,
@@ -102,7 +110,7 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
     };
     number_field(ui, tr("Radius"), &mut settings.radius, &size);
     let own = settings.of_mut(kind);
-    number_field(ui, tr("Strength"), &mut own.strength, &level);
+    number_field(ui, tr("Strength"), &mut own.strength, &level());
     if let Some(ways) = kind.ways {
         let label = tr("Way");
         let current = usize::from(own.is_inverted);
@@ -111,7 +119,8 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
             own.is_inverted = chosen == 1;
         }
     }
-    if kind.reach == Reach::Below {
+    number_field(ui, tr("Smoothing"), &mut own.smoothing, &level());
+    if kind.reach != Reach::Start {
         let mut percent = own.spacing * 100.0;
         number_field(ui, tr("Spacing"), &mut percent, &spacing);
         own.spacing = percent / 100.0;
@@ -136,6 +145,58 @@ fn falloff_fields(ui: &mut Ui, extensions: &Extensions, own: &mut BrushSettings)
     let field = |ui: &mut Ui| choice(ui, label, Some(tr(current.label)), &names);
     if let Some(chosen) = Property::new(label).show(ui, field).0 {
         own.falloff = all[chosen].id.to_owned();
+    }
+}
+
+/// What is in the brush.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `kind` - The brush.
+/// * `own` - What the user chose for it.
+fn border_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings) {
+    if kind.footprint == Footprint::Ball {
+        let label = tr("Footprint");
+        let names = ["Ball", "Circle"].map(tr);
+        let current = usize::from(own.is_circle);
+        let field = |ui: &mut Ui| segments(ui, label, current, &names);
+        if let Some(chosen) = Property::new(label).show(ui, field).0 {
+            own.is_circle = chosen == 1;
+        }
+    }
+    number_field(ui, tr("Hardness"), &mut own.hardness, &level());
+    let label = tr("Front only");
+    own.is_front_only ^= switch(ui, label, own.is_front_only);
+}
+
+/// What the other brushes do not have.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `kind` - The brush.
+/// * `own` - What the user chose for it.
+fn own_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings) {
+    for (setting, value) in kind.own.iter().zip(&mut own.own) {
+        let [lowest, highest] = setting.limits.map(f64::from);
+        let options = Number {
+            range: lowest..=highest,
+            has_gauge: setting.unit != OwnUnit::Length,
+            decimals: if setting.unit == OwnUnit::Angle { 0 } else { 2 },
+            speed: if setting.unit == OwnUnit::Angle {
+                1.0
+            } else {
+                0.01
+            },
+            unit: match setting.unit {
+                OwnUnit::Share => "",
+                OwnUnit::Length => "m",
+                OwnUnit::Angle => "°",
+            },
+            ..Number::default()
+        };
+        number_field(ui, tr(setting.label), value, &options);
     }
 }
 
@@ -176,6 +237,27 @@ fn symmetry_field(ui: &mut Ui, symmetry: &mut [bool; 3]) {
     }
 }
 
+/// A number from 0 to 1.
+pub fn level() -> Number {
+    Number {
+        range: 0.0..=1.0,
+        has_gauge: true,
+        ..Number::default()
+    }
+}
+
+/// Something that is on or off. Returns whether the user clicked it.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `label` - Its name.
+/// * `is_on` - Whether it is on.
+pub fn switch(ui: &mut Ui, label: &str, is_on: bool) -> bool {
+    let field = |ui: &mut Ui| check_row(ui, label, is_on);
+    Property::new(label).show(ui, field).0
+}
+
 /// A number that the user can change.
 ///
 /// # Arguments
@@ -184,7 +266,7 @@ fn symmetry_field(ui: &mut Ui, symmetry: &mut [bool; 3]) {
 /// * `label` - Its name.
 /// * `value` - The number.
 /// * `options` - Its limits.
-fn number_field(ui: &mut Ui, label: &str, value: &mut f32, options: &Number) {
+pub fn number_field(ui: &mut Ui, label: &str, value: &mut f32, options: &Number) {
     let field = |ui: &mut Ui| number(ui, label, f64::from(*value), options);
     if let Some(edited) = Property::new(label).show(ui, field).0 {
         *value = edited.value as f32;

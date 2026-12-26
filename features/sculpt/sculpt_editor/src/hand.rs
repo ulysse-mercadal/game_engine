@@ -41,6 +41,10 @@ struct Active {
     start: Cursor,
     /// The same on the screen.
     pressed: Pos2,
+    /// Where the mouse was the last time.
+    last: Pos2,
+    /// How far it turned around the start, in radians.
+    turn: f32,
     /// Between two times that it touches the surface, in points.
     step: f32,
     /// The vertices that changed since the last frame.
@@ -208,14 +212,14 @@ impl Hand<'_, '_> {
         let Some((kind, cursor)) = kind.zip(hit) else {
             return;
         };
-        let settings = self.settings.of(&kind);
+        let mut settings = self.settings.of(&kind);
+        settings.is_inverted ^= modifiers.command;
         let symmetry = self.settings.symmetry;
-        let is_opposite = modifiers.command != settings.is_inverted;
-        let brush = settings.held(&kind, self.ctx.extensions, is_opposite, symmetry);
+        let extensions = self.ctx.extensions;
+        let brush = settings.held(&kind, extensions, &self.target.space, symmetry);
         let mut action = Sculpt::new(self.target.object, &kind, &settings, symmetry);
-        let falloff = settings.falloff(self.ctx.extensions);
+        let falloff = settings.falloff(extensions);
         action.falloff = falloff.map(|shape| shape.id.to_owned());
-        action.is_inverted = is_opposite;
         action.eye = Some(self.ctx.projection.eye_place().unwrap_or_else(|| {
             let ray = self.ctx.projection.ray(place);
             cursor.center - ray.direction * FAR
@@ -229,6 +233,8 @@ impl Hand<'_, '_> {
             trail: BrushPath::default(),
             start: cursor,
             pressed: place,
+            last: place,
+            turn: 0.0,
             step: self.settings.radius * 2.0 * settings.spacing,
             changed: Vec::new(),
             frame: ui.ctx().cumulative_frame_nr(),
@@ -274,16 +280,33 @@ impl Hand<'_, '_> {
         };
         match active.reach {
             Reach::Start => self.drag(&mut active, place),
-            Reach::Below => {
+            Reach::Below | Reach::Along => {
                 for mark in active.trail.go_to(Vec2::new(place.x, place.y), active.step) {
-                    let cursor = self.cursor(Pos2::new(mark.center.x, mark.center.y));
-                    if let Some(cursor) = cursor {
-                        self.touch(&mut active, cursor.center, cursor.radius);
+                    let place = Pos2::new(mark.center.x, mark.center.y);
+                    if let Some((center, radius)) = self.below(&active, place) {
+                        self.touch(&mut active, center, radius);
                     }
                 }
             }
         }
         self.sculpting.stroke = Some(active);
+    }
+
+    /// Where a brush that follows the surface or its own way is, then its size there. `None` if it is beside the
+    /// surface.
+    ///
+    /// # Arguments
+    ///
+    /// * `active` - The stroke.
+    /// * `place` - Where it is on the screen.
+    fn below(&mut self, active: &Active, place: Pos2) -> Option<(Vec3, f32)> {
+        if active.reach == Reach::Below {
+            let cursor = self.cursor(place)?;
+            return Some((cursor.center, cursor.radius));
+        }
+        let start = active.start;
+        let center = self.ctx.projection.level_with(place, start.center)?;
+        Some((center, start.radius))
     }
 
     /// Takes along what the brush touched first, at the same distance from the eye.
@@ -302,6 +325,9 @@ impl Hand<'_, '_> {
         if active.action.points.is_empty() {
             self.touch(active, from, start.radius);
         }
+        active.turn += turn_between(active.pressed, [active.last, place]);
+        active.last = place;
+        active.action.turn = active.turn;
         active.action.points.truncate(1);
         active.action.radii.truncate(1);
         self.touch(active, center, start.radius);
@@ -383,7 +409,7 @@ impl Hand<'_, '_> {
     fn draw_brush(&mut self, ui: &Ui, kind: &SculptBrushKind, pointer: Pos2) {
         let strength = self.settings.of(kind).strength;
         let cursor = match &self.sculpting.stroke {
-            Some(active) if active.reach == Reach::Start => None,
+            Some(active) if active.reach != Reach::Below => None,
             _ => self.cursor(pointer),
         };
         let painter = ui.painter_at(self.ctx.view.rect);
@@ -392,4 +418,20 @@ impl Hand<'_, '_> {
             None => draw_circles(&painter, pointer, self.settings.radius, strength),
         }
     }
+}
+
+/// How far the mouse turned around a place, in radians, counterclockwise. Close to the place it does not count, as the
+/// smallest move would turn a lot.
+///
+/// # Arguments
+///
+/// * `center` - The place.
+/// * `ends` - Where the mouse was, then where it is.
+fn turn_between(center: Pos2, ends: [Pos2; 2]) -> f32 {
+    /// In points.
+    const CLOSE: f32 = 4.0;
+    let [from, to] = ends.map(|end| end - center);
+    let is_far = from.length().min(to.length()) > CLOSE;
+    let turn = -Vec2::new(from.x, from.y).angle_to(Vec2::new(to.x, to.y));
+    if is_far { turn } else { 0.0 }
 }

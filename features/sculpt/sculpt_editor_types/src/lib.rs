@@ -2,7 +2,7 @@
 
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
-use sculpt_types::{Reach, SculptEffect};
+use sculpt_types::{Dab, Footprint, Reach, SculptEffect, SculptPlane, SculptSample};
 
 engine_api::extension_point! {
     /// What the user can sculpt with.
@@ -22,10 +22,16 @@ pub struct SculptBrushKind {
     pub order: i32,
     pub effect: SculptEffect,
     pub reach: Reach,
+    /// [`Ball`](Footprint::Ball) lets the user choose a circle instead.
+    pub footprint: Footprint,
     /// See [`passes`](sculpt_types::SculptBrush::passes).
     pub passes: u32,
+    /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
+    pub reads_start: bool,
     /// The names of what it does and of the opposite, if it can do both.
     pub ways: Option<[&'static str; 2]>,
+    /// What only this brush has. The effect finds their values in [`own`](Dab::own).
+    pub own: &'static [OwnSetting],
     /// What the user finds first.
     pub defaults: SculptDefaults,
     /// Whether another brush becomes this one while Shift is held. Only one should.
@@ -42,6 +48,29 @@ pub struct BrushFamily {
     pub order: i32,
 }
 
+/// A number that only one brush has.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnSetting {
+    pub label: &'static str,
+    /// What the user finds first.
+    pub start: f32,
+    /// The smallest and the largest value.
+    pub limits: [f32; 2],
+    pub unit: OwnUnit,
+}
+
+/// What an [`OwnSetting`] measures.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OwnUnit {
+    /// A part of something.
+    #[default]
+    Share,
+    /// In meters for the user, and in the space of the mesh for the effect.
+    Length,
+    /// In degrees for the user, and in radians for the effect.
+    Angle,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SculptDefaults {
     /// From 0 to 1.
@@ -50,6 +79,56 @@ pub struct SculptDefaults {
     pub spacing: f32,
     /// Id of how it gets weaker from its center. Empty for the first one.
     pub falloff: &'static str,
+    /// See [`hardness`](sculpt_types::SculptBrush::hardness).
+    pub hardness: f32,
+    /// See [`smoothing`](sculpt_types::SculptBrush::smoothing).
+    pub smoothing: f32,
+    pub plane: SculptPlane,
+    /// Whether it does the second of its [`ways`](SculptBrushKind::ways).
+    pub is_inverted: bool,
+}
+
+impl SculptBrushKind {
+    /// A brush that does nothing yet, for the others to only say what they have that is not usual.
+    ///
+    /// # Arguments
+    ///
+    /// * `family` - Those that it is shown with.
+    pub const fn new(family: BrushFamily) -> Self {
+        /// Leaves the surface as it is.
+        const fn nothing(_: &SculptSample, _: &Dab) -> glam::Vec3 {
+            glam::Vec3::ZERO
+        }
+        Self {
+            id: "",
+            label: "",
+            help: "",
+            icon: Icon::Brush,
+            family,
+            order: 0,
+            effect: nothing,
+            reach: Reach::Below,
+            footprint: Footprint::Ball,
+            passes: 1,
+            reads_start: false,
+            ways: None,
+            own: &[],
+            defaults: SculptDefaults::USUAL,
+            is_quick: false,
+        }
+    }
+}
+
+impl SculptDefaults {
+    pub const USUAL: Self = Self {
+        strength: 0.5,
+        spacing: 0.1,
+        falloff: "brushes.smooth",
+        hardness: 0.0,
+        smoothing: 0.0,
+        plane: SculptPlane::USUAL,
+        is_inverted: false,
+    };
 }
 
 /// Every brush, by family, the first one to show first.
