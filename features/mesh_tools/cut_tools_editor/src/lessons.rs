@@ -1,5 +1,7 @@
 //! The examples that show how to use the tools.
 
+use editor_api::egui::Key;
+use editor_api::ui_kit::{KeyHelp, KeyPart};
 use modeling_editor_types::{Grab, Lesson};
 
 pub const KNIFE: Lesson = Lesson {
@@ -13,12 +15,36 @@ pub const KNIFE: Lesson = Lesson {
         ],
         is_dragged: false,
     },
-    lines: &[
-        "Click from point to point to draw the cut. It holds to the edges and the vertices.",
-        "Press Enter to cut, and Escape to give up.",
-        "A right click starts another line, and a double click ends on the first point.",
-        "Hold Shift for the middles of the edges, or Ctrl to go anywhere.",
-        "After the first point, C keeps regular angles, and Z cuts through the mesh.",
+    purpose: "Cuts from point to point",
+    keys: &[
+        KeyHelp {
+            keys: &[KeyPart::Shift],
+            effect: "Middle of the edges",
+        },
+        KeyHelp {
+            keys: &[KeyPart::Command],
+            effect: "Goes anywhere",
+        },
+        KeyHelp {
+            keys: &[KeyPart::Key(Key::C)],
+            effect: "Regular angles",
+        },
+        KeyHelp {
+            keys: &[KeyPart::Key(Key::Z)],
+            effect: "Cuts through the mesh",
+        },
+        KeyHelp {
+            keys: &[KeyPart::RightButton],
+            effect: "Starts another line",
+        },
+        KeyHelp {
+            keys: &[KeyPart::Key(Key::Enter)],
+            effect: "Makes the cut",
+        },
+        KeyHelp {
+            keys: &[KeyPart::Key(Key::Escape)],
+            effect: "Cancels",
+        },
     ],
     ..Lesson::PLAIN
 };
@@ -28,11 +54,10 @@ pub const BISECT: Lesson = Lesson {
         places: &[[-1.0, 0.25, 0.5], [1.1, 0.2, 0.5]],
         is_dragged: true,
     },
-    lines: &[
-        "Drag a line over what is selected. Select it before you take the tool.",
-        "The cut goes straight ahead, as you see it.",
-        "To remove a side or to fill the cut, use the settings of the tool.",
-        "Escape cancels.",
-    ],
+    purpose: "Cuts straight through",
+    keys: &[KeyHelp {
+        keys: &[KeyPart::Key(Key::Escape)],
+        effect: "Cancels",
+    }],
     ..Lesson::PLAIN
 };
