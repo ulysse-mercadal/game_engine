@@ -4,6 +4,7 @@ mod add;
 mod align;
 mod bevel;
 mod bisect;
+mod bridge;
 mod build;
 mod clean;
 mod common;
@@ -48,8 +49,9 @@ pub use add::{
     AddRoundCube, AddSphere, AddTorus, Placement,
 };
 pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
-pub use bevel::{BevelEdges, BevelVertices};
+pub use bevel::{BevelEdges, BevelVertices, BevelWidth};
 pub use bisect::{Bisect, SeenFrom};
+pub use bridge::Bridge;
 pub use build::{BuildFace, PlaceVertex, RemoveElement};
 pub use clean::{
     DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
@@ -62,13 +64,13 @@ pub use deform::{PushPull, Randomize, Shear, ToSphere};
 pub use delete::{Delete, Removed};
 pub use dissolve::Dissolve;
 pub use duplicate::{Duplicate, Split};
-pub use extrude::{Extrude, ExtrudeFaces};
+pub use extrude::{Extrude, ExtrudeEdges, ExtrudeFaces, ExtrudeVertices};
 pub use faces::{
     Beautify, ChangeDiagonal, ConnectPairs, Flip, GridFill, MakeConsistent, Poke, ReverseUvs,
     RotateEdge, RotateUvs, SolidifyFaces, SplitByEdges, TrianglesToQuads, Triangulate, Unsubdivide,
     WireframeFaces,
 };
-pub use fill::{Bridge, Fill};
+pub use fill::Fill;
 pub use hull::ConvexHull;
 pub use inset::Inset;
 pub use intersect::{CombineVolumes, Intersect};
@@ -168,6 +170,8 @@ impl LogicPlugin for MeshOperations {
             DissolveFlat,
             Duplicate,
             Extrude,
+            ExtrudeEdges,
+            ExtrudeVertices,
             ExtrudeAlongNormals,
             ExtrudeFaces,
             ExtrudeManifold,

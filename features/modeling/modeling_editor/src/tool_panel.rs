@@ -49,7 +49,8 @@ fn held_tool(ui: &mut Ui, ctx: &mut PanelContext) {
     let Some(tool) = found.next().or(tools.first()) else {
         return;
     };
-    let does = tool.operation(ctx.extensions, ctx.session);
+    let selects = ctx.session.get_or_default::<Modeling>().selects;
+    let does = tool.operation(ctx.extensions, ctx.session, selects);
     let does = does.filter(|_| work_on == WorkOn::Mesh || tool.look.draws_shapes);
     let (label, icon) = match &does {
         Some((shape, _)) if tool.look.draws_shapes => (
@@ -59,15 +60,49 @@ fn held_tool(ui: &mut Ui, ctx: &mut PanelContext) {
         _ => (tool.look.label, tool.look.icon),
     };
     Block::new(Id::unique("held tool"), icon, tr(label)).show(ui, |ui| {
+        let has_ways = work_on == WorkOn::Mesh && ways(ui, ctx, tool, does.as_ref());
         let has_settings = match (does, tool.own()) {
             (Some((does, id)), _) => operation(ui, ctx, &does, id),
             (None, Some(own)) if work_on == WorkOn::Mesh => selection(ui, ctx, own),
             _ => false,
         };
-        if !has_settings {
+        if !has_settings && !has_ways {
             caption(ui, tr("This tool has no settings."));
         }
     });
+}
+
+/// Lets the user choose what the tool does. Returns whether there is a choice.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `ctx` - What the editor gives to the panel.
+/// * `tool` - The tool.
+/// * `does` - What it does now.
+fn ways(
+    ui: &mut Ui,
+    ctx: &mut PanelContext,
+    tool: &Tool,
+    does: Option<&(Choice, &'static str)>,
+) -> bool {
+    let selects = ctx.session.get_or_default::<Modeling>().selects;
+    let ways: Vec<_> = tool
+        .ways(selects)
+        .iter()
+        .map(|way| way.entry.label)
+        .collect();
+    let Some((does, _)) = does.filter(|_| !ways.is_empty()) else {
+        return false;
+    };
+    let names: Vec<_> = ways.iter().map(|way| tr(way)).collect();
+    let label = tr("Method");
+    let field = |ui: &mut Ui| choice(ui, label, Some(tr(does.entry.label)), &names);
+    if let (Some(chosen), _) = Property::new(label).show(ui, field) {
+        let choices = ctx.session.get_or_default::<ToolChoices>();
+        choices.choose_way(tool.look.id, ways[chosen]);
+    }
+    true
 }
 
 /// The settings of the operation that a tool does, without those that the mouse gives. Returns whether there

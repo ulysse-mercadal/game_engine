@@ -3,11 +3,11 @@
 use crate::lessons;
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Modifiers};
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, KeyPart};
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{
-    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Target, fade_field,
-    menus, sections,
+    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Switch, Target,
+    fade_field, menus, sections,
 };
 
 /// The setting that changes what is around the selection.
@@ -18,6 +18,37 @@ pub const SYMMETRY: &str = "symmetry";
 
 /// The setting that merges what is moved with what is there.
 pub const MERGE_CLOSER_THAN: &str = "merge_closer_than";
+
+/// The tool that extrudes. The other ways to do it are choices in its panel.
+pub const EXTRUDE: &str = "mesh_operations.extrude";
+
+/// The tool that bevels, which edges and vertices share.
+const BEVEL: &str = "mesh_operations.bevel";
+
+const NO_OVERLAP: Switch = Switch::new(&[KeyPart::Key(Key::C)], "clamps", "Avoid overlaps");
+
+const BEVEL_KEYS: &[Switch] = &[
+    Switch::new(&[KeyPart::Key(Key::M)], "measured", "Measures otherwise"),
+    NO_OVERLAP,
+];
+
+const LOOP_KEYS: &[Switch] = &[
+    Switch::new(&[KeyPart::Key(Key::E)], "is_even", "Follow the loop beside"),
+    Switch::new(&[KeyPart::Key(Key::F)], "flips", "On the other side"),
+];
+
+const INSET_KEYS: &[Switch] = &[
+    Switch::new(&[KeyPart::Key(Key::I)], "each_face", "Each face alone"),
+    Switch::new(&[KeyPart::Key(Key::O)], "goes_out", "Around the selection"),
+    Switch::new(
+        &[KeyPart::Key(Key::B)],
+        "follows_borders",
+        "Along open borders",
+    ),
+];
+
+/// The tool that smooths, with two ways to do it.
+const SMOOTH: &str = "mesh_operations.smooth";
 
 /// How to show the operations that change the shape of a mesh.
 pub fn looks() -> Vec<OperationLook> {
@@ -47,6 +78,7 @@ pub fn looks() -> Vec<OperationLook> {
         OperationLook::new("mesh.triangulate")
             .entry(face("Triangulate").shortcut(Modifiers::COMMAND, Key::T)),
     ]);
+    looks.extend(extrude_parts());
     looks
 }
 
@@ -174,14 +206,8 @@ fn push() -> OperationLook {
 }
 
 fn extrude() -> OperationLook {
-    let tool = MeshToolLook::new(
-        "mesh_operations.extrude",
-        "Extrude",
-        Icon::Extrude,
-        &sections::BUILD,
-        10,
-    )
-    .taught_by(lessons::EXTRUDE);
+    let tool = MeshToolLook::new(EXTRUDE, "Extrude", Icon::Extrude, &sections::BUILD, 10)
+        .taught_by(lessons::EXTRUDE);
     let entry = OperationEntry::hidden("Extrude")
         .key(Key::E)
         .held_as(tool)
@@ -189,7 +215,31 @@ fn extrude() -> OperationLook {
         .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude")
         .field(length("offset", "Distance"))
+        .field(FieldLook::new("keeps_faces", "Keep the original faces"))
         .entry(entry.carries(Carried::Copy))
+        .entry(
+            OperationEntry::new("Extrude and keep the original faces", &menus::EXTRUDE)
+                .with("keeps_faces", true)
+                .only_for(Domain::Face)
+                .carries(Carried::Copy),
+        )
+}
+
+/// The edges of the selection without its faces, and its vertices without its edges.
+fn extrude_parts() -> [OperationLook; 2] {
+    [
+        ("mesh.extrude_edges", "Extrude the edges only"),
+        ("mesh.extrude_vertices", "Extrude the vertices only"),
+    ]
+    .map(|(operation, label)| {
+        let entry = OperationEntry::new(label, &menus::EXTRUDE)
+            .way_of(EXTRUDE)
+            .handle(MotionHandle::Pull)
+            .by_mouse(&["offset"]);
+        OperationLook::new(operation)
+            .field(length("offset", "Distance"))
+            .entry(entry.carries(Carried::Copy))
+    })
 }
 
 fn duplicate() -> OperationLook {
@@ -203,21 +253,27 @@ fn duplicate() -> OperationLook {
         )
 }
 
+/// Adds the axes that vertices can move along.
+///
+/// # Arguments
+///
+/// * `look` - The operation.
+fn with_axes(look: OperationLook) -> OperationLook {
+    let axes = [("x", "X"), ("y", "Y"), ("z", "Z")];
+    let axes = axes.map(|(name, label)| FieldLook::new(name, label));
+    let look = axes.into_iter().fold(look, OperationLook::field);
+    look.group("Axes", &["x", "y", "z"])
+}
+
 fn smooth() -> OperationLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
-    let tool = MeshToolLook::new(
-        "mesh_operations.smooth",
-        "Smooth out",
-        Icon::Smooth,
-        &sections::DEFORM,
-        10,
-    )
-    .taught_by(lessons::SMOOTH);
+    let tool = MeshToolLook::new(SMOOTH, "Smooth out", Icon::Smooth, &sections::DEFORM, 10)
+        .taught_by(lessons::SMOOTH);
     let held = OperationEntry::hidden("Smooth the vertices")
         .held_as(tool)
         .handle(MotionHandle::Size)
         .by_mouse(&["factor"]);
-    OperationLook::new("mesh.smooth")
+    with_axes(OperationLook::new("mesh.smooth"))
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
         .entry(held.follows_mouse())
@@ -225,8 +281,12 @@ fn smooth() -> OperationLook {
 
 fn smooth_in_place() -> OperationLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
-    let entry = OperationEntry::new("Smooth without shrinking", &menus::VERTEX_MORE);
-    OperationLook::new("mesh.smooth_in_place")
+    let entry = OperationEntry::new("Smooth without shrinking", &menus::VERTEX_MORE)
+        .way_of(SMOOTH)
+        .handle(MotionHandle::Size)
+        .by_mouse(&["factor"])
+        .follows_mouse();
+    with_axes(OperationLook::new("mesh.smooth_in_place"))
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
         .entry(entry)
@@ -284,25 +344,31 @@ fn bevel_fields(look: OperationLook) -> OperationLook {
 
 fn bevel_vertices() -> OperationLook {
     let keys = Modifiers::COMMAND.plus(Modifiers::SHIFT);
-    let entry = OperationEntry::new("Bevel vertices", &menus::VERTEX).shortcut(keys, Key::B);
-    bevel_fields(OperationLook::new("mesh.bevel_vertices")).entry(entry.follows_mouse())
+    let entry = OperationEntry::new("Bevel vertices", &menus::VERTEX)
+        .shortcut(keys, Key::B)
+        .way_of(BEVEL)
+        .handle(MotionHandle::Size)
+        .by_mouse(&["width"]);
+    bevel_fields(OperationLook::new("mesh.bevel_vertices"))
+        .entry(entry.switched_by(&[NO_OVERLAP]).follows_mouse())
 }
 
 fn bevel_edges() -> OperationLook {
-    let tool = MeshToolLook::new(
-        "mesh_operations.bevel",
-        "Chamfer",
-        Icon::Bevel,
-        &sections::BUILD,
-        30,
-    )
-    .taught_by(lessons::BEVEL);
+    let tool = MeshToolLook::new(BEVEL, "Chamfer", Icon::Bevel, &sections::BUILD, 30)
+        .taught_by(lessons::BEVEL);
     let entry = edge("Bevel edges")
         .shortcut(Modifiers::COMMAND, Key::B)
         .held_as(tool)
         .handle(MotionHandle::Size)
         .by_mouse(&["width"]);
-    bevel_fields(OperationLook::new("mesh.bevel_edges")).entry(entry.follows_mouse())
+    let measured = FieldLook::new("measured", "Measured width").variants(&[
+        ("Offset", "On each side"),
+        ("Width", "Across the cut"),
+        ("Depth", "As a depth"),
+    ]);
+    bevel_fields(OperationLook::new("mesh.bevel_edges"))
+        .field(measured)
+        .entry(entry.switched_by(BEVEL_KEYS).follows_mouse())
 }
 
 fn loop_cut() -> OperationLook {
@@ -319,6 +385,7 @@ fn loop_cut() -> OperationLook {
         .held_as(tool)
         .handle(MotionHandle::AlongEdge)
         .by_mouse(&["slide"]);
+    let smoothness = FieldLook::new("smoothness", "Smoothness").limits(0.0, 1.0);
     OperationLook::new("mesh.loop_cut")
         .field(FieldLook::new("edge", "Edge"))
         .field(FieldLook::new("cuts", "Cuts").limits(1.0, 500.0))
@@ -327,7 +394,15 @@ fn loop_cut() -> OperationLook {
                 .limits(-1.0, 1.0)
                 .decimals(3),
         )
-        .entry(entry.target(Target::Edge("edge")).follows_mouse())
+        .field(FieldLook::new("is_even", "Follow the loop beside"))
+        .field(FieldLook::new("flips", "On the other side"))
+        .field(smoothness.decimals(3))
+        .entry(
+            entry
+                .switched_by(LOOP_KEYS)
+                .target(Target::Edge("edge"))
+                .follows_mouse(),
+        )
 }
 
 fn subdivide() -> OperationLook {
@@ -339,8 +414,14 @@ fn subdivide() -> OperationLook {
 }
 
 fn bridge() -> OperationLook {
+    let smoothness = FieldLook::new("smoothness", "Smoothness").limits(0.0, 1.0);
+    let place = FieldLook::new("merges_at", "Merge at").limits(0.0, 1.0);
     OperationLook::new("mesh.bridge")
+        .field(FieldLook::new("cuts", "Cuts").limits(0.0, 500.0))
+        .field(smoothness.decimals(3))
         .field(FieldLook::new("twist", "Twist"))
+        .field(FieldLook::new("merges", "Merge both lines"))
+        .field(place.decimals(2))
         .entry(edge("Bridge"))
 }
 
@@ -362,11 +443,17 @@ fn inset() -> OperationLook {
         .field(length("thickness", "Thickness").at_least(0.0))
         .field(length("depth", "Depth"))
         .field(FieldLook::new("each_face", "Each face alone"))
-        .entry(entry.follows_mouse())
+        .field(FieldLook::new("goes_out", "Around the selection"))
+        .field(FieldLook::new("follows_borders", "Along open borders"))
+        .field(FieldLook::new("is_even", "Evenly"))
+        .entry(entry.switched_by(INSET_KEYS).follows_mouse())
 }
 
 fn extrude_faces() -> OperationLook {
-    let entry = face("Extrude each face").shortcut(Modifiers::ALT, Key::E);
+    let entry = OperationEntry::new("Extrude each face", &menus::EXTRUDE)
+        .way_of(EXTRUDE)
+        .handle(MotionHandle::Out)
+        .by_mouse(&["distance"]);
     OperationLook::new("mesh.extrude_faces")
         .field(length("distance", "Distance"))
         .entry(entry.only_for(Domain::Face).follows_mouse())

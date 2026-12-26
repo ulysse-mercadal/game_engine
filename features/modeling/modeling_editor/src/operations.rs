@@ -52,6 +52,18 @@ impl Choice {
         })
     }
 
+    /// The same, for the user to hold it as a tool.
+    ///
+    /// # Arguments
+    ///
+    /// * `tool` - The tool.
+    #[must_use]
+    pub fn as_tool(&self, tool: &MeshToolLook) -> Self {
+        let mut choice = self.clone();
+        choice.entry.tool = Some(tool.clone());
+        choice
+    }
+
     /// The same, with other settings to start with.
     ///
     /// # Arguments

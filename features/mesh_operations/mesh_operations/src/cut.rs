@@ -9,6 +9,9 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) const MAX_CUTS: u32 = 500;
 
+/// How close to the ends of an edge a line that follows another one can be, as a part of the edge.
+const CLOSEST: f32 = 0.001;
+
 /// Cuts the selected edges, and the faces between them, which can become round.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.subdivide")]
@@ -59,6 +62,12 @@ pub struct LoopCut {
     pub cuts: u32,
     /// From -1 to 1: how close the lines are to one end of the edges or to the other.
     pub slide: f32,
+    /// Keeps the same distance to the loop beside the line everywhere, to follow its shape. Only for a single line.
+    pub is_even: bool,
+    /// This distance is to the loop on the other side.
+    pub flips: bool,
+    /// How much the lines follow a round surface, as the one of a subdivision: 0 for flat faces.
+    pub smoothness: f32,
 }
 
 impl Default for LoopCut {
@@ -67,6 +76,9 @@ impl Default for LoopCut {
             edge: 0,
             cuts: 1,
             slide: 0.0,
+            is_even: false,
+            flips: false,
+            smoothness: 0.0,
         }
     }
 }
@@ -99,14 +111,29 @@ impl Operation for LoopCut {
         let edges = membership(mesh.count(Domain::Edge), is_flipped.keys().copied());
         let room = 1.0 / (cuts + 1) as f32;
         let slide = self.slide.clamp(-1.0, 1.0) * room;
-        let part = |edge, cut: u32| {
-            let part = (cut + 1) as f32 * room;
-            match is_flipped[&edge] {
-                true => part - slide,
-                false => part + slide,
-            }
+        let length = |edge: u32| {
+            let [a, b] = mesh.edges()[edge as usize].map(|end| mesh.position(end));
+            a.distance(b).max(f32::MIN_POSITIVE)
         };
-        let cut = cut_edges(mesh, &edges, cuts, part)?;
+        let first = length(self.edge);
+        let along = |edge, cut: u32| {
+            let part = (cut + 1) as f32 * room + slide;
+            let followed = match (self.is_even && cuts == 1, self.flips) {
+                (false, _) => return part,
+                (true, false) => part * first / length(edge),
+                (true, true) => 1.0 - (1.0 - part) * first / length(edge),
+            };
+            followed.clamp(CLOSEST, 1.0 - CLOSEST)
+        };
+        let part = |edge, cut: u32| match is_flipped[&edge] {
+            true => 1.0 - along(edge, cuts - 1 - cut),
+            false => along(edge, cut),
+        };
+        let cut = cut_and_shape(mesh, &edges, cuts, part, |builder| {
+            if self.smoothness != 0.0 {
+                make_round(builder, self.smoothness);
+            }
+        })?;
         let lines = membership(cut.mesh.count(Domain::Edge), cut.lines);
         let selection = Selection::of_edges(&cut.mesh, |edge| lines[edge as usize]);
         Ok(with_selection(cut.mesh, &selection))

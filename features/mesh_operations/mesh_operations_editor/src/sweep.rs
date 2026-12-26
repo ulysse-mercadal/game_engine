@@ -1,8 +1,8 @@
 //! What extrudes several times.
 
-use crate::change::length;
+use crate::change::{EXTRUDE, length};
 use editor_api::{FieldKind, FieldLook};
-use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
+use modeling_editor_types::{Given, MotionHandle, OperationEntry, OperationLook, menus};
 use std::f32::consts::TAU;
 
 /// How to show the operations that extrude the selection several times.
@@ -16,7 +16,10 @@ fn steps() -> FieldLook {
 }
 
 fn extrude_repeat() -> OperationLook {
-    let entry = OperationEntry::new("Repeat the extrusion", &menus::EXTRUDE);
+    let entry = OperationEntry::new("Repeat the extrusion", &menus::EXTRUDE)
+        .way_of(EXTRUDE)
+        .handle(MotionHandle::Pull)
+        .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude_repeat")
         .field(steps())
         .field(length("offset", "Distance"))

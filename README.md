@@ -323,6 +323,10 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - Ctrl and the right button extrude the selection to the mouse.
 - The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts. They stay for the
   next times.
+  Some tools have several methods there, such as `Extrude`: the whole selection, each face, along the normals, only the
+  edges. Alt+E opens the same list.
+- While the mouse moves, keys change these settings too, such as O to inset around the selection. The help of the tool
+  has them.
 - After an operation, a box in a corner of the view has its settings, such as how many times `Subdivide` cuts
   each edge, and how round the result is. Changing one does the operation again.
 - The other operations are in the lists over the view and in the menu of the right click:

@@ -12,7 +12,7 @@ use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
     Drawn, Given, Gizmo, Grab, Handle, HeldTool, Lesson, MeshTool, MeshToolLook, MeshTools,
-    MotionHandle, StartMotion, Target, ToolChoices,
+    MotionHandle, StartMotion, Switch, Target, ToolChoices,
 };
 use modeling_types::Gesture;
 use scene_editor_types::Projection;
@@ -84,6 +84,11 @@ impl<'a> Example<'a> {
         all.find(|keys| !keys.is_empty()).map_or(&[], Vec::as_slice)
     }
 
+    /// The keys that change the settings of its operation while the mouse moves.
+    pub fn switches(&self) -> &'static [Switch] {
+        self.choice.as_ref().map_or(&[], |it| it.entry.switches)
+    }
+
     /// What the mouse pulls. `None` if it is not there, or if the plugin of the operation is gone.
     ///
     /// # Arguments
@@ -100,7 +105,8 @@ impl<'a> Example<'a> {
         let forward = projection.forward();
         let is_ours = |handle: &Handle| {
             let is_for_it = handle.motion.operation == choice.look.id();
-            self.lesson.grab.is(handle) && (is_for_it || choice.entry.handle.is_some())
+            let is_grabbed = handles.len() == 1 || self.lesson.grab.is(handle);
+            is_grabbed && (is_for_it || choice.entry.handle.is_some())
         };
         let near = handles.iter().enumerate();
         let near = near.filter(|(_, handle)| is_ours(handle));

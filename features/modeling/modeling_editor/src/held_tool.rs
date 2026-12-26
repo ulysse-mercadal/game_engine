@@ -7,6 +7,7 @@ use crate::operations::{Choice, choices, look};
 use crate::own_tool::OwnTool;
 use crate::pick::Picker;
 use crate::state::{Edited, Modeling};
+use edit_mesh_types::Domain;
 use editor_api::WorldView;
 use editor_api::egui::{Key, KeyboardShortcut, Rect, Ui};
 use editor_api::ui_kit::{Theme, tr};
@@ -23,6 +24,8 @@ use scene_editor_types::{ToolContext, view_hint};
 pub struct Tool {
     pub look: MeshToolLook,
     kind: Kind,
+    /// The other operations that it can do.
+    ways: Vec<Choice>,
 }
 
 /// What a tool does.
@@ -46,18 +49,25 @@ impl Tool {
         let own = OwnTool::ALL.into_iter().map(|own| Self {
             look: own.look(work_on),
             kind: Kind::Own(own),
+            ways: Vec::new(),
         });
         let plugins = extensions.get::<MeshTools>();
         let plugins = plugins.filter_map(|tool| tool.call(|tool| tool.look()));
         let plugins = plugins.map(|look| Self {
             look,
             kind: Kind::Plugin,
+            ways: Vec::new(),
         });
-        let choices = choices(world, extensions).into_iter();
-        let operations = choices.filter_map(|choice| {
+        let choices = choices(world, extensions);
+        let operations = choices.iter().filter_map(|choice| {
+            let look = choice.entry.tool.clone()?;
+            let ways = choices
+                .iter()
+                .filter(|way| way.entry.way_of == Some(look.id));
             Some(Self {
-                look: choice.entry.tool.clone()?,
-                kind: Kind::Operation(Box::new(choice)),
+                ways: ways.map(|way| way.as_tool(&look)).collect(),
+                kind: Kind::Operation(Box::new(choice.clone())),
+                look,
             })
         });
         let all = own.chain(plugins).chain(operations);
@@ -108,6 +118,21 @@ impl Tool {
         }
     }
 
+    /// The operations that it can do while the user selects these elements, the usual one first. Empty if there
+    /// is no choice.
+    ///
+    /// # Arguments
+    ///
+    /// * `selects` - The kind of the elements.
+    pub fn ways(&self, selects: Domain) -> Vec<&Choice> {
+        let Kind::Operation(usual) = &self.kind else {
+            return Vec::new();
+        };
+        let ways = [&**usual].into_iter().chain(&self.ways);
+        let ways: Vec<_> = ways.filter(|way| way.is_for(selects)).collect();
+        if ways.len() > 1 { ways } else { Vec::new() }
+    }
+
     /// The operation that it does with what the user chose for it, and what these choices are kept for in the
     /// [`ToolChoices`]. `None` if it does none.
     ///
@@ -115,15 +140,24 @@ impl Tool {
     ///
     /// * `extensions` - What the plugins bring to the editor.
     /// * `session` - What has the choices, and the shape that the user draws.
+    /// * `selects` - The kind of the elements that the user selects.
     pub fn operation(
         &self,
         extensions: &Extensions,
         session: &mut ResourceMap,
+        selects: Domain,
     ) -> Option<(Choice, &'static str)> {
         let shape = session.get::<ShapeToDraw>();
         let shape = shape.filter(|_| self.look.draws_shapes);
+        let way = session.get::<ToolChoices>();
+        let way = way.and_then(|choices| choices.way(self.look.id));
+        let mut ways = self.ways.iter();
+        let way = ways.find(|it| Some(it.entry.label) == way && it.is_for(selects));
         let (choice, id) = match (&self.kind, shape) {
-            (Kind::Operation(choice), _) => ((**choice).clone(), self.look.id),
+            (Kind::Operation(usual), _) => match way {
+                Some(way) => (way.clone(), way.entry.label),
+                None => ((**usual).clone(), self.look.id),
+            },
             (_, Some(shape)) => {
                 let look = look(extensions, shape.kind)?;
                 let mut entries = look.entries.iter();
@@ -173,6 +207,7 @@ fn help_of(handle: MotionHandle) -> &'static str {
         MotionHandle::Move | MotionHandle::Pull => {
             "Drag an arrow, or anywhere beside them. Click to select."
         }
+        MotionHandle::Out => "Drag the arrow, or anywhere beside it. Click to select.",
         MotionHandle::Size => "Pull the circle or push it, or drag beside it. Click to select.",
         MotionHandle::Middle | MotionHandle::Closest => {
             "Drag the point, or anywhere beside it. Click to select."
@@ -234,7 +269,7 @@ pub fn use_tools(
     match tool.map(|tool| &tool.kind) {
         Some(Kind::Own(own)) => state.own_tool = *own,
         Some(Kind::Operation(_)) => {
-            let does = tool.and_then(|it| it.operation(ctx.extensions, ctx.session));
+            let does = tool.and_then(|it| it.operation(ctx.extensions, ctx.session, state.selects));
             state.held_operation = does.map(|(choice, _)| choice);
         }
         Some(Kind::Plugin) | None => {}
