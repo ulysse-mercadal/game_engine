@@ -1,4 +1,4 @@
-use crate::ready::mixed;
+use crate::ready::{START_OF_HASH, mixed};
 use engine_api::ecs::Resource;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -18,7 +18,9 @@ impl FileContent {
     ///
     /// * `content` - What is in the file, or why it cannot be read.
     pub fn new(content: Result<Vec<u8>, String>) -> Self {
-        let key = content.as_ref().map_or(0, |bytes| mixed(0, bytes));
+        let key = content
+            .as_ref()
+            .map_or(0, |bytes| mixed(START_OF_HASH, bytes));
         Self {
             content: Arc::new(content),
             key,
@@ -65,3 +67,15 @@ impl PartialEq for FileContent {
 #[derive(Resource, Debug, Default)]
 #[resource(id = "modeling.modifier_files")]
 pub struct ModifierFiles(pub BTreeMap<String, FileContent>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zeros_at_the_start_of_a_file_change_its_key() {
+        let keys = [0, 1, 2].map(|zeros| FileContent::new(Ok(vec![0; zeros])).key());
+        assert_ne!(keys[0], keys[1]);
+        assert_ne!(keys[1], keys[2]);
+    }
+}
