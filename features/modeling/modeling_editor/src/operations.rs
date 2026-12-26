@@ -1,6 +1,6 @@
 //! The operations that plugins bring, and what the last one did.
 
-use crate::outline::{eye, outlines, sight};
+use crate::outline::outlines;
 use edit_mesh_types::{Domain, EditMesh, ReplaceMesh};
 use editor_api::WorldView;
 use editor_api::ui_kit::tr;
@@ -66,8 +66,11 @@ pub fn given(given: Given, ctx: &mut ToolContext, place: &Affine3A) -> Value {
             json!(Mat3::from(to_mesh.matrix3) * view)
         }
         Given::Up => json!(Mat3::from(place.matrix3).transpose() * Vec3::Y),
-        Given::Eye => json!(eye(ctx.projection).map(|eye| to_mesh.transform_point3(eye))),
-        Given::Sight => json!(to_mesh.transform_vector3(sight(ctx.projection))),
+        Given::Eye => {
+            let eye = ctx.projection.eye_place();
+            json!(eye.map(|eye| to_mesh.transform_point3(eye)))
+        }
+        Given::Sight => json!(to_mesh.transform_vector3(ctx.projection.forward())),
         Given::Outlines => {
             let lines = outlines(ctx, place).into_iter();
             let lines = lines.map(|ends| json!({ "points": ends }));

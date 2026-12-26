@@ -1177,3 +1177,54 @@ fn a_mesh_is_cut_along_the_outline_of_other_objects() {
     let both = area_in_outlines(&mut window, &[ball, mirrored, cube]);
     assert!(both > one && both < one * 1.5, "{both} is not over {one}");
 }
+
+/// Clicks somewhere in the view with the tool that the user holds.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `place` - Where to click.
+fn click_view(window: &mut Window, place: Pos2) {
+    window.hover_at(place);
+    window.run_steps(1);
+    window.drag_at(place);
+    window.run_steps(1);
+    window.drop_at(place);
+    window.run_steps(1);
+}
+
+#[test]
+fn a_knife_cuts_from_click_to_click() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    press(&mut window, Modifiers::NONE, Key::K);
+    let start = CORNER + vec2(-480.0, 60.0);
+    for along in [0.0, 480.0, 710.0] {
+        click_view(&mut window, start + vec2(along, 0.0));
+    }
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let after = mesh(&mut window);
+    assert_eq!(after.count(Domain::Face), before.count(Domain::Face) + 2);
+    assert_eq!(selected(&mut window, Domain::Edge), 2);
+    undo(&mut window);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+    window.hover_at(start);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::K);
+    click_view(&mut window, start);
+    click_view(&mut window, start + vec2(710.0, 0.0));
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}
+
+#[test]
+fn a_line_cuts_a_mesh_in_two() {
+    let mut window = edit_cube();
+    let before = counts(&mut window);
+    press(&mut window, Modifiers::NONE, Key::A);
+    click(&mut window, "Couper en deux");
+    drag(&mut window, CORNER + vec2(-250.0, 60.0), vec2(500.0, 0.0));
+    let after = counts(&mut window);
+    assert_eq!(after, [before[0] + 4, before[1] + 8, before[2] + 4]);
+}

@@ -7,6 +7,7 @@ mod cursor_tool;
 mod drag;
 mod edit_mode;
 mod files;
+mod held_tool;
 mod hint;
 mod keys;
 mod menus;
@@ -34,7 +35,7 @@ use editor_api::{
 use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
-use modeling_editor_types::{MODELING, MenuActions, ModifierLooks, OperationLooks};
+use modeling_editor_types::{MODELING, MenuActions, MeshTools, ModifierLooks, OperationLooks};
 use modifiers_panel::ModifiersPanel;
 use operation_panel::OperationPanel;
 use render_api::Pipeline;
@@ -67,6 +68,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);
         registrar.extension_point::<OperationLooks>();
         registrar.extension_point::<MenuActions>();
+        registrar.extension_point::<MeshTools>();
         registrar.extension_point::<ModifierLooks>();
         cursor::register(registrar);
         registrar.extension_point::<ValueEditors>();

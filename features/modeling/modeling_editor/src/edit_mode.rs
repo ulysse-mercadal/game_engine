@@ -89,6 +89,7 @@ fn pointer(
 ) {
     let modifiers = ui.input(|input| input.modifiers);
     if ctx.view.clicked()
+        && !state.has_tool
         && let Some(pointer) = ctx.view.interact_pointer_pos()
     {
         let is_clicked = |line: &&Line| match line {
@@ -146,7 +147,8 @@ fn keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, lines: &[Line]) ->
 /// * `state` - What the user is doing.
 /// * `modifiers` - The keys that are held.
 fn start_area(ui: &Ui, ctx: &ToolContext, state: &mut Modeling, modifiers: Modifiers) {
-    if ctx.view.drag_started_by(PointerButton::Primary) && !modifiers.alt {
+    let selects = !modifiers.alt && !state.has_tool;
+    if ctx.view.drag_started_by(PointerButton::Primary) && selects {
         let start = ui.input(|input| input.pointer.press_origin());
         let mode = ui.input(Mode::of_box);
         state.area = Some(Area::Box { start, mode });

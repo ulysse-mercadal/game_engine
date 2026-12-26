@@ -4,6 +4,7 @@ use crate::area::Mode;
 use crate::cursor_tool::{self, is_for_cursor};
 use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit, first_possible, start};
+use crate::held_tool::use_tools;
 use crate::hint::show_motion;
 use crate::keys::{self, is_pressed};
 use crate::mesh_actions::SetMode;
@@ -19,7 +20,7 @@ use editor_api::ui_kit::Icon;
 use editor_api::{Commands, WorldView};
 use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
-use modeling_editor_types::MODELING;
+use modeling_editor_types::{MODELING, ToolStep};
 use modeling_types::{EditedMesh, MeshInEdit};
 use scene_editor_types::{Snap, ToolContext, ToolSettings, ToolView, ViewTool};
 
@@ -161,6 +162,13 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     cursor_tool::follow_mouse(ui, ctx, state);
     let is_over = ctx.view.contains_pointer() && keys::are_free(ui);
     let main = ctx.selection.main();
+    let edited = state.edited(ctx.world, main);
+    let step = use_tools(ui, ctx, state, edited.as_ref(), is_over);
+    if matches!(step, Some(ToolStep::Busy | ToolStep::Done)) {
+        state.ignores_mouse = !state.is_tool_busy;
+        ui.request_repaint();
+        return true;
+    }
     if let Some(main) = main.filter(|_| is_over && is_pressed(ui, &[TOGGLE])) {
         toggle_editing(state, ctx.world, ctx.commands, main);
     }
@@ -174,7 +182,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         }
         None => {
             change_objects(ui, ctx, state, is_over);
-            state.cursor_button.is_some()
+            state.cursor_button.is_some() || state.has_tool
         }
     }
 }
@@ -206,7 +214,7 @@ pub fn toggle_editing(state: &Modeling, world: WorldView, commands: &mut Command
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
 fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
-    if !state.is_busy() {
+    if !state.is_moving() {
         return false;
     }
     let settings = ctx.session.get_or_default::<ToolSettings>().clone();
@@ -238,7 +246,7 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         let (view, domain) = (ctx.view.rect, state.selects);
         state.area = area.follow(ui, view, &picker, &edited, domain, ctx.commands);
     }
-    state.ignores_mouse = !state.is_busy();
+    state.ignores_mouse = !state.is_moving();
     ui.request_repaint();
     true
 }

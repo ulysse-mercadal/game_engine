@@ -1363,6 +1363,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cut_tools_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "modeling_editor_types",
+ "scene_editor_types",
+ "serde_json",
+]
+
+[[package]]
 name = "dashu-base"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1704,6 +1717,7 @@ dependencies = [
  "cast_modifier_editor",
  "chrono",
  "curve_modifiers",
+ "cut_tools_editor",
  "debug_view",
  "debug_view_editor",
  "decimate_modifier",
@@ -3606,6 +3620,7 @@ dependencies = [
  "glam",
  "mesh_tools_types",
  "modeling_types",
+ "scene_editor_types",
  "scene_types",
  "serde_json",
 ]
