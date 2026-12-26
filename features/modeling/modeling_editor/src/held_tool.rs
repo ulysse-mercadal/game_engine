@@ -1,6 +1,7 @@
 //! The tools of the view, and the one that the user holds.
 
 use crate::keys;
+use crate::operation_handles::{KnownAnchor, use_operation};
 use crate::operations::{Choice, choices, look};
 use crate::own_tool::OwnTool;
 use crate::pick::Picker;
@@ -11,8 +12,8 @@ use editor_api::ui_kit::{Theme, tr};
 use engine_api::{Extensions, ResourceMap};
 use modeling_editor_types::menus::ADD;
 use modeling_editor_types::{
-    HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, ShapeToDraw, ToolChoices,
-    ToolStep, WorkOn,
+    HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, MotionHandle, ShapeToDraw,
+    ToolChoices, ToolStep, WorkOn,
 };
 use scene_editor_types::{ToolContext, view_hint};
 
@@ -147,11 +148,32 @@ impl Tool {
             Kind::Operation(choice) if choice.entry.target.is_some() => {
                 Some("Click an edge, or drag it to change the settings.")
             }
-            Kind::Operation(_) => Some("Drag to change what is selected. Click to select."),
+            Kind::Operation(choice) => choice.entry.handle.map(help_of).or(Some(ANYWHERE)),
         };
         if let Some(help) = help {
             view_hint(ui, view, tr(self.look.label), tr(help), Theme::of(ui).muted);
         }
+    }
+}
+
+/// How to use an operation without handles.
+const ANYWHERE: &str = "Drag to change what is selected. Click to select.";
+
+/// How to use the handles of an operation.
+///
+/// # Arguments
+///
+/// * `handle` - The handles.
+fn help_of(handle: MotionHandle) -> &'static str {
+    match handle {
+        MotionHandle::Move | MotionHandle::Pull => {
+            "Drag an arrow, or anywhere beside them. Click to select."
+        }
+        MotionHandle::Size => "Pull the circle or push it, or drag beside it. Click to select.",
+        MotionHandle::Middle | MotionHandle::Closest => {
+            "Drag the point, or anywhere beside it. Click to select."
+        }
+        MotionHandle::AlongEdge => ANYWHERE,
     }
 }
 
@@ -213,13 +235,19 @@ pub fn use_tools(
         }
         Some(Kind::Plugin) | None => {}
     }
+    if state.held_operation.is_none() || edited.is_none() {
+        ctx.session.remove::<KnownAnchor>();
+    }
     if let Some(tool) = tool {
         tool.hint(ui, ctx.view.rect);
     }
     let step = held
         .id
         .and_then(|id| run(ui, ctx, state, edited, id, is_over));
-    let step = step.unwrap_or(ToolStep::Waits);
+    let step = step.unwrap_or_else(|| match edited {
+        Some(edited) => use_operation(ui, ctx, state, edited),
+        None => ToolStep::Waits,
+    });
     state.is_tool_busy = step == ToolStep::Busy;
     let is_left = step == ToolStep::Done && held.is_for_once;
     let is_stopped = step == ToolStep::Waits && is_over && keys::is_key_pressed(ui, Key::Escape);

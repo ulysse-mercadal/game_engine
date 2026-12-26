@@ -14,6 +14,9 @@ pub struct StartMotion {
     pub center: Option<Vec3>,
     /// `None` to go anywhere.
     pub limit: Option<HeldAxis>,
+    /// How far the mouse goes away from the center is along the line where it started. It can then go past the
+    /// center, for a size that also goes below zero.
+    pub is_straight: bool,
 }
 
 /// The axis that a movement is held to.

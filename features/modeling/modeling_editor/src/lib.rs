@@ -24,6 +24,7 @@ mod motion;
 mod object_drag;
 mod object_mode;
 mod objects;
+mod operation_handles;
 mod operations;
 mod outline;
 mod own_tool;

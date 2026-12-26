@@ -5,8 +5,8 @@ use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{
-    Carried, Given, MeshToolLook, OperationEntry, OperationLook, Target, fade_field, menus,
-    sections,
+    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Target, fade_field,
+    menus, sections,
 };
 
 /// The setting that changes what is around the selection.
@@ -161,6 +161,7 @@ fn push() -> OperationLook {
     let entry = mesh("Push along the normals")
         .shortcut(Modifiers::ALT, Key::S)
         .held_as(tool)
+        .handle(MotionHandle::Size)
         .by_mouse(&["distance"]);
     let look = OperationLook::new("mesh.push_along_normals").field(length("distance", "Distance"));
     with_symmetry(look).entry(entry.follows_mouse())
@@ -177,6 +178,7 @@ fn extrude() -> OperationLook {
     let entry = mesh("Extrude")
         .key(Key::E)
         .held_as(tool)
+        .handle(MotionHandle::Pull)
         .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude")
         .field(length("offset", "Distance"))
@@ -205,6 +207,7 @@ fn smooth() -> OperationLook {
     );
     let held = OperationEntry::hidden("Smooth the vertices")
         .held_as(tool)
+        .handle(MotionHandle::Size)
         .by_mouse(&["factor"]);
     OperationLook::new("mesh.smooth")
         .field(strength.decimals(2))
@@ -291,6 +294,7 @@ fn bevel_edges() -> OperationLook {
     let entry = edge("Bevel edges")
         .shortcut(Modifiers::COMMAND, Key::B)
         .held_as(tool)
+        .handle(MotionHandle::Size)
         .by_mouse(&["width"]);
     bevel_fields(OperationLook::new("mesh.bevel_edges")).entry(entry.follows_mouse())
 }
@@ -306,6 +310,7 @@ fn loop_cut() -> OperationLook {
     let entry = edge("Loop cut")
         .shortcut(Modifiers::COMMAND, Key::R)
         .held_as(tool)
+        .handle(MotionHandle::AlongEdge)
         .by_mouse(&["slide"]);
     OperationLook::new("mesh.loop_cut")
         .field(FieldLook::new("edge", "Edge"))
@@ -341,6 +346,7 @@ fn inset() -> OperationLook {
     let entry = face("Inset")
         .key(Key::I)
         .held_as(tool)
+        .handle(MotionHandle::Size)
         .by_mouse(&["thickness"]);
     OperationLook::new("mesh.inset")
         .field(length("thickness", "Thickness").at_least(0.0))

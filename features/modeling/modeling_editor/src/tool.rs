@@ -5,7 +5,7 @@ use crate::area::{self, Mode};
 use crate::cursor_tool::{self, is_for_cursor};
 use crate::display::Display;
 use crate::drag::Followed;
-use crate::edit_mode::{DOMAINS, edit, first_possible, start};
+use crate::edit_mode::{DOMAINS, click, edit, first_possible, start};
 use crate::handle::start_asked;
 use crate::held_tool::use_tools;
 use crate::hint::{show_motion, show_target};
@@ -15,6 +15,7 @@ use crate::mesh_actions::SetMode;
 use crate::object_drag::Kind;
 use crate::object_mode::{ObjectAction, change_objects, run_on_objects};
 use crate::objects;
+use crate::operation_handles::show_pulled;
 use crate::pick::Picker;
 use crate::readout;
 use crate::state::Modeling;
@@ -181,6 +182,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
             operation: "mesh.move",
             center: None,
             limit: None,
+            is_straight: false,
         });
         start_asked(ui, ctx, state, edited.as_ref());
         return true;
@@ -257,10 +259,15 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         let (motion, label) = (drag.motion(), drag.label());
         show_target(ui, ctx, drag.target());
         show_motion(ui, ctx, motion, label, drag.place(), drag.error());
+        show_pulled(ui, ctx, &drag);
         let (cage, sees_through) = (&mut state.cage, state.sees_through);
         match drag.follow(ui, ctx, cage, sees_through, stops, is_local) {
             Followed::GoesOn(drag) => state.drag = Some(drag),
             Followed::Ended => {}
+            Followed::Clicked(edited, pressed) => {
+                let modifiers = ui.input(|input| input.modifiers);
+                click(ctx, state, &edited, pressed, modifiers);
+            }
         }
     }
     if let Some(area) = state.area.take()
