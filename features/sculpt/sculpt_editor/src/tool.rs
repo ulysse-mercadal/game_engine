@@ -4,11 +4,11 @@ use crate::area_view;
 use crate::filter_view;
 use crate::hand::{Hand, Sculpting};
 use crate::sculptor::Sculptor;
-use crate::settings::SculptSettings;
+use crate::settings::{Held, SculptSettings};
 use crate::target::Target;
 use crate::texture::BrushImages;
 use edit_mesh_types::Domain;
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton, Ui};
 use editor_api::ui_kit::{Icon, Theme, tr, tr_with};
 use engine_api::{Extensions, ResourceMap};
 use paint_editor_types::BRUSH_KEYS;
@@ -50,6 +50,17 @@ impl ViewTool for SculptTool {
         let areas = area_tools(view.extensions).into_iter();
         keys.extend(areas.filter_map(|it| Some(ToolKey::new(Modifiers::NONE, it.key?, it.label))));
         keys
+    }
+
+    fn uses_drag(
+        &self,
+        button: PointerButton,
+        modifiers: Modifiers,
+        session: &ResourceMap,
+    ) -> bool {
+        let settings = session.get::<SculptSettings>();
+        let is_for_pivot = button == PointerButton::Secondary && modifiers.shift_only();
+        is_for_pivot && settings.is_some_and(SculptSettings::may_use_pivot)
     }
 
     fn view_settings(&self, ctx: &ToolView, settings: &mut ResourceMap) {
@@ -119,6 +130,9 @@ fn help(settings: &SculptSettings, extensions: &Extensions) -> &'static str {
     }
     if let Some(filter) = settings.held_filter(extensions) {
         return filter_view::help(&filter);
+    }
+    if matches!(settings.held, Held::Transform(_)) {
+        return tr("Ctrl goes step by step, Shift + right click places the pivot");
     }
     tr("Shift smooths, Ctrl does the opposite, F size, Shift + F strength")
 }

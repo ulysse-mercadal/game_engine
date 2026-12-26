@@ -1,9 +1,9 @@
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::{Affine3A, Vec3};
 use mesh_testing::{assert_closed, ball, cube, grid, volume};
-use sculpt_commands_editor::commands;
+use sculpt_commands_editor::{commands, pivots};
 use sculpt_editor_types::CommandKind;
-use sculpt_types::{SculptEdit, SculptInput};
+use sculpt_types::{PivotInput, SculptEdit, SculptInput};
 
 /// How many squares are on each side of the ground.
 const SIZE: u32 = 6;
@@ -32,16 +32,7 @@ fn at(mesh: &EditMesh, x: u32, z: u32) -> usize {
 fn done(id: &str, mesh: &EditMesh, state: &State) -> Result<SculptEdit, &'static str> {
     let id = format!("sculpt.{id}");
     let command = commands().find(|command| command.id == id).unwrap();
-    (command.change)(&SculptInput {
-        mesh,
-        topology: &Topology::new(mesh),
-        mask: &state.mask,
-        groups: &state.groups,
-        hidden: &state.hidden,
-        face: state.face,
-        seed: state.seed,
-        thickness: 0.2,
-    })
+    state.read(mesh, |input| (command.change)(input))
 }
 
 /// What a mesh has besides its shape.
@@ -68,6 +59,25 @@ impl State {
             face: None,
             seed: 0,
         }
+    }
+
+    /// Gives a sculpture to what needs it.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `use_it` - What needs it.
+    fn read<T>(&self, mesh: &EditMesh, use_it: impl FnOnce(&SculptInput) -> T) -> T {
+        use_it(&SculptInput {
+            mesh,
+            topology: &Topology::new(mesh),
+            mask: &self.mask,
+            groups: &self.groups,
+            hidden: &self.hidden,
+            face: self.face,
+            seed: self.seed,
+            thickness: 0.2,
+        })
     }
 }
 
@@ -585,4 +595,74 @@ fn a_slice_leaves_what_has_no_face() {
     let mut wires = ends.filter(|ends| ends.contains(&3.0));
     let [a, b] = wires.next().unwrap();
     assert_eq!(a.min(b), 1.0);
+}
+
+/// Where a pivot is.
+///
+/// # Arguments
+///
+/// * `id` - The pivot, without the name of the feature.
+/// * `mesh` - The mesh.
+/// * `state` - What the mesh has besides its shape.
+/// * `mirror` - Along which axes the other side does the same.
+fn pivot(id: &str, mesh: &EditMesh, state: &State, mirror: [bool; 3]) -> Option<Vec3> {
+    let id = format!("sculpt.pivot_{id}");
+    let pivot = pivots().find(|pivot| pivot.id == id).unwrap();
+    state.read(mesh, |input| (pivot.place)(&PivotInput::new(input, mirror)))
+}
+
+#[test]
+fn a_pivot_is_in_one_of_two_parts_that_do_the_same() {
+    let mesh = ball(24);
+    let mut state = State::new(&mesh);
+    let across = |state: &State, mirror: bool| {
+        ["free", "border"].map(|id| pivot(id, &mesh, state, [mirror, false, false]))
+    };
+    let whole = across(&state, true)[0].unwrap();
+    assert!(whole.length() < 1e-5);
+    let sides = mesh
+        .positions()
+        .iter()
+        .map(|place| f32::from(u8::from(place.x.abs() < 0.3)));
+    state.mask = sides.collect();
+    for place in across(&state, true) {
+        assert!(place.unwrap().x > 0.2);
+    }
+    for place in across(&state, false) {
+        assert!(place.unwrap().x.abs() < 1e-5);
+    }
+}
+
+#[test]
+fn a_pivot_follows_the_mask_and_what_is_put_away() {
+    let mesh = grid(4);
+    let mut state = State::new(&mesh);
+    let place = |id: &str, state: &State| pivot(id, &mesh, state, [false; 3]);
+    let close = |place: Option<Vec3>, x: f32| {
+        let goal = Vec3::new(x, 0.0, 2.0);
+        assert!(place.unwrap().distance(goal) < 1e-5, "{place:?}");
+    };
+    close(place("free", &state), 2.0);
+    assert_eq!(place("border", &state), None);
+    assert_eq!(place("origin", &state), Some(Vec3::ZERO));
+    let sides = mesh
+        .positions()
+        .iter()
+        .map(|place| f32::from(u8::from(place.x < 1.5)));
+    state.mask = sides.collect();
+    close(place("free", &state), 3.0);
+    close(place("border", &state), 1.5);
+    state.mask.fill(0.0);
+    for (face, hidden) in state.hidden.iter_mut().enumerate() {
+        *hidden = mesh.face_center(face as u32).x > 2.0;
+    }
+    close(place("free", &state), 1.0);
+    let ends = mesh
+        .positions()
+        .iter()
+        .map(|place| f32::from(u8::from(place.x < 0.5 || place.x > 3.5)));
+    state.mask = ends.collect();
+    close(place("border", &state), 0.5);
+    state.mask.fill(1.0);
+    assert_eq!(place("free", &state), None);
 }
