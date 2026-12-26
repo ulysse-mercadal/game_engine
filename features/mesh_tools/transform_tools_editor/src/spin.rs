@@ -1,6 +1,6 @@
 use crate::lessons;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use glam::Vec3;
 use modeling_editor_types::{
     Cursor, Gizmo, Handle, MeshTool, MeshToolContext, MeshToolLook, Shape, StartMotion, ToolStep,
@@ -33,8 +33,6 @@ impl MeshTool for SpinTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let help = tr("Drag a circle to extrude the selection around the cursor.");
-        ctx.hint(ui, tr("Spin"), help);
         let center = ctx.tool.session.get_or_default::<Cursor>().0;
         let Some(radius) = on_screen(ctx.tool, center, RADIUS) else {
             return ToolStep::Waits;

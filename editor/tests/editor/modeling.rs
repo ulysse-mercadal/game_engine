@@ -2632,6 +2632,7 @@ fn a_bulb_tells_how_to_use_a_tool() {
     window.run_steps(2);
     assert!(window.query_by_label(LINE).is_some());
     assert!(window.query_all_by_label("E").next().is_some());
+    assert!(window.query_by_label("Fait sortir la sélection").is_some());
     let object = main_object(&mut window);
     window.hover_at(pos2(350.0, 700.0));
     window.run_steps(2);

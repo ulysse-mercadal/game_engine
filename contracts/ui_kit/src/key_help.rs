@@ -8,7 +8,8 @@ const HEIGHT: f32 = 18.0;
 /// What a key does, for the help of a tool.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyHelp {
-    /// What the user presses. A button of the mouse that comes after a key does the same as this key.
+    /// What the user presses. A button of the mouse goes with the Shift or Ctrl before it, and does the same as
+    /// another key before it.
     pub keys: &'static [KeyPart],
     /// In a few words, in English.
     pub effect: &'static str,
@@ -50,9 +51,12 @@ impl KeyHelp {
     pub fn show(&self, ui: &mut Ui, room: f32) {
         let size = vec2(ui.available_width(), Self::ROW);
         let (area, response) = ui.allocate_exact_size(size, Sense::hover());
-        let parts = self.keys.iter().enumerate();
-        let pieces: Vec<_> = parts
-            .flat_map(|(index, part)| part.pieces(index > 0))
+        let before = [None]
+            .into_iter()
+            .chain(self.keys.iter().copied().map(Some));
+        let pieces = self.keys.iter().zip(before);
+        let pieces: Vec<_> = pieces
+            .flat_map(|(part, before)| part.pieces(before))
             .collect();
         let names: Vec<_> = pieces.iter().map(Piece::name).collect();
         let effect = tr(self.effect);
@@ -75,30 +79,27 @@ impl KeyPart {
     ///
     /// # Arguments
     ///
-    /// * `is_after` - Whether another key comes before it.
-    fn pieces(self, is_after: bool) -> Vec<Piece> {
+    /// * `before` - The key that comes before it.
+    fn pieces(self, before: Option<Self>) -> Vec<Piece> {
+        let right = Piece::Icon(Icon::MouseRight, tr("right click"));
         match self {
             Self::Key(Key::Escape) => vec![Piece::Cap(tr("Esc"))],
             Self::Key(Key::Enter) => vec![Piece::Cap(tr("Enter"))],
             Self::Key(Key::Delete) => vec![Piece::Cap(tr("Del"))],
             Self::Key(key) => vec![Piece::Cap(key.symbol_or_name())],
             Self::Shift => vec![Piece::Cap(tr("Shift"))],
-            Self::Command if cfg!(target_os = "macos") => vec![Piece::Cap("Cmd")],
-            Self::Command => vec![Piece::Cap("Ctrl")],
+            Self::Command if cfg!(target_os = "macos") => vec![Piece::Cap(tr("Cmd"))],
+            Self::Command => vec![Piece::Cap(tr("Ctrl"))],
             Self::Digits => vec![Piece::Cap("0"), Piece::Word(tr("to")), Piece::Cap("9")],
             Self::Wheel => vec![Piece::Icon(Icon::MouseWheel, ""), Piece::Word(tr("Wheel"))],
-            Self::RightButton if is_after => {
-                vec![
-                    Piece::Word(tr("or")),
-                    Piece::Icon(Icon::MouseRight, tr("right click")),
-                ]
-            }
-            Self::RightButton => {
-                vec![
+            Self::RightButton => match before {
+                None => vec![
                     Piece::Icon(Icon::MouseRight, ""),
                     Piece::Word(tr("Right click")),
-                ]
-            }
+                ],
+                Some(Self::Shift | Self::Command) => vec![Piece::Word("+"), right],
+                Some(_) => vec![Piece::Word(tr("or")), right],
+            },
         }
     }
 }

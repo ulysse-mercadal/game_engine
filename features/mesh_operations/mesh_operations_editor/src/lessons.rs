@@ -57,7 +57,7 @@ pub const LOOP_CUT: Lesson = Lesson {
     keys: &[
         Lesson::wheel("Changes the count"),
         Lesson::SLOW,
-        Lesson::number("Exact place"),
+        Lesson::number("Place from -1 to 1"),
         KeyHelp {
             effect: "Leaves it in the middle",
             ..Lesson::CANCEL
@@ -81,6 +81,7 @@ pub const SMOOTH: Lesson = Lesson {
     keys: &[
         Lesson::wheel("Smooths several times"),
         Lesson::SLOW,
+        Lesson::number("Strength from 0 to 1"),
         Lesson::CANCEL,
     ],
     ..Lesson::PLAIN
@@ -92,7 +93,11 @@ pub const SLIDE_EDGES: Lesson = Lesson {
     chosen: BELT,
     pull: [0.0, -28.0],
     purpose: "Slides edges along the surface",
-    keys: &[Lesson::SLOW, Lesson::number("Exact place"), Lesson::CANCEL],
+    keys: &[
+        Lesson::SLOW,
+        Lesson::number("Place from -1 to 1"),
+        Lesson::CANCEL,
+    ],
     ..Lesson::PLAIN
 };
 
@@ -102,7 +107,11 @@ pub const SLIDE_VERTICES: Lesson = Lesson {
     chosen: SUMMIT,
     pull: [26.0, 8.0],
     purpose: "Slides vertices along an edge",
-    keys: &[Lesson::SLOW, Lesson::CANCEL],
+    keys: &[
+        Lesson::SLOW,
+        Lesson::number("Place from 0 to 1"),
+        Lesson::CANCEL,
+    ],
     ..Lesson::PLAIN
 };
 
@@ -112,7 +121,11 @@ pub const OFFSET_LOOPS: Lesson = Lesson {
     chosen: BELT,
     pull: [0.0, -22.0],
     purpose: "Adds a loop on each side",
-    keys: &[Lesson::SLOW, Lesson::number("Exact place"), Lesson::CANCEL],
+    keys: &[
+        Lesson::SLOW,
+        Lesson::number("Place from 0 to 1"),
+        Lesson::CANCEL,
+    ],
     ..Lesson::PLAIN
 };
 
@@ -123,7 +136,7 @@ pub const TO_SPHERE: Lesson = Lesson {
     purpose: "Makes the selection round",
     keys: &[
         Lesson::SLOW,
-        Lesson::number("Exact strength"),
+        Lesson::number("Strength from 0 to 1"),
         Lesson::CANCEL,
     ],
     ..Lesson::PLAIN
@@ -139,7 +152,7 @@ pub const SHEAR: Lesson = Lesson {
                 KeyPart::Key(Key::Y),
                 KeyPart::Key(Key::Z),
             ],
-            effect: "Changes the side",
+            effect: "Sideways or upwards",
         },
         Lesson::SLOW,
         Lesson::ANGLE,
@@ -164,7 +177,7 @@ pub const RANDOMIZE: Lesson = Lesson {
     keys: &[
         Lesson::wheel("Other directions"),
         Lesson::SLOW,
-        Lesson::LENGTH,
+        Lesson::number("Largest length"),
         Lesson::CANCEL,
     ],
     ..Lesson::PLAIN
@@ -177,7 +190,12 @@ pub const RIP: Lesson = Lesson {
     grab: Grab::Axis(2),
     pull: [-20.0, 14.0],
     purpose: "Opens the surface",
-    keys: &[Lesson::AXES, Lesson::SLOW, Lesson::LENGTH, Lesson::CANCEL],
+    keys: &[
+        Lesson::AXES,
+        Lesson::SLOW,
+        Lesson::number("Length along the axis"),
+        Lesson::CANCEL,
+    ],
     ..Lesson::PLAIN
 };
 
@@ -188,6 +206,11 @@ pub const RIP_EXTEND: Lesson = Lesson {
     grab: Grab::Axis(0),
     pull: [30.0, 11.0],
     purpose: "Pulls a vertex out of each one",
-    keys: &[Lesson::AXES, Lesson::SLOW, Lesson::LENGTH, Lesson::CANCEL],
+    keys: &[
+        Lesson::AXES,
+        Lesson::SLOW,
+        Lesson::number("Length along the axis"),
+        Lesson::CANCEL,
+    ],
     ..Lesson::PLAIN
 };

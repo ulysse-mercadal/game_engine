@@ -136,13 +136,16 @@ impl Tool {
         Some((choice.with(choices.of(id)), id))
     }
 
-    /// Tells how to use a tool that is not from a plugin, which tells it by itself.
+    /// Tells how to use a tool that has no [example](MeshToolLook::lesson). The tool of a plugin tells it by itself.
     ///
     /// # Arguments
     ///
     /// * `ui` - The view.
     /// * `view` - Where the image is.
     fn hint(&self, ui: &mut Ui, view: Rect) {
+        if self.look.lesson.is_some() {
+            return;
+        }
         let help = match &self.kind {
             Kind::Own(own) => own.help(),
             Kind::Plugin => None,
