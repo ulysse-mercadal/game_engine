@@ -100,7 +100,7 @@ impl Drag {
     /// * `projection` - How the view shows the world.
     pub fn held_by(mut self, asked: &StartMotion, pressed: Pos2, projection: &Projection) -> Self {
         let motion = self.motion.held_by(asked);
-        self.motion = motion.from_press(pressed, projection);
+        self.motion = motion.started_at(pressed, projection);
         self
     }
 
