@@ -471,7 +471,7 @@ impl Editor {
         for command in commands {
             match apply_safely(command, self.engine.world_mut()) {
                 Ok(inverse) => inverses.push(inverse),
-                Err(error) => self.report("scene", error.to_string()),
+                Err(error) => self.report("scene", tr(&error.to_string()).to_owned()),
             }
         }
         inverses.reverse();
@@ -530,7 +530,7 @@ impl Editor {
                 changed.retain(|entity| self.engine.world().is_alive(*entity));
                 self.selection.show(changed);
             }
-            Err(error) => self.report("scene", error.to_string()),
+            Err(error) => self.report("scene", tr(&error.to_string()).to_owned()),
         }
     }
 

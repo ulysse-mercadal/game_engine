@@ -236,8 +236,7 @@ fn check_order(compare: Compare) -> Result<(), OperationError> {
     match compare {
         Compare::Equal | Compare::Different => Ok(()),
         Compare::More | Compare::Less => {
-            let message = "this can only be equal or different";
-            Err(OperationError::new(message))
+            Err(OperationError::new("this can only be equal or different"))
         }
     }
 }

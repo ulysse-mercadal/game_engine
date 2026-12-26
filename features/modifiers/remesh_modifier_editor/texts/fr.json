@@ -3,6 +3,7 @@
   "Keep everything": "Tout garder",
   "Merge flat faces": "Fusionner les faces à plat",
   "Never": "Jamais",
+  "Precision": "Précision",
   "Remesh": "Remaillage",
   "Shape": "Forme",
   "Sharp": "Arêtes vives",
@@ -10,5 +11,7 @@
   "Size": "Taille",
   "Smallest part": "Plus petite partie",
   "Smooth": "Lisse",
-  "Smooth shading": "Ombrage lisse"
+  "Smooth shading": "Ombrage lisse",
+  "the mesh has no volume of this size": "le maillage n'a pas de volume de cette taille",
+  "the size is too small for this mesh": "la taille est trop petite pour ce maillage"
 }

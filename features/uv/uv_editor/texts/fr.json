@@ -58,5 +58,8 @@
   "Whole islands": "Îlots entiers",
   "X": "X",
   "Y": "Y",
-  "Z": "Z"
+  "Z": "Z",
+  "no face is selected": "aucune face n'est sélectionnée",
+  "the mesh has no texture coordinates": "le maillage n'a pas de coordonnées de texture",
+  "the size must be above zero": "la taille doit être au-dessus de zéro"
 }

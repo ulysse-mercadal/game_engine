@@ -366,7 +366,8 @@ fn modifier_menu(button: &Response, index: usize, count: usize, can_apply: bool)
 /// * `modifier` - The modifier.
 fn error_of(world: WorldView, object: Entity, modifier: Entity) -> Option<String> {
     let meshes = world.resource::<ModifiedMeshes>()?;
-    meshes.0.get(&object)?.errors.get(&modifier).cloned()
+    let error = meshes.0.get(&object)?.errors.get(&modifier)?;
+    Some(tr(error).to_owned())
 }
 
 /// What to write next to the name of a modifier that is closed.

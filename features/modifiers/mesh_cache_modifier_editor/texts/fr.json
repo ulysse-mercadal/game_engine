@@ -2,8 +2,10 @@
   "Axis that goes up": "Axe vers le haut",
   "File": "Fichier",
   "Frame": "Image",
-  "Group of vertices": "Groupe de sommets",
   "Mesh cache": "Cache de maillage",
   "Mesh caches": "Caches de maillage",
-  "Strength": "Force"
+  "Strength": "Force",
+  "choose a file": "choisissez un fichier",
+  "the file is damaged, or is neither MDD nor PC2": "le fichier est abîmé, ou n'est ni MDD ni PC2",
+  "the file is for a mesh with more or fewer vertices": "le fichier est pour un maillage qui a plus ou moins de sommets"
 }
