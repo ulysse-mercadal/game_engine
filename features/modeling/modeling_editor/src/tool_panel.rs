@@ -1,6 +1,5 @@
 use crate::area::{Mode, SMALLEST_BRUSH};
 use crate::held_tool::Tool;
-use crate::last_operation::LastOperationBlock;
 use crate::mesh_actions::SetMode;
 use crate::operations::{Choice, descriptor};
 use crate::own_tool::OwnTool;
@@ -11,11 +10,8 @@ use editor_api::{Panel, PanelContext};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{HeldTool, KeptSettings, ToolChoices, WorkOn};
 
-/// The settings of the tool that the user holds, then those of what was just done.
-#[derive(Default)]
-pub struct ToolPanel {
-    last: LastOperationBlock,
-}
+/// The settings of the tool that the user holds.
+pub struct ToolPanel;
 
 impl Panel for ToolPanel {
     fn title(&self) -> &str {
@@ -29,8 +25,6 @@ impl Panel for ToolPanel {
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             held_tool(ui, ctx);
-            ui.add_space(6.0);
-            self.last.ui(ui, ctx);
         });
     }
 }
