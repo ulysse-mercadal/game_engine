@@ -1,7 +1,7 @@
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::Component;
-use modeling_types::{Findings, MeshCheck};
+use modeling_types::{Findings, MeshCheck, OperationError};
 
 /// Shows how much each vertex is in a group.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
@@ -12,17 +12,18 @@ pub struct GroupWeights {
 }
 
 impl MeshCheck for GroupWeights {
-    fn find(&self, mesh: &EditMesh) -> Findings {
+    fn find(&self, mesh: &EditMesh) -> Result<Findings, OperationError> {
         let weights = mesh.weights();
         let group = match self.group.is_empty() {
-            true => Some(0),
+            true => (!weights.groups().is_empty()).then_some(0),
             false => weights.group(&self.group),
         };
+        let group = group.ok_or_else(|| OperationError::new("no group has this name"))?;
         let vertices = 0..mesh.count(Domain::Vertex) as u32;
-        let weight = |vertex| group.map_or(0.0, |group| weights.value(vertex, group));
-        Findings {
+        let weight = |vertex| weights.value(vertex, group);
+        Ok(Findings {
             domain: Domain::Vertex,
             values: vertices.map(weight).collect(),
-        }
+        })
     }
 }

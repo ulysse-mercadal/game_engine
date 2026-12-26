@@ -5,7 +5,7 @@ use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::Component;
 use glam::Vec3;
 use mesh_tools_types::angle_between;
-use modeling_types::{Findings, MeshCheck};
+use modeling_types::{Findings, MeshCheck, OperationError};
 
 /// Finds the faces that look down, which a 3D printer cannot make without a support.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -38,7 +38,9 @@ impl Default for Overhangs {
 }
 
 impl MeshCheck for Overhangs {
-    fn find(&self, mesh: &EditMesh) -> Findings {
+    fn find(&self, mesh: &EditMesh) -> Result<Findings, OperationError> {
+        /// A chamfer at the limit does not hang, even if it is turned and its angle is rounded.
+        const MARGIN: f32 = 0.01;
         let down = -Vec3::AXES[self.up as usize];
         let faces = 0..mesh.count(Domain::Face) as u32;
         let values = faces.map(|face| {
@@ -46,12 +48,12 @@ impl MeshCheck for Overhangs {
             let from_down = angle_between(normal, down).to_degrees();
             match normal == Vec3::ZERO {
                 true => 0.0,
-                false => badness(-from_down, -self.angle, 0.0),
+                false => badness(-from_down, MARGIN - self.angle, 0.0),
             }
         });
-        Findings {
+        Ok(Findings {
             domain: Domain::Face,
             values: values.collect(),
-        }
+        })
     }
 }

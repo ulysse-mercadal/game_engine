@@ -415,6 +415,16 @@ fn an_ai_checks_a_mesh() {
     ] {
         assert!(answers.contains(expected), "{expected} {answers}");
     }
+    let shown = json!({ "kind": "check.sharp_edges", "settings": { "angle": 30.0 } });
+    run(
+        &mut session,
+        json!([
+            { "action": "modeling.show_check", "settings": shown },
+            { "action": "modeling.show_check", "settings": {} },
+        ]),
+    );
+    let settings = json!({ "kind": "check.group_weights", "settings": { "group": "Arm" } });
+    fails(&mut session, "mesh.check", settings);
     let why = fails(&mut session, "mesh.check", json!({ "kind": "check.moon" }));
     assert!(why.contains("check.moon"), "{why}");
 }

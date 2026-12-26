@@ -17,6 +17,7 @@ pub use overhangs::{Axis, Overhangs};
 pub use sharp::SharpEdges;
 pub use thin::ThinWalls;
 
+use edit_mesh_types::EditMesh;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use modeling_types::provide_check;
 
@@ -55,4 +56,15 @@ fn badness(value: f32, limit: f32, worst: f32) -> f32 {
         true => LEAST + (1.0 - LEAST) * share.min(1.0),
         false => 0.0,
     }
+}
+
+/// The length below which two places of a mesh are the same, since numbers are rounded. In meters.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn precision(mesh: &EditMesh) -> f32 {
+    const SHARE: f32 = 3e-6;
+    let sizes = mesh.positions().iter().map(|it| it.abs().max_element());
+    sizes.fold(0.0, f32::max) * SHARE
 }
