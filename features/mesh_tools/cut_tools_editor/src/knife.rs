@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 const ID: &str = "cut_tools.knife";
 const OPERATION: &str = "mesh.knife";
-/// The setting that the user also changes with a key.
+/// The setting that a key changes for a single cut.
 const CUTS_THROUGH: &str = "cuts_through";
 
 /// Cuts the faces along lines that the user draws point by point.
@@ -28,6 +28,8 @@ struct Drawn {
     mesh: Arc<EditMesh>,
     /// The last one goes on.
     lines: Vec<Vec<Vec3>>,
+    /// Starts as the user chose for every cut.
+    cuts_through: bool,
     /// Lines only go in some directions on the screen.
     keeps_angles: bool,
 }
@@ -55,12 +57,9 @@ impl MeshTool for KnifeTool {
             ..Drawn::default()
         });
         let was_busy = drawn.is_started();
-        let choices = ctx.tool.session.get_or_default::<ToolChoices>();
-        let mut cuts_through = choices.is_on(ID, CUTS_THROUGH);
-        if was_busy && ctx.is_pressed(ui, Key::Z) {
-            cuts_through = !cuts_through;
+        if !was_busy {
             let choices = ctx.tool.session.get_or_default::<ToolChoices>();
-            choices.choose(ID, CUTS_THROUGH, cuts_through);
+            drawn.cuts_through = choices.is_on(ID, CUTS_THROUGH);
         }
         let end = drawn.follow_keys(ui);
         let pointer = ui.input(|input| input.pointer.latest_pos());
@@ -70,7 +69,7 @@ impl MeshTool for KnifeTool {
             drawn.add(aimed.place, is_closed);
         }
         drawn.show(ui, ctx.tool, &edited, aimed);
-        ctx.hint(ui, &drawn.title(cuts_through), help());
+        ctx.hint(ui, &drawn.title(), help());
         match end {
             Some(End::Accept) if was_busy => {
                 let action = drawn.cut(ctx.tool, &edited);
@@ -112,14 +111,10 @@ impl Drawn {
     }
 
     /// What the user reads for the tool, with its settings.
-    ///
-    /// # Arguments
-    ///
-    /// * `cuts_through` - Whether it cuts what is behind the surface too.
-    fn title(&self, cuts_through: bool) -> String {
+    fn title(&self) -> String {
         let mut title = tr("Knife").to_owned();
         let settings = [
-            (cuts_through, "Cut through the mesh"),
+            (self.cuts_through, "Cut through the mesh"),
             (self.keeps_angles, "Keep angles"),
         ];
         for (_, name) in settings.into_iter().filter(|(is_on, _)| *is_on) {
@@ -139,6 +134,7 @@ impl Drawn {
         }
         ui.input(|input| {
             let is_pressed = |key| input.modifiers.is_none() && input.key_pressed(key);
+            self.cuts_through ^= is_pressed(Key::Z);
             self.keeps_angles ^= is_pressed(Key::C);
             if input.pointer.secondary_pressed() || input.key_pressed(Key::E) {
                 self.lines.push(Vec::new());
@@ -273,6 +269,7 @@ impl Drawn {
         });
         let choices = ctx.session.get_or_default::<ToolChoices>();
         choices.fill(ID, &mut settings);
+        settings[CUTS_THROUGH] = self.cuts_through.into();
         edited.operate(OPERATION, settings)
     }
 }

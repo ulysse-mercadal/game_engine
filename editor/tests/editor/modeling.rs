@@ -1864,7 +1864,7 @@ fn a_shape_is_drawn_with_its_settings() {
     no_message(&window);
 }
 
-/// What a box does to the selection can be chosen, and the keys still win.
+/// What a box does to the selection can be chosen, and the keys still win. Other tools do not follow it.
 #[test]
 fn a_box_has_the_effect_that_is_chosen() {
     let mut window = edit_cube();
@@ -1882,5 +1882,57 @@ fn a_box_has_the_effect_that_is_chosen() {
     press(&mut window, Modifiers::ALT, Key::A);
     assert_eq!(around(&mut window, "Croiser"), 0);
     assert_eq!(around(&mut window, "Ajouter"), 1);
+    assert_eq!(around(&mut window, "Croiser"), 1);
+    let box_with = |window: &mut Window, keys: Modifiers| {
+        let line = [start, start + vec2(80.0, 80.0)];
+        drag_with(window, PointerButton::Primary, keys, keys, &line);
+        selected(window, Domain::Vertex)
+    };
+    assert_eq!(box_with(&mut window, Modifiers::COMMAND), 0);
+    assert_eq!(box_with(&mut window, Modifiers::SHIFT), 1);
+    press(&mut window, Modifiers::ALT, Key::A);
+    click(&mut window, "Déplacer");
+    assert_eq!(box_with(&mut window, Modifiers::NONE), 1);
+    no_message(&window);
+}
+
+/// A circle replaces the selection as soon as it is pressed, then adds to it. It has its own effect.
+#[test]
+fn a_circle_has_the_effect_that_is_chosen() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    click(&mut window, "Cercle");
+    drag(&mut window, CORNER, vec2(4.0, 0.0));
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    choose_in(&mut window, "Effet", "Retirer");
+    drag(&mut window, CORNER, vec2(4.0, 0.0));
+    assert_eq!(selected(&mut window, Domain::Vertex), 7);
+    write_number(&mut window, "Rayon", "1000");
+    drag(&mut window, CENTER, vec2(4.0, 0.0));
+    assert!(
+        selected(&mut window, Domain::Vertex) <= 1,
+        "only what is hidden stays"
+    );
+    no_message(&window);
+}
+
+/// What tools share, such as how far a move reaches, is also for the keys.
+#[test]
+fn a_shared_setting_is_for_the_keys_too() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    click_at(&mut window, CORNER);
+    click(&mut window, "Déplacer");
+    write_number(&mut window, "Rayon", "3");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(60.0, 0.0));
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let after = mesh(&mut window);
+    let moved = |vertex: &u32| before.position(*vertex) != after.position(*vertex);
+    assert!((0..8).filter(moved).count() > 1);
     no_message(&window);
 }

@@ -200,7 +200,7 @@ the faces along the seams, projects the image on them, and packs the islands so 
 not cover each other. Mark the seams on the model first, as the cuts to lay it flat.
 
 The tools of the workspace `Modeling` are in the view beside it, to choose faces and mark seams.
-The panel `Last operation` changes the settings of what was just done, such as the margin
+The panel `Tool` changes the settings of what was just done, such as the margin
 between the islands.
 
 | Key over the image | What it does |

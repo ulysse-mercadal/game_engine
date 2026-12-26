@@ -45,11 +45,9 @@ impl Choice {
     /// * `tool` - The tool.
     pub fn of_tool(extensions: &Extensions, tool: &MeshToolLook) -> Option<Self> {
         let operation = tool.operation?;
-        let looks = extensions.get::<OperationLooks>();
-        let mut looks = looks.filter_map(|look| look.call(OperationLook::clone));
         let entry = OperationEntry::hidden(tool.label);
         Some(Self {
-            look: looks.find(|look| look.id() == operation.id)?,
+            look: look(extensions, operation.id)?,
             entry: entry.by_mouse(operation.by_mouse),
         })
     }
@@ -158,6 +156,17 @@ pub fn set(settings: &mut Value, name: &str, value: Value) {
     if let Some(field) = settings.get_mut(name) {
         *field = value;
     }
+}
+
+/// How to show an operation. `None` if its plugin is gone.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+/// * `id` - The id of the operation.
+pub fn look(extensions: &Extensions, id: &str) -> Option<OperationLook> {
+    let mut looks = extensions.get::<OperationLooks>();
+    looks.find_map(|look| look.call(|look| (look.id() == id).then(|| look.clone()))?)
 }
 
 /// Every line whose operation is there, in the order of the plugins.

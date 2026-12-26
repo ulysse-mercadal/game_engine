@@ -1,8 +1,8 @@
 use crate::operations::{descriptor, replace};
 use edit_mesh_types::EditMesh;
-use editor_api::egui::{Id, RichText, ScrollArea, Ui};
+use editor_api::egui::{Id, RichText, Ui};
 use editor_api::ui_kit::{Block, Icon, Theme, caption, semibold, tr};
-use editor_api::{ActionSettings, GameState, Level, Panel, PanelContext};
+use editor_api::{ActionSettings, GameState, Level, PanelContext};
 use engine_api::ecs::{ComponentDescriptor, Value};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{
@@ -21,26 +21,6 @@ pub struct LastOperationBlock {
     shown: Option<(Value, Arc<EditMesh>)>,
     /// What the last operation gave, to forget the rest once there is another one.
     result: Option<Arc<EditMesh>>,
-}
-
-/// The same alone, for the workspaces without tools that the user holds.
-#[derive(Default)]
-pub struct OperationPanel(LastOperationBlock);
-
-impl Panel for OperationPanel {
-    fn title(&self) -> &str {
-        "Last operation"
-    }
-
-    fn icon(&self) -> Icon {
-        Icon::Undo
-    }
-
-    fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
-        ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| self.0.ui(ui, ctx));
-    }
 }
 
 impl LastOperationBlock {
