@@ -1,5 +1,6 @@
 use crate::size::BrushSize;
 use crate::target::Space;
+use crate::texture::BrushTexture;
 use crate::trail::TrailSettings;
 use engine_api::Extensions;
 use engine_api::ecs::Resource;
@@ -54,6 +55,7 @@ pub struct BrushSettings {
     /// See [`is_front_only`](SculptBrush::is_front_only).
     pub is_front_only: bool,
     pub plane: SculptPlane,
+    pub texture: BrushTexture,
     /// What only this brush has, in the order and the units of [`SculptBrushKind::own`].
     pub own: Vec<f32>,
     /// Whether it does the opposite. Ctrl then does the usual effect.
@@ -100,6 +102,7 @@ impl BrushSettings {
             is_circle: false,
             is_front_only: false,
             plane: defaults.plane,
+            texture: BrushTexture::default(),
             own: kind.own.iter().map(|setting| setting.start).collect(),
             is_inverted: defaults.is_inverted,
         }

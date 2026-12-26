@@ -3176,6 +3176,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_reflect",
  "engine_api",
+ "glam",
  "image",
  "light_types",
  "scene_types",
@@ -5756,11 +5757,13 @@ dependencies = [
 name = "sculpt_editor"
 version = "0.1.0"
 dependencies = [
+ "asset_editor_types",
  "bevy_reflect",
  "edit_mesh_types",
  "editor_api",
  "engine_api",
  "glam",
+ "import_types",
  "mesh_tools_types",
  "modeling_editor_types",
  "modeling_types",
