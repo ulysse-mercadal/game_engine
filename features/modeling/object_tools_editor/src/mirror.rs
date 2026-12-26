@@ -7,7 +7,7 @@ use scene_editor_types::Resize;
 
 const MENU: OperationMenu = OperationMenu::new("object_tools.mirror", "Mirror", 15)
     .opened_with(&[shortcut(Modifiers::COMMAND, Key::M)])
-    .inside(&menus::OBJECT);
+    .inside(&menus::OBJECT_MORE);
 
 /// Adds the lines that turn objects into their reflection, along their own axes.
 ///

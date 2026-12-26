@@ -27,7 +27,7 @@ fn convex_hull() -> OperationLook {
     OperationLook::new("mesh.convex_hull")
         .field(FieldLook::new("removes_inside", "Remove what is inside"))
         .field(FieldLook::new("joins_flat", "Join the flat faces"))
-        .entry(OperationEntry::new("Convex hull", &menus::MESH))
+        .entry(OperationEntry::new("Convex hull", &menus::MESH_MORE))
 }
 
 fn symmetrize() -> OperationLook {
@@ -36,7 +36,7 @@ fn symmetrize() -> OperationLook {
         .field(axis())
         .field(FieldLook::new("keeps", "Side to copy").variants(sides))
         .field(length("merge_closer_than", "Merge closer than").at_least(0.0))
-        .entry(OperationEntry::new("Make symmetric", &menus::MESH))
+        .entry(OperationEntry::new("Make symmetric", &menus::MIRROR))
 }
 
 fn snap_to_symmetry() -> OperationLook {
@@ -49,7 +49,7 @@ fn snap_to_symmetry() -> OperationLook {
         .field(axis())
         .field(FieldLook::new("follows", "Side that stays").variants(sides))
         .field(length("closer_than", "Closer than").at_least(0.0))
-        .entry(OperationEntry::new("Repair the symmetry", &menus::MESH))
+        .entry(OperationEntry::new("Repair the symmetry", &menus::MIRROR))
 }
 
 fn mirror() -> OperationLook {
@@ -77,7 +77,10 @@ fn set_attribute() -> OperationLook {
         .field(what())
         .field(FieldLook::new("name", "Name"))
         .field(FieldLook::new("value", "Value").variants(kinds));
-    for_each(look, &OperationEntry::new("Set an attribute", &menus::MESH))
+    for_each(
+        look,
+        &OperationEntry::new("Set an attribute", &menus::MESH_MORE),
+    )
 }
 
 fn sort() -> OperationLook {

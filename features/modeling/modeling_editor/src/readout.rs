@@ -4,9 +4,7 @@
 use crate::display::{Display, Measures};
 use crate::state::{Edited, Modeling};
 use edit_mesh_types::{Domain, EditMesh};
-use editor_api::egui::{
-    Align, Color32, Frame, Label, Layout, Margin, Rect, RichText, Ui, UiBuilder, vec2,
-};
+use editor_api::egui::Ui;
 use editor_api::ui_kit::tr;
 use engine_api::Assets;
 use engine_api::ecs::Resource;
@@ -14,7 +12,7 @@ use glam::{Affine3A, Vec3};
 use mesh_tools_types::{Selection, angle_between};
 use modeling_editor_types::{Sketch, readable_area, readable_length};
 use modeling_types::ModifiedMeshes;
-use scene_editor_types::ToolContext;
+use scene_editor_types::{ToolContext, view_corner};
 use scene_types::{Mesh, MeshInstance};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -64,7 +62,7 @@ pub fn show(ui: &mut Ui, ctx: &mut ToolContext, state: &Modeling) {
     for size in sizes.flatten() {
         sketch.text(size.place, &size.text);
     }
-    write(
+    view_corner(
         ui,
         ctx.view.rect,
         &lines(ctx, known.as_ref(), display.counts),
@@ -88,32 +86,6 @@ fn lines(ctx: &ToolContext, known: Option<&Known>, has_counts: bool) -> String {
     });
     let lines = too_many.into_iter().chain(counts.flatten());
     lines.collect::<Vec<_>>().join("\n")
-}
-
-/// Writes lines at the bottom of the view, above what tools say.
-///
-/// # Arguments
-///
-/// * `ui` - The view.
-/// * `area` - Where the view is.
-/// * `text` - The lines. Nothing is drawn without any.
-fn write(ui: &mut Ui, area: Rect, text: &str) {
-    const ABOVE_THE_HINT: f32 = 40.0;
-    if text.is_empty() {
-        return;
-    }
-    let bottom = area.bottom() - ABOVE_THE_HINT;
-    let place = area.with_max_y(bottom).shrink2(vec2(10.0, 0.0));
-    let layout = Layout::bottom_up(Align::Min);
-    let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
-    let frame = Frame::new()
-        .fill(Color32::from_black_alpha(120))
-        .corner_radius(8)
-        .inner_margin(Margin::symmetric(8, 4));
-    frame.show(&mut ui, |ui| {
-        let text = RichText::new(text).monospace().size(11.0);
-        ui.add(Label::new(text.color(Color32::WHITE)).selectable(false));
-    });
 }
 
 /// How many vertices, edges and faces there are, and how many are selected.

@@ -16,7 +16,7 @@ use modeling_types::{ModifierStep, modifiers_of};
 pub fn register(registrar: &mut EditorRegistrar) {
     const LABEL: &str = "Convert to a mesh";
     registrar.action(ActionLook::<ConvertToMesh>::new(LABEL));
-    let line = line(LABEL, &menus::OBJECT, ConvertToMesh::default());
+    let line = line(LABEL, &menus::OBJECT_MORE, ConvertToMesh::default());
     provide(registrar, [line]);
 }
 

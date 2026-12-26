@@ -10,6 +10,7 @@ use crate::handle::start_asked;
 use crate::held_tool::use_tools;
 use crate::hint::{show_motion, show_target};
 use crate::keys::{self, is_pressed};
+use crate::lists::Asked;
 use crate::magnet::stops;
 use crate::mesh_actions::SetMode;
 use crate::object_drag::Kind;
@@ -159,6 +160,7 @@ fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
 /// * `state` - What the user is doing.
 fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     cursor_tool::draw(ui, ctx);
+    let asked = state.asked.take();
     let ends_nothing = !std::mem::take(&mut state.ignores_mouse);
     if go_on(ui, ctx, state) {
         return true;
@@ -202,11 +204,12 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     }
     match state.edited(ctx.world, main) {
         Some(edited) => {
-            edit(ui, ctx, state, &edited, is_over);
+            let chosen = asked.and_then(Asked::line);
+            edit(ui, ctx, state, &edited, is_over, chosen);
             true
         }
         None => {
-            change_objects(ui, ctx, state, is_over);
+            change_objects(ui, ctx, state, is_over, asked);
             state.cursor_button.is_some() || state.has_tool
         }
     }

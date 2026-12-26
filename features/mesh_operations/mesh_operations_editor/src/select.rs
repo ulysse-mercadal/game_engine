@@ -18,10 +18,12 @@ pub fn looks() -> Vec<OperationLook> {
                     .with("is_selected", false),
             ),
         invert(),
-        OperationLook::new("mesh.grow")
-            .entry(entry("More").shortcut(Modifiers::COMMAND, Key::Plus)),
-        OperationLook::new("mesh.shrink")
-            .entry(entry("Less").shortcut(Modifiers::COMMAND, Key::Minus)),
+        OperationLook::new("mesh.grow").entry(
+            OperationEntry::new("More", &menus::GROW).shortcut(Modifiers::COMMAND, Key::Plus),
+        ),
+        OperationLook::new("mesh.shrink").entry(
+            OperationEntry::new("Less", &menus::GROW).shortcut(Modifiers::COMMAND, Key::Minus),
+        ),
         next("mesh.select_next", "Next", Key::Plus),
         next("mesh.select_previous", "Previous", Key::Minus),
         OperationLook::new("mesh.select_linked")
@@ -34,17 +36,17 @@ pub fn looks() -> Vec<OperationLook> {
             ),
         path(),
         loops(),
-        OperationLook::new("mesh.select_holes")
-            .field(adds())
-            .entry(entry("Edges of the holes").leaves(Domain::Edge)),
+        OperationLook::new("mesh.select_holes").field(adds()).entry(
+            OperationEntry::new("Edges of the holes", &menus::SELECT_BY).leaves(Domain::Edge),
+        ),
         OperationLook::new("mesh.select_border")
-            .entry(entry("Edge of the selection").leaves(Domain::Edge)),
+            .entry(OperationEntry::new("Edge of the selection", &menus::GROW).leaves(Domain::Edge)),
         OperationLook::new("mesh.select_inside")
             .field(FieldLook::new("larger", "Larger side"))
-            .entry(entry("Inside of the loop")),
+            .entry(OperationEntry::new("Inside of the loop", &menus::GROW)),
         OperationLook::new("mesh.select_flat")
             .field(angle())
-            .entry(entry("Flat faces around")),
+            .entry(OperationEntry::new("Flat faces around", &menus::GROW)),
         mirrored(),
         random(),
         alternate(),
@@ -84,7 +86,8 @@ fn gaps(look: OperationLook) -> OperationLook {
 fn next(operation: &'static str, label: &'static str, key: Key) -> OperationLook {
     let keys = Modifiers::COMMAND.plus(Modifiers::SHIFT);
     let look = OperationLook::new(operation).field(what());
-    for_each(look, &entry(label).shortcut(keys, key))
+    let entry = OperationEntry::new(label, &menus::GROW);
+    for_each(look, &entry.shortcut(keys, key))
 }
 
 /// The way to what is under the mouse, or between two elements.
@@ -122,7 +125,7 @@ fn mirrored() -> OperationLook {
         .field(FieldLook::new("y", "Y"))
         .field(FieldLook::new("z", "Z"))
         .field(adds());
-    for_each(look, &entry("Mirrored"))
+    for_each(look, &OperationEntry::new("Mirrored", &menus::SELECT_SOME))
 }
 
 fn random() -> OperationLook {
@@ -132,12 +135,15 @@ fn random() -> OperationLook {
         .field(amount.decimals(2))
         .field(FieldLook::new("seed", "Seed").at_least(0.0))
         .field(FieldLook::new("removes", "Remove from the selection"));
-    for_each(look, &entry("At random"))
+    for_each(look, &OperationEntry::new("At random", &menus::SELECT_SOME))
 }
 
 fn alternate() -> OperationLook {
     let look = OperationLook::new("mesh.select_alternate").field(what());
-    for_each(gaps(look), &entry("One out of two"))
+    for_each(
+        gaps(look),
+        &OperationEntry::new("One out of two", &menus::SELECT_SOME),
+    )
 }
 
 fn side() -> OperationLook {
@@ -152,7 +158,10 @@ fn side() -> OperationLook {
         .field(FieldLook::new("axis", "Axis").variants(axes))
         .field(FieldLook::new("side", "Side").variants(sides))
         .field(FieldLook::new("reach", "Tolerance").at_least(0.0).unit("m"));
-    for_each(look, &entry("On one side of the last one"))
+    for_each(
+        look,
+        &OperationEntry::new("On one side of the last one", &menus::SELECT_SOME),
+    )
 }
 
 /// An entry of the menu of the selection.
@@ -184,7 +193,7 @@ fn loops() -> OperationLook {
         .field(adds())
         .entry(entry("Edge loops").with("adds", true).leaves(Domain::Edge))
         .entry(
-            entry("Edge rings")
+            OperationEntry::new("Edge rings", &menus::GROW)
                 .with("adds", true)
                 .with("is_ring", true)
                 .leaves(Domain::Edge),

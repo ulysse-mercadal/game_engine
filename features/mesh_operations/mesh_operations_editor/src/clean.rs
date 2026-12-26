@@ -62,7 +62,7 @@ fn degenerate() -> OperationLook {
 fn dissolve_flat() -> OperationLook {
     OperationLook::new("mesh.dissolve_flat")
         .field(angle("angle"))
-        .entry(OperationEntry::new("Limited dissolve", &menus::DELETE))
+        .entry(OperationEntry::new("Limited dissolve", &menus::DISSOLVE))
 }
 
 fn make_planar() -> OperationLook {

@@ -1,41 +1,13 @@
 //! The menus of the operations.
 
 use crate::keys;
-use crate::operations::Choice;
+use crate::operations::{Choice, choices};
 use edit_mesh_types::Domain;
-use editor_api::egui::{Align, Id, KeyboardShortcut, Layout, Rect, Response, Ui, UiBuilder, vec2};
-use editor_api::ui_kit::{Button, Entry, Icon, menu, menu_at_pointer, size, tr};
+use editor_api::WorldView;
+use editor_api::egui::{Id, KeyboardShortcut, Ui};
+use editor_api::ui_kit::{Entry, Icon, menu_at_pointer, tr};
 use engine_api::Extensions;
-use modeling_editor_types::{MenuAction, MenuActions, OperationMenu, WorkOn, menus};
-use scene_editor_types::{ToolContext, ViewBar};
-
-/// Buttons over the image, below those of the view. They go to the next line when the view is
-/// narrow.
-///
-/// # Arguments
-///
-/// * `ui` - The one of the view.
-/// * `ctx` - Where the image is.
-pub fn bar(ui: &mut Ui, ctx: &mut ToolContext) -> Ui {
-    let view = ctx.view.rect;
-    let above = ctx.session.get_or_default::<ViewBar>().height;
-    let space = vec2(view.width() - 20.0 - ViewBar::AXES, size::FIELD);
-    let place = Rect::from_min_size(view.min + vec2(10.0, above), space);
-    let layout = Layout::left_to_right(Align::Center).with_main_wrap(true);
-    let mut bar = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
-    bar.spacing_mut().item_spacing = vec2(4.0, 4.0);
-    bar
-}
-
-/// A button of the bar.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw it.
-/// * `label` - What it says, in English.
-pub fn button(ui: &mut Ui, label: &str) -> Response {
-    Button::new(tr(label)).show(ui)
-}
+use modeling_editor_types::{MenuAction, MenuActions, OperationMenu, WorkOn};
 
 /// A line of a menu.
 #[derive(Clone)]
@@ -58,6 +30,19 @@ impl Line {
         let actions = actions.filter(|it| it.work_on.is_none_or(|only| only == work_on));
         let choices = choices.into_iter().map(Box::new).map(Self::Operation);
         choices.chain(actions.map(Self::Action)).collect()
+    }
+
+    /// The lines for a mesh, while the user selects these elements.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene, which has the operations.
+    /// * `extensions` - What the plugins bring to the editor.
+    /// * `selects` - The kind of the elements.
+    pub fn of_mesh(world: WorldView, extensions: &Extensions, selects: Domain) -> Vec<Self> {
+        let mut choices = choices(world, extensions);
+        choices.retain(|choice| choice.is_for(selects));
+        Self::all(choices, extensions, WorkOn::Mesh)
     }
 
     /// What the user reads, in English.
@@ -94,6 +79,14 @@ impl Line {
         above.any(|above| above.id == menu.id)
     }
 
+    /// The menu that shows it. `None` for one that only has a shortcut, or that the panel of the tools has already.
+    fn shown_in(&self) -> Option<&'static OperationMenu> {
+        match self {
+            Self::Operation(choice) if choice.entry.tool.is_some() => None,
+            _ => self.menu(),
+        }
+    }
+
     /// The menu that has it. `None` for one that only has a shortcut.
     fn menu(&self) -> Option<&'static OperationMenu> {
         match self {
@@ -103,14 +96,14 @@ impl Line {
     }
 }
 
-/// The menus of these lines, in order.
+/// The menus that show these lines, in order.
 ///
 /// # Arguments
 ///
 /// * `lines` - The lines.
-fn menus_of(lines: &[Line]) -> Vec<&'static OperationMenu> {
+pub fn menus_of(lines: &[Line]) -> Vec<&'static OperationMenu> {
     let mut menus: Vec<&'static OperationMenu> = Vec::new();
-    for menu in lines.iter().filter_map(Line::menu) {
+    for menu in lines.iter().filter_map(Line::shown_in) {
         if !menus.iter().any(|known| known.id == menu.id) {
             menus.push(menu);
         }
@@ -150,23 +143,6 @@ pub fn shortcuts(lines: &[Line]) -> impl Iterator<Item = KeyboardShortcut> {
     of_menus.chain(of_lines).copied()
 }
 
-/// A button for each menu of some lines. Returns the line that the user clicks.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw it.
-/// * `lines` - The lines.
-pub fn buttons(ui: &mut Ui, lines: &[Line]) -> Option<Line> {
-    let mut chosen = None;
-    let menus = menus_of(lines).into_iter();
-    for shown in menus.filter(|menu| menu.inside.is_none()) {
-        menu(&button(ui, shown.label), |ui| {
-            chosen = entries(ui, lines, shown.id).or(chosen.take());
-        });
-    }
-    chosen
-}
-
 /// Shows the lines of a menu, then the menus that are in it, and returns the one that the user clicks.
 ///
 /// # Arguments
@@ -176,7 +152,7 @@ pub fn buttons(ui: &mut Ui, lines: &[Line]) -> Option<Line> {
 /// * `menu` - The id of the menu.
 pub fn entries(ui: &mut Ui, lines: &[Line], menu: &str) -> Option<Line> {
     let mut chosen = None;
-    let is_inside = |line: &&Line| line.menu().is_some_and(|it| it.id == menu);
+    let is_inside = |line: &&Line| line.shown_in().is_some_and(|it| it.id == menu);
     for line in lines.iter().filter(is_inside) {
         let shortcut = keys::name(ui, line.shortcuts());
         let mut entry = Entry::new(tr(line.label())).shortcut(shortcut);
@@ -187,25 +163,18 @@ pub fn entries(ui: &mut Ui, lines: &[Line], menu: &str) -> Option<Line> {
             chosen = Some(line.clone());
         }
     }
-    let menus = menus_of(lines).into_iter();
-    let is_below = |it: &&OperationMenu| it.inside.is_some_and(|above| above.id == menu);
-    for below in menus.filter(is_below) {
-        Entry::new(tr(below.label)).show_menu(ui, |ui| {
-            chosen = entries(ui, lines, below.id).or(chosen.take());
-        });
+    let mut menus = menus_of(lines);
+    menus.retain(|it| it.inside.is_some_and(|above| above.id == menu));
+    if !menus.is_empty() && lines.iter().any(|line| is_inside(&line)) {
+        Entry::separator(ui);
+    }
+    for below in menus {
+        let shortcut = keys::name(ui, below.shortcuts);
+        Entry::new(tr(below.label))
+            .shortcut(shortcut)
+            .show_menu(ui, |ui| {
+                chosen = entries(ui, lines, below.id).or(chosen.take());
+            });
     }
     chosen
-}
-
-/// The menu of the right button of the mouse, for what the user selects.
-///
-/// # Arguments
-///
-/// * `selects` - The kind of the elements that they select.
-pub fn context_menu_id(selects: Domain) -> &'static str {
-    match selects {
-        Domain::Vertex => menus::VERTEX.id,
-        Domain::Edge => menus::EDGE.id,
-        Domain::Face | Domain::Corner => menus::FACE.id,
-    }
 }

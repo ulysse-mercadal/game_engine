@@ -150,7 +150,7 @@ pub enum Given {
     CopiedNormal,
 }
 
-/// Operations that are together in the bar and in the menu of the view.
+/// Operations that are together in a list over the view and in the menu of the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperationMenu {
     /// A stable name, prefixed by the plugin.
@@ -160,12 +160,12 @@ pub struct OperationMenu {
     pub order: i32,
     /// They open it under the mouse.
     pub shortcuts: &'static [KeyboardShortcut],
-    /// The menu that has it as one of its lines, instead of the bar.
+    /// The menu that has it as one of its lines, instead of the row over the view.
     pub inside: Option<&'static OperationMenu>,
 }
 
 impl OperationMenu {
-    /// A menu of the bar without shortcuts.
+    /// A list over the view, without shortcuts.
     ///
     /// # Arguments
     ///
@@ -531,44 +531,87 @@ pub mod menus {
         OperationMenu::new("modeling.add", "Add", 0).opened_with(&[key(Modifiers::SHIFT, Key::A)]);
     /// What is done to whole objects.
     pub const OBJECT: OperationMenu = OperationMenu::new("modeling.object", "Object", 5);
-    pub const SELECT: OperationMenu = OperationMenu::new("modeling.select", "Select", 10);
+    pub const SELECT: OperationMenu = OperationMenu::new("modeling.select", "Selection", 10);
     pub const SELECT_BY: OperationMenu =
         OperationMenu::new("modeling.select_by", "Select by trait", 11).inside(&SELECT);
     pub const SIMILAR: OperationMenu = OperationMenu::new("modeling.similar", "Select similar", 12)
         .opened_with(&[key(Modifiers::SHIFT, Key::G)])
         .inside(&SELECT);
+    /// What is not only for one kind of elements.
     pub const MESH: OperationMenu = OperationMenu::new("modeling.mesh", "Mesh", 20);
-    pub const CLEAN: OperationMenu =
-        OperationMenu::new("modeling.clean", "Clean up", 21).inside(&MESH);
-    pub const MIRROR: OperationMenu = OperationMenu::new("modeling.mirror", "Mirror", 22)
-        .opened_with(&[key(Modifiers::COMMAND, Key::M)])
+    /// A list of its own for objects.
+    pub const ALIGN: OperationMenu = OperationMenu::new("modeling.align", "Adjust and align", 21)
+        .opened_with(&[key(Modifiers::SHIFT, Key::S)])
         .inside(&MESH);
-    pub const SORT: OperationMenu =
-        OperationMenu::new("modeling.sort", "Sort the elements", 23).inside(&MESH);
-    pub const ALIGN: OperationMenu = OperationMenu::new("modeling.align", "Adjust and align", 25)
-        .opened_with(&[key(Modifiers::SHIFT, Key::S)]);
-    pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
-    pub const GROUPS: OperationMenu =
-        OperationMenu::new("modeling.groups", "Groups of vertices", 31)
-            .opened_with(&[key(Modifiers::COMMAND, Key::G)])
-            .inside(&VERTEX);
-    pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edges", 40)
-        .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
-    pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Faces", 50)
-        .opened_with(&[key(Modifiers::COMMAND, Key::F)]);
+    pub const MERGE: OperationMenu = OperationMenu::new("modeling.merge", "Merge", 22)
+        .opened_with(&[key(Modifiers::NONE, Key::M)])
+        .inside(&MESH);
+    pub const DELETE: OperationMenu = OperationMenu::new("modeling.delete", "Delete", 23)
+        .opened_with(&[
+            key(Modifiers::NONE, Key::X),
+            key(Modifiers::NONE, Key::Delete),
+        ])
+        .inside(&MESH);
     /// Where light sees that faces look.
     pub const NORMALS: OperationMenu = OperationMenu::new("modeling.normals", "Normals", 24)
         .opened_with(&[key(Modifiers::ALT, Key::N)])
         .inside(&MESH);
     pub const SET_STRENGTH: OperationMenu =
-        OperationMenu::new("modeling.set_strength", "Set the strength", 25).inside(&NORMALS);
+        OperationMenu::new("modeling.set_strength", "Set the strength", 25).inside(&SET_NORMALS);
     pub const SELECT_STRENGTH: OperationMenu =
-        OperationMenu::new("modeling.select_strength", "Select by strength", 26).inside(&NORMALS);
-    pub const DELETE: OperationMenu = OperationMenu::new("modeling.delete", "Delete", 60)
-        .opened_with(&[
-            key(Modifiers::NONE, Key::X),
-            key(Modifiers::NONE, Key::Delete),
-        ]);
-    pub const MERGE: OperationMenu = OperationMenu::new("modeling.merge", "Merge", 70)
-        .opened_with(&[key(Modifiers::NONE, Key::M)]);
+        OperationMenu::new("modeling.select_strength", "Select by strength", 26)
+            .inside(&SET_NORMALS);
+    pub const MIRROR: OperationMenu = OperationMenu::new("modeling.mirror", "Mirror", 28)
+        .opened_with(&[key(Modifiers::COMMAND, Key::M)])
+        .inside(&MESH_MORE);
+    pub const CLEAN: OperationMenu =
+        OperationMenu::new("modeling.clean", "Clean up", 29).inside(&MESH_MORE);
+    pub const SORT: OperationMenu =
+        OperationMenu::new("modeling.sort", "Sort the elements", 30).inside(&MESH_MORE);
+    pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
+    pub const GROUPS: OperationMenu =
+        OperationMenu::new("modeling.groups", "Groups of vertices", 31)
+            .opened_with(&[key(Modifiers::COMMAND, Key::G)])
+            .inside(&VERTEX_MORE);
+    pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edges", 40)
+        .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
+    pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Faces", 50)
+        .opened_with(&[key(Modifiers::COMMAND, Key::F)]);
+
+    /// What starts from the selection to select more or less.
+    pub const GROW: OperationMenu =
+        OperationMenu::new("modeling.grow", "Extend or reduce", 11).inside(&SELECT);
+    /// What leaves out a part of the mesh.
+    pub const SELECT_SOME: OperationMenu =
+        OperationMenu::new("modeling.select_some", "Select a part", 13).inside(&SELECT);
+    /// Where the cursor goes.
+    pub const CURSOR: OperationMenu =
+        OperationMenu::new("modeling.cursor", "Place the cursor", 30).inside(&ALIGN);
+    /// What changes the shape of the selection, whatever is around.
+    pub const DEFORM: OperationMenu =
+        OperationMenu::new("modeling.deform", "Deform", 20).inside(&ALIGN);
+    /// What removes elements without a hole.
+    pub const DISSOLVE: OperationMenu =
+        OperationMenu::new("modeling.dissolve", "Dissolve", 10).inside(&DELETE);
+    pub const SET_NORMALS: OperationMenu =
+        OperationMenu::new("modeling.set_normals", "Adjust the normals", 10).inside(&NORMALS);
+    pub const EDGE_CUT: OperationMenu =
+        OperationMenu::new("modeling.edge_cut", "Cut and turn", 10).inside(&EDGE);
+    /// What edges keep for the other tools.
+    pub const MARKS: OperationMenu =
+        OperationMenu::new("modeling.marks", "Marks and creases", 20).inside(&EDGE);
+    pub const EXTRUDE: OperationMenu =
+        OperationMenu::new("modeling.extrude", "Extrude in other ways", 10).inside(&FACE);
+    /// What few users need. It comes last, for the list to stay short.
+    pub const OBJECT_MORE: OperationMenu =
+        OperationMenu::new("modeling.object_more", "Other tools", 90).inside(&OBJECT);
+    /// See [`OBJECT_MORE`].
+    pub const MESH_MORE: OperationMenu =
+        OperationMenu::new("modeling.mesh_more", "Other tools", 90).inside(&MESH);
+    /// See [`OBJECT_MORE`].
+    pub const VERTEX_MORE: OperationMenu =
+        OperationMenu::new("modeling.vertex_more", "Other tools", 90).inside(&VERTEX);
+    /// See [`OBJECT_MORE`].
+    pub const FACE_MORE: OperationMenu =
+        OperationMenu::new("modeling.face_more", "Fill, cut and join", 90).inside(&FACE);
 }

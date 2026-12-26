@@ -51,7 +51,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
             to,
             ..PlaceCursor::default()
         };
-        let line = MenuAction::new(label, &menus::ALIGN, action);
+        let line = MenuAction::new(label, &menus::CURSOR, action);
         registrar.provide::<MenuActions>(Box::new(line.icon(Icon::Gizmo)));
     }
 }

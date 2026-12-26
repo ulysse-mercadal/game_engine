@@ -123,7 +123,7 @@ the window needs the library `xkbcommon-x11` under X11.
 - Press W, E or R to move, turn or resize what is selected, and Q to only select. The
   magnet of the toolbar makes changes go step by step.
 - Press 1 to 5 over the view for the render modes: lit, unlit, wireframe, normals and
-  depth.
+  depth. The list `Render` of the view has them too, and the list `Display` hides the grid or the gizmos.
 - Choose a plan, from the front, the right or the top, in the list of cameras of the view.
 - Press Ctrl+D to duplicate what is selected, Ctrl+G to put it in a group, and H to hide
   it. The box at the top of the properties turns an object off, for every system.
@@ -297,9 +297,9 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   moves on steps, vertices, edges or faces, and Ctrl does the opposite while it is held. The symmetry moves
   the other side of the mesh too. O makes what is around the selection follow it, and the wheel changes how far.
   The two lists choose the axes, and the point that things turn and grow around.
-- "Display", over the view, chooses what is seen of the mesh: how many elements it has, the edges with a mark, the
-  normals, and the lengths, angles and areas of what is selected.
-- "Analysis", next to it, colors what may be wrong: overhangs and thin walls for a 3D printer, faces that cross,
+- The list `Display`, over the view, also chooses what is seen of the mesh: how many elements it has, the edges
+  with a mark, the normals, and the lengths, angles and areas of what is selected.
+- `Flaw to show`, in the same list, colors what may be wrong: overhangs and thin walls for a 3D printer, faces that cross,
   that are bent or turned inside, tight folds, and also the weights of a group. Each check is a plugin.
 - G twice slides the selected edges, or the vertices, along the surface, and Shift+V slides vertices.
   Shift+Alt+S rounds the selection to a sphere, and Ctrl+Shift+Alt+S leans it.
@@ -307,7 +307,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   take one side away and close the shape.
 - With whole objects, Ctrl+J joins them in the last one and P divides them. Ctrl+A puts their place in
   the mesh, Alt with G, R or S puts it back to zero, and Ctrl+M mirrors them. Alt+D duplicates an
-  object that keeps the same mesh. The menu `Object` has the rest: origin, shading, modifiers.
+  object that keeps the same mesh. The list `Object` has the rest: origin, modifiers.
+- `Shade`, at the top of the lists `Object` and `Mesh`, makes the faces flat, or smooths what is between them.
 - The panel `Tools` has what the left button of the mouse does in the view: select in several ways, move,
   turn or resize with handles, cut, build faces, measure. An operation that is held as a tool, such as
   `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
@@ -315,8 +316,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   Escape lets the tool go. K takes the knife.
 - An example of the tool plays in a corner of the view, such as an arrow that pulls a
   face for `Extrude`. A light
-  bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and `?` over the view
-  brings it back.
+  bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and the list
+  `Display` brings it back.
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
 - Ctrl and the right button extrude the selection to the mouse.
@@ -324,8 +325,9 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   next times.
 - After an operation, a box in a corner of the view has its settings, such as how many times `Subdivide` cuts
   each edge, and how round the result is. Changing one does the operation again.
-- The other operations are in the menus over the view and in the one of the right click:
-  `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
+- The other operations are in the lists over the view and in the menu of the right click:
+  `Edges > Make a screw`, `Faces > Fill with a grid`, `Faces > Triangles to quads` (Alt+J) and more. The list
+  of the vertices, the edges or the faces is the one of what is selected, and has the two others at its end.
 
 The panel `Modifiers` has a stack of changes that are computed again each time the mesh does,
 and that leave it as it is until they are applied. Some follow another object, and remember how it was
