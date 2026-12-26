@@ -46,6 +46,19 @@ impl Piece {
         center.distance_squared(center.clamp(self.low, self.high)) <= radius * radius
     }
 
+    /// Whether the box can have something close to a line.
+    ///
+    /// # Arguments
+    ///
+    /// * `line` - A point of the line, then its direction, with a length of 1.
+    /// * `radius` - How far from the line to look.
+    pub fn is_around(&self, line: [Vec3; 2], radius: f32) -> bool {
+        let [point, direction] = line;
+        let offset = (self.low + self.high) / 2.0 - point;
+        let distance = (offset - direction * offset.dot(direction)).length();
+        distance <= radius + self.low.distance(self.high) / 2.0
+    }
+
     /// Whether a ray goes through the box.
     ///
     /// # Arguments

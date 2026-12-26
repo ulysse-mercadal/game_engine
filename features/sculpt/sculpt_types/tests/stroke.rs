@@ -1,13 +1,23 @@
 use edit_mesh_types::{Domain, EditMesh};
 use glam::Vec3;
 use mesh_testing::{ball, grid};
-use sculpt_types::{DabPlace, DrawnSurface, Reach, SculptBrush, SculptStroke, SculptSurface};
+use sculpt_types::{
+    DabPlace, DrawnSurface, Footprint, Reach, SculptBrush, SculptPlane, SculptStroke,
+    SculptSurface, smooth,
+};
 
 /// Raises the surface.
 const RAISE: SculptBrush = SculptBrush {
     effect: |_, dab| dab.normal * dab.place.radius * dab.strength * dab.share,
     reach: Reach::Below,
+    footprint: Footprint::Ball,
     passes: 1,
+    hardness: 0.0,
+    smoothing: 0.0,
+    is_front_only: false,
+    plane: SculptPlane::USUAL,
+    own: [0.0; 2],
+    reads_start: false,
     falloff: |distance| 1.0 - distance,
     strength: 1.0,
     share: 1.0,
@@ -23,7 +33,7 @@ const GRAB: SculptBrush = SculptBrush {
 
 /// Removes bumps.
 const SMOOTH: SculptBrush = SculptBrush {
-    effect: |sample, dab| (sample.around - sample.position) * dab.strength,
+    effect: smooth,
     falloff: |_| 1.0,
     ..RAISE
 };

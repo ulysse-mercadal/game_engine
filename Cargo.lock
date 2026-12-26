@@ -5732,9 +5732,11 @@ dependencies = [
 name = "sculpt_brushes_editor"
 version = "0.1.0"
 dependencies = [
+ "edit_mesh_types",
  "editor_api",
  "engine_api",
  "glam",
+ "mesh_testing",
  "sculpt_editor_types",
  "sculpt_types",
 ]
@@ -5765,6 +5767,7 @@ version = "0.1.0"
 dependencies = [
  "editor_api",
  "engine_api",
+ "glam",
  "sculpt_types",
 ]
 
@@ -5772,6 +5775,7 @@ dependencies = [
 name = "sculpt_types"
 version = "0.1.0"
 dependencies = [
+ "bevy_reflect",
  "edit_mesh_types",
  "glam",
  "mesh_testing",
