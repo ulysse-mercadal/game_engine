@@ -1,4 +1,4 @@
-use crate::{Lesson, Operate, ToolSection, WorkOn};
+use crate::{Gizmo, Handle, Lesson, Operate, ToolSection, WorkOn};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
@@ -6,7 +6,7 @@ use editor_api::ui_kit::{Icon, Theme, is_pressed_on};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Entity, Resource, Value};
 use glam::{Affine3A, Vec3};
-use scene_editor_types::{ToolContext, view_hint};
+use scene_editor_types::{Projection, ToolContext, view_hint};
 use std::sync::Arc;
 
 engine_api::extension_point! {
@@ -29,6 +29,29 @@ pub trait MeshTool: Send + Sync {
     /// * `ui` - The view.
     /// * `ctx` - What the tool can read and change.
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep;
+
+    /// The handles around what is selected in the [example](MeshToolLook::lesson) of the tool.
+    ///
+    /// # Arguments
+    ///
+    /// * `gizmo` - Where they are, and their size.
+    /// * `bounds` - The ends of the box around what is selected.
+    fn handles(&self, gizmo: &Gizmo, bounds: [Vec3; 2]) -> Vec<Handle> {
+        _ = (gizmo, bounds);
+        Vec::new()
+    }
+
+    /// The settings of the operation of the tool, for the line of its [example](MeshToolLook::lesson). `None` if
+    /// it draws none.
+    ///
+    /// # Arguments
+    ///
+    /// * `places` - What the line goes through, in the world. The mesh is in the middle of the world.
+    /// * `projection` - How the picture shows the world.
+    fn drawn(&self, places: &[Vec3], projection: &Projection) -> Option<Value> {
+        _ = (places, projection);
+        None
+    }
 
     /// Forgets what the user started, when they take another tool. What they started before leaving the
     /// workspace goes on when they come back.
@@ -65,7 +88,8 @@ pub struct MeshToolLook {
     /// What the tool does to a mesh. Its settings are in the panel of the tool, and the tool reads what the
     /// user chose in the [`ToolChoices`](crate::ToolChoices).
     pub operation: Option<ToolOperation>,
-    /// Shows how to use it. Only for an operation that is [held](crate::OperationEntry::held_as) as a tool.
+    /// Shows how to use it. The tool of a plugin has to say what it [does](Self::does) and to have
+    /// [handles](MeshTool::handles) or a [line](MeshTool::drawn) for it.
     pub lesson: Option<Lesson>,
 }
 

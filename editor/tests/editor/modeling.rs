@@ -2557,15 +2557,15 @@ fn the_example_of_a_tool_is_closed_and_comes_back() {
     assert!(is_there(&window));
     assert_eq!(is_kept(&window), Some(true));
     assert_eq!(counts(&mut window), [8, 12, 6]);
-    click(&mut window, "Couteau");
+    click(&mut window, "Mesurer");
     window.run_steps(1);
     assert!(!is_there(&window));
     no_message(&window);
 }
 
-/// Each operation can be done at any time of its example.
+/// Each tool can be used at any time of its example.
 #[test]
-fn every_operation_that_is_a_tool_has_an_example() {
+fn every_tool_plays_its_example() {
     /// Enough for the whole example.
     const STEPS: usize = 18;
     let tools = [
@@ -2584,6 +2584,14 @@ fn every_operation_that_is_a_tool_has_an_example() {
         "Pousser ou tirer",
         "Cisailler",
         "En sphère",
+        "Déplacer",
+        "Tourner",
+        "Redimensionner",
+        "Tout en un",
+        "Cage de taille",
+        "Révolution",
+        "Couteau",
+        "Couper en deux",
     ];
     let mut window = hold_on_front("Border");
     click(&mut window, "Exemple de l'outil");
@@ -2595,6 +2603,9 @@ fn every_operation_that_is_a_tool_has_an_example() {
             assert!(example.is_some(), "{tool} at {step}");
         }
     }
+    click(&mut window, "Couteau");
+    window.run_steps(1);
+    assert!(window.query_all_by_label("K").next().is_some());
     no_message(&window);
 }
 

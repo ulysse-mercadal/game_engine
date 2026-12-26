@@ -3,10 +3,9 @@
 use crate::display::{Display, show_lessons};
 use crate::keys;
 use crate::last_operation::hold_shortcuts;
+use crate::lesson_example::Example;
 use crate::lesson_play::{Frame, Play};
-use crate::operations::Choice;
 use crate::pipeline;
-use crate::state::Modeling;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::epaint::RectShape;
 use editor_api::egui::{
@@ -15,11 +14,11 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{Icon, Theme, icon_button, round_toggle, semibold, size, tr};
 use editor_api::{PanelContext, ViewRequest};
+use engine_api::Assets;
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, ResourceMap};
 use glam::Vec3;
 use light_types::DirectionalLight;
-use modeling_editor_types::{Lesson, MODELING, Sketch, color_of};
+use modeling_editor_types::{MODELING, Sketch, color_of};
 use modeling_types::{EditedMesh, MeshDetails};
 use render_api::Pipeline;
 use scene_editor_types::{BoxSide, ViewBox};
@@ -55,18 +54,18 @@ impl ViewBox for LessonBox {
 
     fn is_shown(&self, ctx: &PanelContext) -> bool {
         let display = ctx.session.get::<Display>();
-        display.is_some_and(|display| display.lessons) && held(ctx.session).is_some()
+        display.is_some_and(|display| display.lessons) && Example::of_held(ctx).is_some()
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let Some((choice, name, lesson)) = held(ctx.session) else {
+        let Some(example) = Example::of_held(ctx) else {
             return;
         };
         let theme = Theme::of(ui);
         ui.horizontal(|ui| {
-            let title = RichText::new(tr(name)).font(semibold(12.0));
+            let title = RichText::new(tr(example.look.label)).font(semibold(12.0));
             ui.add(Label::new(title.color(theme.text)).selectable(false));
-            let keys = RichText::new(keys::name(ui, &choice.entry.shortcuts)).size(12.0);
+            let keys = RichText::new(keys::name(ui, example.shortcuts())).size(12.0);
             ui.add(Label::new(keys.color(theme.muted)).selectable(false));
             let close = tr("Hide the example");
             let space = vec2(ui.available_width(), ui.available_height());
@@ -77,9 +76,9 @@ impl ViewBox for LessonBox {
                 show_lessons(ui, ctx, false);
             }
         });
-        let picture = self.play(ui, ctx, &choice, lesson);
+        let picture = self.play(ui, ctx, &example);
         if bulb(ui, &picture) {
-            for line in lesson.lines {
+            for line in example.lesson.lines {
                 ui.label(RichText::new(tr(line)).size(12.0).color(theme.secondary));
             }
         }
@@ -96,22 +95,15 @@ impl LessonBox {
     ///
     /// * `ui` - The box.
     /// * `ctx` - What the editor gives to the box.
-    /// * `choice` - The operation of the tool.
-    /// * `lesson` - What to show of it.
-    fn play(
-        &self,
-        ui: &mut Ui,
-        ctx: &mut PanelContext,
-        choice: &Choice,
-        lesson: Lesson,
-    ) -> Response {
+    /// * `example` - What to show.
+    fn play(&self, ui: &mut Ui, ctx: &mut PanelContext, example: &Example) -> Response {
         const RATIO: f32 = 0.62;
         const ROUND: f32 = 6.0;
         let width = ui.available_width();
         let (area, response) = ui.allocate_exact_size(vec2(width, width * RATIO), Sense::hover());
         let play = ctx.session.remove::<Play>();
-        let mut play = Play::go_on(play, ui, choice, lesson);
-        let frame = play.frame(ui, ctx.world, choice, lesson, area);
+        let mut play = Play::go_on(play, ui, example);
+        let frame = play.frame(ui, example, area);
         ctx.session.insert(play);
         let Some(frame) = frame else {
             return response;
@@ -123,7 +115,7 @@ impl LessonBox {
         request.pipeline = Some(self.picture.clone());
         request.overlays = vec![self.cage.clone()];
         let mesh = frame.mesh.clone();
-        let selects = match lesson.selects {
+        let selects = match example.lesson.selects {
             Domain::Vertex => Domain::Vertex,
             _ => Domain::Edge,
         };
@@ -170,17 +162,6 @@ fn bulb(ui: &mut Ui, picture: &Response) -> bool {
     let is_open = is_open != is_clicked;
     ui.data_mut(|data| data.insert_temp(id, is_open));
     is_open
-}
-
-/// The operation that the user holds as a tool, the name of this tool, and what shows how to use it. `None` if there is nothing to show.
-///
-/// # Arguments
-///
-/// * `session` - What has the tool.
-fn held(session: &ResourceMap) -> Option<(Choice, &'static str, Lesson)> {
-    let choice = session.get::<Modeling>()?.held_operation.as_ref()?;
-    let tool = choice.entry.tool.as_ref()?;
-    Some((choice.clone(), tool.label, tool.lesson?))
 }
 
 /// Puts the cube of the example in its world, with a light. Returns it, or `None` if the world has no room.
@@ -242,6 +223,11 @@ fn show(ui: &Ui, area: Rect, frame: &Frame) {
     }
     if let Some(on_edge) = &frame.on_edge {
         on_edge.show(&sketch(Sketch::DRAWN));
+    }
+    if frame.drawn.len() > 1 {
+        let sketch = sketch(Sketch::DRAWN);
+        sketch.path(&frame.drawn);
+        frame.drawn.iter().for_each(|place| sketch.dot(*place, 2.5));
     }
     if let Some((place, value)) = &frame.value {
         sketch(Sketch::STILL).text_on_screen(*place, value);

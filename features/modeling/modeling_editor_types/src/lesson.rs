@@ -17,6 +17,8 @@ pub struct Lesson {
     pub pieces: u32,
     /// Two opposite corners of a box. What is entirely in it is selected.
     pub chosen: [[f32; 3]; 2],
+    /// Where the [cursor](crate::Cursor) is, for a tool that works around it.
+    pub cursor: Option<[f32; 3]>,
     /// How much room the picture leaves above the cube, in meters.
     pub room: f32,
     /// What the mouse pulls.
@@ -30,12 +32,19 @@ pub struct Lesson {
 /// One of the handles of a tool.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Grab {
-    /// The arrow of an axis: X, Y or Z.
+    /// The handle that is held to an axis: X, Y or Z.
     Axis(usize),
     /// The circle or the point that goes anywhere.
     Free,
     /// The edge that the operation [targets](crate::Target::Edge): the one whose middle is there.
     Edge([f32; 3]),
+    /// Nothing: the mouse draws a line through these places, for a tool that finds its settings
+    /// [from it](crate::MeshTool::drawn).
+    Line {
+        places: &'static [[f32; 3]],
+        /// Whether the button stays pressed from the start to the end, instead of a click at each place.
+        is_dragged: bool,
+    },
 }
 
 impl Lesson {
@@ -43,6 +52,17 @@ impl Lesson {
     pub const TOP: [[f32; 3]; 2] = [[-0.5, 0.5, -0.5], [0.5; 3]];
     /// The whole cube.
     pub const ALL: [[f32; 3]; 2] = [[-0.5; 3], [0.5; 3]];
+    /// What most examples have: the whole cube is selected, and the mouse does not move yet.
+    pub const PLAIN: Self = Self {
+        selects: Domain::Face,
+        pieces: 1,
+        chosen: Self::ALL,
+        cursor: None,
+        room: 0.3,
+        grab: Grab::Free,
+        pull: [0.0; 2],
+        lines: &[],
+    };
     /// A place where the cube is not.
     pub const NOTHING: [[f32; 3]; 2] = [[1.0; 3]; 2];
 
@@ -118,7 +138,7 @@ impl Grab {
         match self {
             Self::Axis(axis) => limit.is_some_and(|limit| limit.axis == axis && !limit.is_plane),
             Self::Free => limit.is_none() && !matches!(handle.shape, Shape::Arrow(_)),
-            Self::Edge(_) => false,
+            Self::Edge(_) | Self::Line { .. } => false,
         }
     }
 }
@@ -130,13 +150,8 @@ mod tests {
     #[test]
     fn the_top_of_the_cube_looks_up() {
         let lesson = Lesson {
-            selects: Domain::Face,
-            pieces: 1,
             chosen: Lesson::TOP,
-            room: 0.0,
-            grab: Grab::Axis(1),
-            pull: [0.0, -40.0],
-            lines: &[],
+            ..Lesson::PLAIN
         };
         let mesh = lesson.cube();
         let selection = Selection::of(&mesh);

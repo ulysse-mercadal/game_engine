@@ -1,9 +1,12 @@
+use crate::lessons;
 use crate::selected::{Known, Selected};
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
+use glam::Vec3;
 use modeling_editor_types::{
-    Gizmo, MeshTool, MeshToolContext, MeshToolLook, ToolStep, on_screen, sections, use_handles,
+    Gizmo, Handle, MeshTool, MeshToolContext, MeshToolLook, ToolStep, on_screen, sections,
+    use_handles,
 };
 use scene_editor_types::ToolSettings;
 
@@ -57,6 +60,20 @@ impl MeshTool for GizmoTool {
             Self::Rotate => look.does("mesh.rotate", &["angle", "axis", "center", "stretch"]),
             Self::Resize => look.does("mesh.resize", &["factors", "center"]),
         }
+        .taught_by(match self {
+            Self::Move => lessons::MOVE,
+            Self::Rotate => lessons::ROTATE,
+            Self::Resize => lessons::RESIZE,
+            Self::All => lessons::ALL,
+        })
+    }
+
+    fn handles(&self, gizmo: &Gizmo, _: [Vec3; 2]) -> Vec<Handle> {
+        let mut handles = gizmo.handles_of(self.operation());
+        if *self == Self::Move {
+            handles.push(gizmo.middle());
+        }
+        handles
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -80,10 +97,7 @@ impl MeshTool for GizmoTool {
             is_local,
             grows_local: is_local || ctx.edited.is_none(),
         };
-        let mut handles = gizmo.handles_of(self.operation());
-        if *self == Self::Move {
-            handles.push(gizmo.middle());
-        }
+        let handles = self.handles(&gizmo, [selected.center; 2]);
         use_handles(ui, ctx, &handles)
     }
 }
