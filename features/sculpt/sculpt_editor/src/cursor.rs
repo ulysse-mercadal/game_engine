@@ -86,3 +86,19 @@ pub fn draw(painter: &Painter, projection: &Projection, cursor: &Cursor, strengt
         painter.line_segment(line, light);
     }
 }
+
+/// Draws a point at each place that the symmetry adds.
+///
+/// # Arguments
+///
+/// * `painter` - What draws them.
+/// * `projection` - Where points are on the screen.
+/// * `places` - Where they are, in the world.
+pub fn draw_others(painter: &Painter, projection: &Projection, places: &[Vec3]) {
+    /// In points.
+    const RADIUS: f32 = 2.5;
+    let border = Stroke::new(1.0, Color32::from_black_alpha(110));
+    for place in places.iter().filter_map(|place| projection.point(*place)) {
+        painter.circle(place, RADIUS, Color32::from_white_alpha(230), border);
+    }
+}
