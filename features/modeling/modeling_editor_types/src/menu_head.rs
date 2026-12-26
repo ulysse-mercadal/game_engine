@@ -13,7 +13,8 @@ pub trait MenuHead: Send + Sync {
     /// The list that has them.
     fn menu(&self) -> &'static OperationMenu;
 
-    /// Draws them, while the list is open.
+    /// Draws them, while the list is open. What the workspace keeps in the session about its tool is not there
+    /// meanwhile.
     ///
     /// # Arguments
     ///
