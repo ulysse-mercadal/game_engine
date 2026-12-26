@@ -79,6 +79,7 @@ fn a_face_can_be_cut_in_two_pieces() {
         ..Mask::default()
     };
     assert_eq!(counts(&masked(&corners, mask(false))), [6, 6, 2]);
+    assert_eq!(counts(&masked(&corners, mask(true))), [6, 6, 1]);
     let half = weighted(cube(), |place| place.y);
     let half = masked(
         &half,
