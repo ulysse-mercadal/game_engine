@@ -245,6 +245,7 @@ fn pipelines(device: &Device, layout: &BindGroupLayout) -> MeshPipelines {
         fragment: "fragment",
         targets: &[],
         depth: Some(depth()),
+        is_back_first: false,
     };
     MeshPipelines::new(device, &pass)
 }

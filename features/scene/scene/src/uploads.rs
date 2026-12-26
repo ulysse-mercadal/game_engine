@@ -166,7 +166,7 @@ impl<'a> Uploader<'a> {
             Some(GpuMaterial {
                 group: create_group(self.device, &self.layout, name, &uniform, &sent),
                 double_sided: material.double_sided,
-                is_opaque: material.transparency == Transparency::None,
+                transparency: material.transparency,
             })
         });
         shared.expect("it does not wait")
@@ -330,8 +330,9 @@ fn describe(material: &Material, slots: &[Slot; IMAGE_COUNT]) -> MaterialUniform
         metallic: material.metallic,
         opacity: material.opacity,
         cutoff: match material.transparency {
-            Transparency::Holes(cutoff) => cutoff,
-            Transparency::None | Transparency::Blended => 0.0,
+            Transparency::None => 0.0,
+            Transparency::Holes(cutoff) => cutoff.max(0.0),
+            Transparency::Blended => -1.0,
         },
         relief: normal.image.map_or(0.0, |_| material.relief),
         occlusion: material.occlusion,

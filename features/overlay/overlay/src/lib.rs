@@ -24,8 +24,8 @@ impl LogicPlugin for OverlayPlugin {
 
     fn register(&self, registrar: &mut LogicRegistrar) {
         registrar.provide::<Extractors>(Box::new(highlight::ExtractHighlight));
+        registrar.provide::<RenderNodes>(Box::new(depth::DepthKind));
         for kind in [
-            Kind::new::<depth::DepthNode>("overlay.depth"),
             Kind::new::<grid::GridNode>("overlay.grid"),
             Kind::new::<mask::MaskNode>("overlay.mask"),
             Kind::new::<outline::OutlineNode>("overlay.outline"),

@@ -387,6 +387,14 @@ fn a_plan_seen_from_a_side_has_a_grid_that_objects_hide() {
         let image = studio.render();
         assert_eq!(image.at([100, 100]), PLAIN);
         assert_ne!(image.at([150, 100]), PLAIN);
+
+        let glass = Material {
+            transparency: Transparency::Blended,
+            ..Material::default()
+        };
+        let assets = studio.engine.world().resource_mut::<Assets>();
+        assets.unwrap().insert("", glass);
+        assert_ne!(studio.render().at([100, 100]), PLAIN);
     }
 }
 

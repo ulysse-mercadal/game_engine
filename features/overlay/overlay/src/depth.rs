@@ -3,17 +3,46 @@ use render_api::wgpu::{
     BindGroupLayout, PipelineLayoutDescriptor, RenderPassDescriptor, ShaderModuleDescriptor,
     ShaderSource, TextureFormat,
 };
-use render_api::{NodeDesc, OutputPort, PassContext, PrepareContext, RenderError, RenderNode};
+use render_api::{
+    CreateContext, NodeDesc, NodeKind, OutputPort, PassContext, PrepareContext, RenderError,
+    RenderNode,
+};
 use scene_render_types::{
     MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, SceneMeshes, SceneView, closest_depth,
     material_layout,
 };
+use serde::Deserialize;
 
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 
+/// Creates a [`DepthNode`].
+pub struct DepthKind;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    /// Whether what is behind transparent objects counts instead of them.
+    #[serde(default)]
+    sees_through: bool,
+}
+
+impl NodeKind for DepthKind {
+    fn id(&self) -> &str {
+        "overlay.depth"
+    }
+
+    fn create(&self, context: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError> {
+        let Settings { sees_through } = context.settings()?;
+        Ok(Box::new(DepthNode {
+            sees_through,
+            gpu: None,
+        }))
+    }
+}
+
 /// How far the scene is. The other passes cannot count on the pipeline below to tell.
-#[derive(Default)]
-pub struct DepthNode {
+struct DepthNode {
+    sees_through: bool,
     gpu: Option<(BindGroupLayout, MeshPipelines)>,
 }
 
@@ -50,6 +79,7 @@ impl RenderNode for DepthNode {
             fragment: "fragment",
             targets: &[],
             depth: Some(closest_depth(DEPTH)),
+            is_back_first: false,
         };
         self.gpu = Some((view_layout, MeshPipelines::new(device, &pass)));
         Ok(())
@@ -71,6 +101,9 @@ impl RenderNode for DepthNode {
         };
         let view = view.group(context.device, layout);
         pass.set_bind_group(0, &view, &[]);
-        pipelines.draw_all(&mut pass, meshes, context.counts);
+        match self.sees_through {
+            true => pipelines.draw_solid(&mut pass, meshes, context.counts),
+            false => pipelines.draw_all(&mut pass, meshes, context.counts),
+        }
     }
 }
