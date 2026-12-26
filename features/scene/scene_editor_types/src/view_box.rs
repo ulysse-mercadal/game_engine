@@ -2,8 +2,17 @@ use editor_api::PanelContext;
 use editor_api::egui::Ui;
 
 engine_api::extension_point! {
-    /// Boxes in the bottom right corner of the view, from top to bottom. They are only there while no game runs.
+    /// Boxes in the bottom corners of the view, from top to bottom. They are only there while no game runs.
     pub ViewBoxes("scene.view_boxes"): dyn ViewBox
+}
+
+/// The corner of the view that has a [`ViewBox`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BoxSide {
+    /// Above what the view writes at its bottom.
+    Left,
+    #[default]
+    Right,
 }
 
 /// A box over a corner of the view, for what the user has to see where they look, such as the settings of what
@@ -13,6 +22,11 @@ pub trait ViewBox: Send + Sync {
     /// [have its tools](editor_api::Workspace::with_tools_of). `None` for all of them.
     fn workspace(&self) -> Option<&str> {
         None
+    }
+
+    /// Where it is.
+    fn side(&self) -> BoxSide {
+        BoxSide::default()
     }
 
     /// Whether there is something to show now.

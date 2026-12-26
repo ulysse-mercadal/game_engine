@@ -17,43 +17,6 @@ use engine_api::ecs::{Entity, catch_panic};
 use glam::Vec3;
 use scene_editor_types::Projection;
 
-const PILL_HEIGHT: f32 = 28.0;
-
-/// Turns something on the image on and off.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw it.
-/// * `icon` - The icon.
-/// * `name` - What it shows, for the user.
-/// * `is_on` - Whether it is on, which a click changes.
-pub fn toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: &mut bool) {
-    let theme = Theme::of(ui);
-    let (area, response) = ui.allocate_exact_size(vec2(33.0, PILL_HEIGHT), Sense::click());
-    if response.clicked() {
-        *is_on = !*is_on;
-    }
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, *is_on, name));
-    pill(ui, area, theme.panel);
-    let ink = match (*is_on, response.hovered()) {
-        (true, _) => {
-            pill(ui, area.shrink(2.0), theme.selection);
-            theme.on_selection
-        }
-        (false, true) => {
-            pill(ui, area.shrink(2.0), theme.button);
-            theme.text
-        }
-        (false, false) => theme.secondary,
-    };
-    if response.has_focus() {
-        let (radius, kind) = (area.height() / 2.0, StrokeKind::Inside);
-        ui.painter().rect_stroke(area, radius, theme.focus(), kind);
-    }
-    icon.paint(ui, area.center(), SMALL, ink);
-    response.on_hover_text(name);
-}
-
 /// A shape with round ends, behind a control.
 ///
 /// # Arguments

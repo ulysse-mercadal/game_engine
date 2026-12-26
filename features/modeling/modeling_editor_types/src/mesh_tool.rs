@@ -1,4 +1,4 @@
-use crate::{Operate, ToolSection, WorkOn};
+use crate::{Lesson, Operate, ToolSection, WorkOn};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
@@ -65,6 +65,8 @@ pub struct MeshToolLook {
     /// What the tool does to a mesh. Its settings are in the panel of the tool, and the tool reads what the
     /// user chose in the [`ToolChoices`](crate::ToolChoices).
     pub operation: Option<ToolOperation>,
+    /// Shows how to use it. Only for an operation that is [held](crate::OperationEntry::held_as) as a tool.
+    pub lesson: Option<Lesson>,
 }
 
 /// The operation that a tool does.
@@ -104,6 +106,7 @@ impl MeshToolLook {
             selects: false,
             draws_shapes: false,
             operation: None,
+            lesson: None,
         }
     }
 
@@ -141,6 +144,17 @@ impl MeshToolLook {
     #[must_use]
     pub fn does(mut self, id: &'static str, by_mouse: &'static [&'static str]) -> Self {
         self.operation = Some(ToolOperation { id, by_mouse });
+        self
+    }
+
+    /// See [`lesson`](Self::lesson).
+    ///
+    /// # Arguments
+    ///
+    /// * `lesson` - The example to play.
+    #[must_use]
+    pub fn taught_by(mut self, lesson: Lesson) -> Self {
+        self.lesson = Some(lesson);
         self
     }
 

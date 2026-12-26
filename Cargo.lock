@@ -3969,6 +3969,7 @@ dependencies = [
  "engine_api",
  "glam",
  "inspector_editor_types",
+ "light_types",
  "mesh_testing",
  "mesh_tools_types",
  "modeling_editor_types",

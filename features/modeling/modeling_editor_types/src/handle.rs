@@ -133,11 +133,21 @@ impl Handle {
     /// # Arguments
     ///
     /// * `is_lit` - Whether the mouse is over it.
-    fn color_when(&self, is_lit: bool) -> Color32 {
+    pub fn color_when(&self, is_lit: bool) -> Color32 {
         match self.color {
             color if !is_lit => color,
             Sketch::STILL => Sketch::DRAWN,
             color => color.lerp_to_gamma(Color32::WHITE, 0.6),
+        }
+    }
+
+    /// A place where the user can press it, in the world.
+    pub fn grip(&self) -> Vec3 {
+        match &self.shape {
+            Shape::Path(points) => points[points.len() / 8],
+            Shape::Arrow([start, end]) => start.lerp(*end, 0.8),
+            Shape::Area(corners) => corners.iter().sum::<Vec3>() / corners.len() as f32,
+            Shape::Dot(place) => *place,
         }
     }
 
@@ -146,7 +156,7 @@ impl Handle {
     /// # Arguments
     ///
     /// * `sketch` - What draws, with the color of the handle.
-    fn show(&self, sketch: &Sketch) {
+    pub fn show(&self, sketch: &Sketch) {
         match &self.shape {
             Shape::Path(points) => sketch.path(points),
             Shape::Arrow(ends) => sketch.arrow(*ends),
@@ -174,7 +184,7 @@ impl Handle {
             Shape::Path(points) => to_path(points),
             Shape::Arrow([start, end]) => to_path(&[start.lerp(*end, APART), *end]),
             Shape::Area(corners) => {
-                let middle = corners.iter().sum::<Vec3>() / corners.len() as f32;
+                let middle = self.grip();
                 to_path(corners).min(to_line(&[middle, middle]))
             }
             Shape::Dot(place) => to_line(&[*place, *place]),

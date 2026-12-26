@@ -240,7 +240,7 @@ impl Adjusting {
 /// # Arguments
 ///
 /// * `ctx` - What the editor gives to the box.
-fn hold_shortcuts(ctx: &mut PanelContext) {
+pub fn hold_shortcuts(ctx: &mut PanelContext) {
     let state = ctx.session.get::<Modeling>();
     let edited = state.and_then(|state| state.edited(ctx.world, ctx.selection.main()));
     if edited.is_some() {
