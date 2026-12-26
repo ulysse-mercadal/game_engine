@@ -1,6 +1,6 @@
 //! The keys that the user presses over the view.
 
-use editor_api::egui::{Event, FocusDirection, Key, KeyboardShortcut, Modifiers, Popup, Ui};
+use editor_api::egui::{Event, FocusDirection, Key, KeyboardShortcut, Modifiers, Popup, Pos2, Ui};
 
 /// Whether keys are for the view: not while the user writes, holds the mouse, or looks at a
 /// menu or a dialog.
@@ -71,6 +71,15 @@ pub fn leave_controls(ui: &Ui) {
             memory.surrender_focus(focused);
         }
     });
+}
+
+/// Where the user pressed the mouse. If they released it already, in the same frame, it is where they did.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+pub fn pressed_at(ui: &Ui) -> Option<Pos2> {
+    ui.input(|input| input.pointer.press_origin().or(input.pointer.latest_pos()))
 }
 
 /// What the user reads for the first of some keys. Empty if there is none.
