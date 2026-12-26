@@ -85,16 +85,35 @@ pub fn window_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut
     show_window(popup.open_memory(opening), content);
 }
 
-/// Shows a window that a click inside leaves open.
+/// Shows a window that a click inside leaves open, even on a list that opens over it.
+///
+/// Only one popup is open at a time, so the window gives its place to the list, and takes it back once the
+/// list is closed.
 ///
 /// # Arguments
 ///
 /// * `popup` - Where it goes.
 /// * `content` - What is in it.
 fn show_window(popup: Popup, content: impl FnOnce(&mut Ui)) {
+    let (ctx, id) = (popup.ctx().clone(), popup.get_id());
+    let under_a_list = id.with("under a list");
+    let is_other_open = || Popup::is_any_open(&ctx) && !Popup::is_id_open(&ctx, id);
+    let was_under = ctx.data(|data| data.get_temp(under_a_list)) == Some(true);
+    let is_under = was_under && is_other_open();
     let popup = popup.gap(4.0).layout(Layout::top_down(Align::Min));
-    let popup = popup.close_behavior(PopupCloseBehavior::CloseOnClickOutside);
-    popup.show(|ui| Frame::new().inner_margin(6).show(ui, content));
+    let popup = match is_under {
+        true => popup
+            .open(true)
+            .close_behavior(PopupCloseBehavior::IgnoreClicks),
+        false => popup.close_behavior(PopupCloseBehavior::CloseOnClickOutside),
+    };
+    let shown = popup.show(|ui| Frame::new().inner_margin(6).show(ui, content));
+    let stays = shown.is_some_and(|shown| is_under || !shown.response.should_close());
+    if is_under && !Popup::is_any_open(&ctx) {
+        Popup::open_id(&ctx, id);
+    }
+    let is_under = stays && is_other_open();
+    ctx.data_mut(|data| data.insert_temp(under_a_list, is_under));
 }
 
 /// Left above and below a menu that is as high as the window.
