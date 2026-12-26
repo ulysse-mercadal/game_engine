@@ -8,6 +8,7 @@ mod section;
 
 use change::ChangeLevels;
 use choose::ChooseLevels;
+use edit_mesh_types::Relief;
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ActionLook, ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin,
@@ -50,10 +51,11 @@ impl EditorPlugin for MultiresolutionEditor {
 
 /// How the settings of the modifier are shown.
 fn look() -> ComponentLook {
+    let most = f64::from(Relief::MOST_LEVELS);
     ComponentLook::new(COMPONENT, Icon::Grid)
         .named(NAME)
         .added_elsewhere()
-        .field(FieldLook::new("levels", "Shown level").limits(0.0, 11.0))
-        .field(FieldLook::new("sculpt_levels", "Sculpted level").limits(0.0, 11.0))
+        .field(FieldLook::new("levels", "Shown level").limits(0.0, most))
+        .field(FieldLook::new("sculpt_levels", "Sculpted level").limits(0.0, most))
         .main(&["levels"])
 }
