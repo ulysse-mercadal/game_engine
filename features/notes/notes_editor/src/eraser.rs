@@ -5,7 +5,7 @@ use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::Vec3;
-use modeling_editor_types::{MeshTool, MeshToolContext, MeshToolLook, ToolStep};
+use modeling_editor_types::{MeshTool, MeshToolContext, MeshToolLook, ToolStep, sections};
 use notes_types::Stroke;
 use scene_editor_types::{Projection, distance_to_line};
 
@@ -31,7 +31,13 @@ struct Erasing {
 
 impl MeshTool for EraserTool {
     fn look(&self) -> MeshToolLook {
-        MeshToolLook::new("notes.eraser", "Erase the notes", Icon::Eraser, 413)
+        MeshToolLook::new(
+            "notes.eraser",
+            "Erase the notes",
+            Icon::Eraser,
+            &sections::MEASURE,
+            23,
+        )
     }
 
     fn leave(&self, session: &mut ResourceMap) {

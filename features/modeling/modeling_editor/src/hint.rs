@@ -36,7 +36,10 @@ pub fn show_motion(
         text = format!("{text}  {}", motion.typed());
     }
     let theme = Theme::of(ui);
-    let help = tr("Click to accept, right click to cancel");
+    let help = match motion.is_held() {
+        true => tr("Release to accept, right click to cancel"),
+        false => tr("Click to accept, right click to cancel"),
+    };
     let (second, ink) = match error {
         Some(error) => (error, theme.error),
         None => (help, theme.muted),

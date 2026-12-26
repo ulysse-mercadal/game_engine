@@ -236,6 +236,37 @@ pub fn tool_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response
     response
 }
 
+/// A tool of a list, with its icon and its name, that stays pressed while the user holds it. It has no
+/// tooltip of its own.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `icon` - The icon.
+/// * `name` - What the tool is called, in the language of the user.
+/// * `is_on` - Whether the user holds it.
+/// * `width` - The width of the line.
+pub fn tool_line(ui: &mut Ui, icon: Icon, name: &str, is_on: bool, width: f32) -> Response {
+    const PADDING: f32 = 6.0;
+    let theme = Theme::of(ui);
+    let (area, response) = ui.allocate_exact_size(vec2(width, size::FIELD), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
+    let (fill, ink) = match (is_on, response.hovered()) {
+        (true, _) => (theme.selection, theme.on_selection),
+        (false, true) => (theme.button, theme.text),
+        (false, false) => (Color32::TRANSPARENT, theme.text),
+    };
+    pill(ui, area, fill);
+    let inside = area.shrink2(vec2(PADDING, 0.0));
+    let center = pos2(inside.left() + SMALL / 2.0, inside.center().y);
+    icon.paint(ui, center, SMALL, ink);
+    let label = inside.with_min_x(inside.left() + ICON_SPACE);
+    let font = FontId::proportional(12.0);
+    line_text(ui, label, name, font, ink, Align2::LEFT_CENTER);
+    focus_ring(ui, area, &response);
+    response
+}
+
 /// Size of a [`tool_button`].
 pub const TOOL_BUTTON: Vec2 = vec2(30.0, 28.0);
 

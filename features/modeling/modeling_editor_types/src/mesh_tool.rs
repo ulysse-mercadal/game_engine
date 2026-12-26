@@ -1,4 +1,4 @@
-use crate::{Operate, WorkOn};
+use crate::{Operate, ToolSection, WorkOn};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
@@ -10,7 +10,7 @@ use scene_editor_types::{ToolContext, view_hint};
 use std::sync::Arc;
 
 engine_api::extension_point! {
-    /// What the user holds in the view of the workspace, with a button for each.
+    /// What the user holds in the view of the workspace, with a line in the panel of the tools for each.
     pub MeshTools("modeling.mesh_tools"): dyn MeshTool
 }
 
@@ -49,7 +49,9 @@ pub struct MeshToolLook {
     /// What the user reads for the tool, in English.
     pub label: &'static str,
     pub icon: Icon,
-    /// The one with the smallest number comes first.
+    /// Where the panel of the tools has it.
+    pub section: &'static ToolSection,
+    /// The one with the smallest number comes first in the section.
     pub order: i32,
     /// Keys that take the tool for a single use, while the mouse is over the view.
     pub shortcuts: Vec<KeyboardShortcut>,
@@ -57,6 +59,9 @@ pub struct MeshToolLook {
     pub work_on: Option<WorkOn>,
     /// A click beside its handles selects, as without a tool.
     pub selects: bool,
+    /// It draws the [shape](crate::ShapeToDraw) that the user chose in the window that adds a mesh, instead
+    /// of having a line in the panel.
+    pub draws_shapes: bool,
 }
 
 impl MeshToolLook {
@@ -66,17 +71,26 @@ impl MeshToolLook {
     ///
     /// * `id` - A stable name, prefixed by the plugin.
     /// * `label` - What the user reads, in English.
-    /// * `icon` - The icon of its button.
-    /// * `order` - Where it is. The one with the smallest number comes first.
-    pub fn new(id: &'static str, label: &'static str, icon: Icon, order: i32) -> Self {
+    /// * `icon` - The icon of its line in the panel.
+    /// * `section` - Where the panel has it.
+    /// * `order` - Where it is in the section. The one with the smallest number comes first.
+    pub fn new(
+        id: &'static str,
+        label: &'static str,
+        icon: Icon,
+        section: &'static ToolSection,
+        order: i32,
+    ) -> Self {
         Self {
             id,
             label,
             icon,
+            section,
             order,
             shortcuts: Vec::new(),
             work_on: None,
             selects: false,
+            draws_shapes: false,
         }
     }
 
@@ -95,6 +109,13 @@ impl MeshToolLook {
     #[must_use]
     pub fn selects(mut self) -> Self {
         self.selects = true;
+        self
+    }
+
+    /// See [`draws_shapes`](Self::draws_shapes).
+    #[must_use]
+    pub fn draws_shapes(mut self) -> Self {
+        self.draws_shapes = true;
         self
     }
 

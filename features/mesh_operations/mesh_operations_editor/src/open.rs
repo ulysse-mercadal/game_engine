@@ -4,12 +4,20 @@ use crate::change::length;
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
-use modeling_editor_types::{OperationEntry, OperationLook, menus};
+use editor_api::ui_kit::Icon;
+use modeling_editor_types::{MeshToolLook, OperationEntry, OperationLook, menus, sections};
 
 /// How to show the operations that open or cut a surface.
 pub fn looks() -> Vec<OperationLook> {
     let path = vertex("Connect by a path").key(Key::J);
     let intersect = OperationEntry::new("Cut where faces cross", &menus::FACE);
+    let extend = MeshToolLook::new(
+        "mesh_operations.rip_extend",
+        "Extend",
+        Icon::Extend,
+        &sections::CUT,
+        60,
+    );
     vec![
         OperationLook::new("mesh.connect_path").entry(path),
         rip(),
@@ -18,6 +26,7 @@ pub fn looks() -> Vec<OperationLook> {
             .entry(
                 vertex("Rip and extend")
                     .shortcut(Modifiers::ALT, Key::D)
+                    .held_as(extend)
                     .follows_mouse(),
             ),
         OperationLook::new("mesh.intersect").entry(intersect.only_for(Domain::Face)),
@@ -35,11 +44,12 @@ fn vertex(label: &'static str) -> OperationEntry {
 }
 
 fn rip() -> OperationLook {
+    let tool = MeshToolLook::new("mesh_operations.rip", "Rip", Icon::Rip, &sections::CUT, 50);
     let fill = vertex("Rip and fill").shortcut(Modifiers::ALT, Key::V);
     OperationLook::new("mesh.rip")
         .field(length("offset", "Distance"))
         .field(FieldLook::new("fills", "Fill the hole"))
-        .entry(vertex("Rip").key(Key::V).follows_mouse())
+        .entry(vertex("Rip").key(Key::V).held_as(tool).follows_mouse())
         .entry(fill.with("fills", true).follows_mouse())
 }
 

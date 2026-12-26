@@ -235,7 +235,8 @@ was computed from, so a file that is out of date only makes the game compute wha
 
 The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is over the view.
 
-- Shift+A adds an object. Tab goes from the objects to the mesh of the one that is selected,
+- The button `Add a mesh` of the panel `Tools`, or Shift+A, opens a window with every shape. A click adds one
+  at the center. After `With the mouse`, the user draws it in the view: its base, then its height. Tab goes from the objects to the mesh of the one that is selected,
   and back. An object with an imported mesh gets a copy of it to edit.
 - 1, 2 and 3 choose vertices, edges or faces. Select them with a click, with a box by
   dragging or after B, with a lasso by dragging with Ctrl and the right button, or with a
@@ -252,7 +253,7 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   mouse, Alt+V fills the hole too, and Alt+D pulls a new vertex along an edge.
 - Ctrl+G opens the menu of the groups of vertices, and Alt+N the one of the normals: turn faces
   over, and choose where light sees that they look.
-- Shift and the right button put the 3D cursor under the mouse, and the button `3D cursor` does it
+- Shift and the right button put the 3D cursor under the mouse, and the tool `3D cursor` does it
   with the left one. To slide the view, use shift and the middle button. Shift+S opens the menu that
   puts the selection or the cursor on something, makes circles, flattens, and evens or bends lines
   of edges.
@@ -264,9 +265,9 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - With whole objects, Ctrl+J joins them in the last one and P divides them. Ctrl+A puts their place in
   the mesh, Alt with G, R or S puts it back to zero, and Ctrl+M mirrors them. Alt+D duplicates an
   object that keeps the same mesh. The menu `Object` has the rest: origin, shading, modifiers.
-- The buttons at the left of the view are tools for the mouse. K takes the knife, and others cut in two
-  along a line, draw shapes, build faces point by point, measure, and resize, move, turn or spin with
-  handles.
+- The panel `Tools` has what the left button of the mouse does in the view: select in several ways, move,
+  turn or resize with handles, cut, build faces, measure. An operation that is held as a tool, such as
+  `Extrude`, starts each time the mouse is dragged. Escape lets the tool go. K takes the knife.
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
 - Ctrl and the right button extrude the selection to the mouse.
@@ -290,6 +291,9 @@ modifier, write a component that implements `Modifier`, and register it with
 `ModifierLook`. One that needs files gives their paths with
 `files`: they are read in the background. One that remembers how another object was also gives a `BoundModifier`. An
 operation is the same with `provide_operation` and `OperationLook`, which also has its menus and its shortcuts.
+
+A shape is an operation of the menu `menus::ADD`: the window that adds a mesh finds it by itself. Its
+setting `at` says where it goes. An operation that follows the mouse is also a tool with `held_as`.
 
 A tool of the view implements `MeshTool`, in the extension point `MeshTools` of `modeling_editor_types`.
 It only turns what the mouse does into settings, then runs an action. Those that come with the editor are

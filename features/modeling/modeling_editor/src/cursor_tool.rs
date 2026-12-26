@@ -1,6 +1,7 @@
 //! The mouse that places the cursor, and how it is drawn.
 
 use crate::cursor::{CursorPlace, PlaceCursor};
+use crate::own_tool::OwnTool;
 use crate::state::Modeling;
 use editor_api::egui::{Color32, Modifiers, PointerButton, Response, Stroke, Ui, Vec2, vec2};
 use editor_api::ui_kit::is_pressed_on;
@@ -17,7 +18,7 @@ use scene_editor_types::ToolContext;
 pub fn is_for_cursor(button: PointerButton, modifiers: Modifiers, state: &Modeling) -> bool {
     match button {
         PointerButton::Secondary => modifiers.shift && !modifiers.command && !modifiers.alt,
-        PointerButton::Primary => state.places_cursor && !modifiers.alt,
+        PointerButton::Primary => (state.own_tool == OwnTool::Cursor) && !modifiers.alt,
         _ => false,
     }
 }

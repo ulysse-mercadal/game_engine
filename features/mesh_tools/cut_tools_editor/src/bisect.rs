@@ -5,6 +5,7 @@ use engine_api::ecs::Resource;
 use glam::{Mat3, Vec3};
 use modeling_editor_types::{
     MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolStep, WorkOn,
+    sections,
 };
 use scene_editor_types::Projection;
 use serde_json::json;
@@ -19,7 +20,13 @@ struct Start(Pos2);
 
 impl MeshTool for BisectTool {
     fn look(&self) -> MeshToolLook {
-        let look = MeshToolLook::new("cut_tools.bisect", "Cut in two", Icon::Bisect, 110);
+        let look = MeshToolLook::new(
+            "cut_tools.bisect",
+            "Cut in two",
+            Icon::Bisect,
+            &sections::CUT,
+            40,
+        );
         look.only_on(WorkOn::Mesh)
     }
 

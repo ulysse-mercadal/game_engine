@@ -6,6 +6,7 @@ use engine_api::ecs::Resource;
 use glam::Vec3;
 use modeling_editor_types::{
     Aimed, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolStep, WorkOn,
+    sections,
 };
 use scene_editor_types::ToolContext;
 use serde_json::json;
@@ -29,7 +30,7 @@ struct Drawn {
 
 impl MeshTool for KnifeTool {
     fn look(&self) -> MeshToolLook {
-        MeshToolLook::new("cut_tools.knife", "Knife", Icon::Knife, 100)
+        MeshToolLook::new("cut_tools.knife", "Knife", Icon::Knife, &sections::CUT, 30)
             .shortcut(KeyboardShortcut::new(Modifiers::NONE, Key::K))
             .only_on(WorkOn::Mesh)
     }

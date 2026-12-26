@@ -2,8 +2,8 @@ use crate::paint::{line_text, pill, text_width};
 use crate::{Icon, SMALL, Theme, size};
 use egui::containers::menu::{SubMenu, menu_style};
 use egui::{
-    Align, Align2, FontId, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind, Pos2,
-    Rect, Response, Role, ScrollArea, Sense, SetOpenCommand, Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, FontId, Frame, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind,
+    Pos2, Rect, Response, Role, ScrollArea, Sense, SetOpenCommand, Ui, WidgetInfo, pos2, vec2,
 };
 
 /// Opens a menu below a button when it is clicked.
@@ -57,6 +57,44 @@ pub fn menu_at(ui: &Ui, id: Id, position: Pos2, content: impl FnOnce(&mut Ui)) -
     let popup = Popup::new(id, ui.ctx().clone(), position, ui.layer_id());
     show(popup.kind(PopupKind::Menu).open_bool(&mut is_open), content);
     is_open
+}
+
+/// Opens a small window below a button when it is clicked. It stays open until the user clicks beside it,
+/// presses Escape, or until the content calls [`Ui::close`].
+///
+/// # Arguments
+///
+/// * `button` - The button.
+/// * `content` - What is in the window.
+pub fn window_below(button: &Response, content: impl FnOnce(&mut Ui)) {
+    show_window(Popup::menu(button), content);
+}
+
+/// Opens the same window as [`window_below`] under the mouse, for a shortcut. To call at each frame.
+///
+/// # Arguments
+///
+/// * `ui` - What the window is for.
+/// * `id` - The id of the window.
+/// * `opens` - Whether to open it now.
+/// * `content` - What is in the window.
+pub fn window_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut Ui)) {
+    let anchor = PopupAnchor::PointerFixed;
+    let popup = Popup::new(id, ui.ctx().clone(), anchor, ui.layer_id());
+    let opening = opens.then_some(SetOpenCommand::Bool(true));
+    show_window(popup.open_memory(opening), content);
+}
+
+/// Shows a window that a click inside leaves open.
+///
+/// # Arguments
+///
+/// * `popup` - Where it goes.
+/// * `content` - What is in it.
+fn show_window(popup: Popup, content: impl FnOnce(&mut Ui)) {
+    let popup = popup.gap(4.0).layout(Layout::top_down(Align::Min));
+    let popup = popup.close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    popup.show(|ui| Frame::new().inner_margin(6).show(ui, content));
 }
 
 /// Left above and below a menu that is as high as the window.

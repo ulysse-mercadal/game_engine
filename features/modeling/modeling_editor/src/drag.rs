@@ -12,7 +12,7 @@ use glam::Affine3A;
 use mesh_tools_types::Selection;
 use modeling_editor_types::{KeptSettings, Operate, ReadyOperation, StartMotion, Target};
 use modeling_types::Gesture;
-use scene_editor_types::{Snap, ToolContext};
+use scene_editor_types::{Projection, Snap, ToolContext};
 use std::sync::Arc;
 
 pub struct Drag {
@@ -96,9 +96,44 @@ impl Drag {
     /// # Arguments
     ///
     /// * `asked` - What the handle does.
-    pub fn held_by(mut self, asked: &StartMotion) -> Self {
-        self.motion = self.motion.held_by(asked);
+    /// * `pressed` - Where they pressed it.
+    /// * `projection` - How the view shows the world.
+    pub fn held_by(mut self, asked: &StartMotion, pressed: Pos2, projection: &Projection) -> Self {
+        let motion = self.motion.held_by(asked);
+        self.motion = motion.started_at(pressed, projection);
         self
+    }
+
+    /// The same operation, for a tool that the user drags: it ends when they release the mouse. One that needs
+    /// an edge takes the one where they pressed. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `cage` - What finds the edges under the mouse.
+    /// * `sees_through` - Whether what is behind the mesh can be chosen.
+    /// * `pressed` - Where the user pressed the mouse.
+    pub fn held_from(
+        mut self,
+        ctx: &mut ToolContext,
+        cage: &mut Cage,
+        sees_through: bool,
+        pressed: Pos2,
+    ) -> Option<Self> {
+        if let Aim::Choosing { setting, .. } = self.aim {
+            let picker = Picker::new(cage, &self.edited, ctx.projection, sees_through);
+            let edge = picker.at(Domain::Edge, pressed)?;
+            set(&mut self.start, setting, edge.into());
+            self.motion.restart(self.edited.edge_center(edge));
+            self.aim = Aim::Chosen;
+            self.update(ctx, self.motion.still_gesture(ctx.projection), true);
+        }
+        let asked = StartMotion {
+            operation: self.choice.look.id(),
+            center: None,
+            limit: None,
+        };
+        Some(self.held_by(&asked, pressed, ctx.projection))
     }
 
     /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What
@@ -149,7 +184,9 @@ impl Drag {
         }
         match end {
             None => Followed::GoesOn(self),
-            Some(End::Accept) if self.error.is_some() && !gives_up => Followed::GoesOn(self),
+            Some(End::Accept) if self.error.is_some() && !gives_up && !self.motion.is_held() => {
+                Followed::GoesOn(self)
+            }
             Some(_) if self.error.is_some() || end == Some(End::Cancel) => {
                 self.take_back(ctx);
                 Followed::Ended
