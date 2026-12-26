@@ -17,7 +17,8 @@ pub type SculptEffect = fn(&SculptSample, &Dab) -> Vec3;
 pub enum Reach {
     /// What is below it now, again and again.
     Below,
-    /// The same, but it moves at the same distance from the user instead of on the surface, so that it can leave it.
+    /// The same, but it moves at the same distance from the user instead of on the surface, so that it can leave it. It
+    /// touches what is where it comes from, to take it along.
     Along,
     /// What was below it at the start, always moved from where it was.
     Start,
@@ -140,7 +141,9 @@ impl SculptStroke {
             look_again(surface, &mut held);
             changed.extend(surface.move_vertices(&moves(&held, effect)));
         }
-        changed.extend(self.finish(surface, held));
+        if self.brush.smoothing > 0.0 {
+            changed.extend(self.finish(surface, held));
+        }
         changed
     }
 
@@ -158,20 +161,19 @@ impl SculptStroke {
             held.dab.place.turn = mirrored.turn;
         }
         let mut changed = surface.move_vertices(&moves(&self.held, self.brush.effect));
-        changed.extend(self.finish(surface, self.held.clone()));
+        if self.brush.smoothing > 0.0 {
+            changed.extend(self.finish(surface, self.held.clone()));
+        }
         changed
     }
 
-    /// Smooths what the brush just touched, if the user wants that.
+    /// Smooths what the brush just touched.
     ///
     /// # Arguments
     ///
     /// * `surface` - What the user sculpts.
     /// * `held` - What the brush touched.
     fn finish(&self, surface: &mut SculptSurface, mut held: Vec<Held>) -> Vec<u32> {
-        if self.brush.smoothing <= 0.0 {
-            return Vec::new();
-        }
         look_again(surface, &mut held);
         for held in &mut held {
             held.dab.strength = self.brush.smoothing;
@@ -187,9 +189,16 @@ impl SculptStroke {
     /// * `place` - Where the brush is.
     fn hold(&mut self, surface: &SculptSurface, place: DabPlace) -> Vec<Held> {
         let (brush, start) = (&self.brush, self.start.as_ref());
-        let held = self.sides.iter_mut().map(|(side, planes)| {
+        let place = match brush.reach {
+            Reach::Below | Reach::Start => place,
+            Reach::Along => DabPlace {
+                center: place.center - place.motion,
+                ..place
+            },
+        };
+        let held = self.sides.iter_mut().filter_map(|(side, planes)| {
             let place = place.mirrored(*side);
-            let below = plane_of(surface, &place, &brush.plane);
+            let below = plane_of(surface, &place, &brush.plane)?;
             let [normal, middle] = brush.plane.follow(below, &place, *side, planes);
             let dab = Dab {
                 place,
@@ -210,11 +219,11 @@ impl SculptStroke {
                 }
             });
             let vertices = vertices.into_iter().zip(samples);
-            Held {
+            Some(Held {
                 dab,
                 side: *side,
                 vertices: vertices.filter(|(_, sample)| sample.weight > 0.0).collect(),
-            }
+            })
         });
         held.collect()
     }
@@ -297,11 +306,10 @@ pub fn smooth(sample: &SculptSample, dab: &Dab) -> Vec3 {
 /// * `effect` - What it does.
 fn moves(sides: &[Held], effect: SculptEffect) -> Vec<(u32, Vec3)> {
     let changes = sides.iter().flat_map(|held| {
-        let vertices = held.vertices.iter();
-        vertices.map(|(vertex, sample)| Change {
-            vertex: *vertex,
+        compute(&held.vertices, |(vertex, sample)| Change {
+            vertex,
             from: sample.now.position,
-            by: effect(sample, &held.dab) * sample.weight,
+            by: effect(&sample, &held.dab) * sample.weight,
             weight: sample.weight,
         })
     });

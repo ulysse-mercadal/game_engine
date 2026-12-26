@@ -331,7 +331,10 @@ impl SculptSurface {
 ///
 /// * `items` - The items.
 /// * `value` - Gives the value of an item.
-pub(crate) fn compute<T: Send>(items: &[u32], value: impl Fn(u32) -> T + Sync) -> Vec<T> {
+pub(crate) fn compute<I: Copy + Sync, T: Send>(
+    items: &[I],
+    value: impl Fn(I) -> T + Sync,
+) -> Vec<T> {
     match items.len() < WORTH_THREADS {
         true => items.iter().map(|item| value(*item)).collect(),
         false => in_parallel(items.len(), |index| value(items[index])),
