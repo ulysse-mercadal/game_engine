@@ -32,34 +32,63 @@ struct End {
     difference: f32,
 }
 
-/// How bright a place looks, from 0 to 1.
+/// How bright a color looks, from 0 to 1.
+///
+/// # Arguments
+///
+/// * `color` - The color.
+fn brightness_of(color: vec3f) -> f32 {
+    return sqrt(dot(color, vec3f(0.299, 0.587, 0.114)));
+}
+
+/// How bright a place of the image looks, from 0 to 1.
 ///
 /// # Arguments
 ///
 /// * `place` - The place, from (0, 0) at the top left of the image to (1, 1).
 fn brightness(place: vec2f) -> f32 {
-    let color = textureSampleLevel(source, blended, place, 0.0).rgb;
-    return sqrt(dot(color, vec3f(0.299, 0.587, 0.114)));
+    return brightness_of(textureSampleLevel(source, blended, place, 0.0).rgb);
+}
+
+/// How bright a pixel looks, from 0 to 1. The closest one is taken outside of the image.
+///
+/// # Arguments
+///
+/// * `pixel` - The pixel, from (0, 0) at the top left of the image.
+fn pixel_brightness(pixel: vec2i) -> f32 {
+    let last = vec2i(textureDimensions(source)) - 1;
+    return brightness_of(textureLoad(source, clamp(pixel, vec2i(0), last), 0).rgb);
+}
+
+/// How bright the pixels above, on the left, on the right and below are.
+///
+/// # Arguments
+///
+/// * `pixel` - The pixel in the middle.
+fn sides(pixel: vec2i) -> vec4f {
+    return vec4f(
+        pixel_brightness(pixel - vec2i(0, 1)),
+        pixel_brightness(pixel - vec2i(1, 0)),
+        pixel_brightness(pixel + vec2i(1, 0)),
+        pixel_brightness(pixel + vec2i(0, 1)),
+    );
 }
 
 /// How bright a pixel and those around it are. Each column has a row of pixels.
 ///
 /// # Arguments
 ///
-/// * `place` - The pixel in the middle.
-/// * `size` - The size of a pixel.
-fn neighbors(place: vec2f, size: vec2f) -> mat3x3f {
-    var around: mat3x3f;
-    let right = vec2f(size.x, 0.0);
-    for (var row = 0; row < 3; row++) {
-        let middle = place + vec2f(0.0, f32(row - 1) * size.y);
-        around[row] = vec3f(
-            brightness(middle - right),
-            brightness(middle),
-            brightness(middle + right),
-        );
-    }
-    return around;
+/// * `pixel` - The pixel in the middle.
+/// * `middle` - How bright it is.
+/// * `cross` - Its [`sides`].
+fn neighbors(pixel: vec2i, middle: f32, cross: vec4f) -> mat3x3f {
+    let down = vec2i(1, 1);
+    let up = vec2i(1, -1);
+    return mat3x3f(
+        vec3f(pixel_brightness(pixel - down), cross.x, pixel_brightness(pixel + up)),
+        vec3f(cross.y, middle, cross.z),
+        vec3f(pixel_brightness(pixel - up), cross.w, pixel_brightness(pixel + down)),
+    );
 }
 
 /// How much the brightness bends from the first of three lines to the last.
@@ -81,20 +110,20 @@ fn bend(lines: mat3x3f) -> f32 {
 fn find_edge(place: vec2f, size: vec2f, around: mat3x3f) -> Edge {
     let columns = transpose(around);
     var edge = Edge(place, vec2f(0.0, size.y), vec2f(size.x, 0.0), 0.0, 0.0);
-    var sides = around[1];
+    var line = around[1];
     if bend(around) >= bend(columns) {
         edge.along = vec2f(size.x, 0.0);
         edge.across = vec2f(0.0, size.y);
-        sides = columns[1];
+        line = columns[1];
     }
-    var other = sides.z;
-    if abs(sides.x - sides.y) >= abs(sides.z - sides.y) {
+    var other = line.z;
+    if abs(line.x - line.y) >= abs(line.z - line.y) {
         edge.across = -edge.across;
-        other = sides.x;
+        other = line.x;
     }
     edge.place += edge.across / 2.0;
-    edge.brightness = (sides.y + other) / 2.0;
-    edge.contrast = abs(sides.y - other);
+    edge.brightness = (line.y + other) / 2.0;
+    edge.contrast = abs(line.y - other);
     return edge;
 }
 
@@ -157,19 +186,22 @@ fn shift_alone(around: mat3x3f, contrast: f32) -> f32 {
 }
 
 /// Removes the stairs of the edges from a finished image, the way FXAA does: follows each
-/// edge to know where its stairs are, and takes a part of the color from the other side.
+/// edge to know where its stairs are, and takes a part of the color from the other side. Both
+/// images must have the same size.
 @fragment
-fn main(@location(0) place: vec2f) -> @location(0) vec4f {
-    let size = 1.0 / vec2f(textureDimensions(source));
-    let around = neighbors(place, size);
-    let cross = vec4f(around[0].y, around[1].x, around[1].z, around[2].y);
-    let middle = around[1].y;
+fn main(@builtin(position) position: vec4f, @location(0) place: vec2f) -> @location(0) vec4f {
+    let pixel = vec2i(position.xy);
+    let color = textureLoad(source, pixel, 0);
+    let middle = brightness_of(color.rgb);
+    let cross = sides(pixel);
     let brightest = max(middle, max(max(cross.x, cross.y), max(cross.z, cross.w)));
     let darkest = min(middle, min(min(cross.x, cross.y), min(cross.z, cross.w)));
     let contrast = brightest - darkest;
     if contrast < max(LEAST_CONTRAST_IN_THE_DARK, brightest * LEAST_CONTRAST) {
-        return textureSampleLevel(source, blended, place, 0.0);
+        return color;
     }
+    let around = neighbors(pixel, middle, cross);
+    let size = 1.0 / vec2f(textureDimensions(source));
     let edge = find_edge(place, size, around);
     let shift = max(shift_along(edge, middle), shift_alone(around, contrast));
     return textureSampleLevel(source, blended, place + edge.across * shift, 0.0);
