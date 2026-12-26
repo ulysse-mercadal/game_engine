@@ -1,17 +1,17 @@
 //! Draws small scenes with every graphics API of the machine and checks the pixels.
 
 use engine::Engine;
-use engine_api::Assets;
 use engine_api::ecs::{ChildOf, Entity, Inactive, World};
+use engine_api::{Assets, Tasks};
 use glam::{Quat, Vec3};
 use light_render_types::MAX_LIGHTS;
 use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
 use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
-use scene_render_types::{Detail, Occlusion};
+use scene_render_types::{Compression, Detail, Occlusion};
 use scene_types::{
-    Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, Image, Layer, Material,
+    Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, IMAGE_MEMORY, Image, Layer, Material,
     MaterialImages, Mesh, MeshInstance, Transform, Transparency,
 };
 use std::f32::consts::{FRAC_PI_2, PI};
@@ -141,6 +141,12 @@ impl Studio {
         pixels.map(|pixel| pixel.try_into().unwrap()).collect()
     }
 
+    /// Waits for what is made better in the background.
+    fn wait_for_later(&self) {
+        let tasks = self.engine.world().resource::<Tasks>();
+        tasks.expect("it is always there").wait_for_later();
+    }
+
     fn center(&mut self) -> [u8; 3] {
         let [x, y] = CENTER;
         let [r, g, b, _] = self.render()[(y * SIZE[0] + x) as usize];
@@ -156,6 +162,17 @@ impl Studio {
 /// * `engine` - The engine whose world is drawn.
 fn new_renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
     let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
+    load_pipeline(&mut renderer, engine);
+    renderer
+}
+
+/// Loads the default pipeline of games, even if it is already there.
+///
+/// # Arguments
+///
+/// * `renderer` - What gets it.
+/// * `engine` - The engine whose world is drawn.
+fn load_pipeline(renderer: &mut Renderer, engine: &Engine) {
     let assets = root().join("assets");
     let text = std::fs::read_to_string(assets.join("pipelines/forward.json"));
     let pipeline = Pipeline::from_text(&text.expect("the file exists"));
@@ -163,7 +180,6 @@ fn new_renderer(gpu: &Gpu, engine: &Engine) -> Renderer {
     let shaders = ShaderFolder::new(assets);
     let loaded = renderer.load(pipeline, engine.world(), &shaders, SIZE);
     loaded.expect("the pipeline works");
-    renderer
 }
 
 fn root() -> PathBuf {
@@ -243,8 +259,7 @@ fn triangles(studio: &mut Studio) -> u64 {
     for _ in 0..12 {
         studio.render();
     }
-    let failures = studio.engine.settle();
-    assert!(failures.is_empty(), "{failures:?}");
+    studio.wait_for_later();
     studio.render();
     studio.renderer.stats().triangles()
 }
@@ -779,6 +794,101 @@ fn what_is_seen_through_a_narrow_gap_is_drawn() {
     });
 }
 
+/// Lets a part of what is behind show through.
+///
+/// # Arguments
+///
+/// * `emission` - The light that it gives.
+/// * `opacity` - How much it hides, from 0 to 1.
+fn glass(emission: Vec3, opacity: f32) -> Material {
+    Material {
+        opacity,
+        transparency: Transparency::Blended,
+        ..glowing(emission)
+    }
+}
+
+/// The furthest object is drawn first, whatever the order in which they were made.
+#[test]
+fn glass_shows_what_is_behind() {
+    with_every_api(|studio| {
+        studio.darken();
+        let camera = studio.camera(Vec3::Z * 5.0);
+        studio.material("red", glass(RED, 0.5));
+        studio.material("green", glass(GREEN, 0.5));
+        studio.material("blue", glowing(Vec3::Z * 0.5));
+        studio.object("cube", "red", Transform::at(Vec3::Z * 1.5));
+        let wall = studio.object("cube", "blue", Transform::at(Vec3::Z * -1.5));
+        studio.object("cube", "green", Transform::default());
+        let lost_on_screen = 0.04;
+        let light = |color: u8| (f32::from(color) / 255.0).powf(2.2) + lost_on_screen;
+        let seen = Vec3::from(studio.center().map(light));
+        let expected = Vec3::new(0.25, 0.125, 0.125);
+        assert!(seen.distance(expected) < 0.01, "{seen}");
+        let world = studio.engine.world_mut();
+        *world.get_mut::<Transform>(wall).unwrap() = Transform::at(Vec3::Z * 3.0);
+        *world.get_mut::<Transform>(camera).unwrap() =
+            Transform::at(Vec3::Z * -5.0).looking_at(Vec3::ZERO);
+        let seen = Vec3::from(studio.center().map(light));
+        let expected = Vec3::new(0.125, 0.25, 0.125);
+        assert!(seen.distance(expected) < 0.01, "{seen} from the other side");
+        let place = studio.engine.world_mut().get_mut::<Transform>(wall);
+        *place.unwrap() = Transform::at(Vec3::Z * -3.0);
+        let [r, g, b] = studio.center();
+        assert!(r == 0 && g == 0 && b > 150, "{r} {g} {b}");
+    });
+}
+
+/// Both sides are seen: the back through the front.
+#[test]
+fn the_back_of_glass_shows_through_its_front() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.object("cube", "glass", Transform::default());
+        let [one, both] = [false, true].map(|double_sided| {
+            let material = Material {
+                double_sided,
+                ..glass(RED, 0.5)
+            };
+            studio.material("glass", material);
+            f32::from(studio.center()[0]).powf(2.2)
+        });
+        assert!((both / one - 1.5).abs() < 0.1, "{one} {both}");
+    });
+}
+
+/// It is smooth, however much the light is blurred.
+#[test]
+fn glass_has_a_light_shadow() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        let sun = studio.sun(Vec3::new(-1.0, -1.0, 0.0), 1.0);
+        let world = studio.engine.world_mut();
+        let mut object = world.get_mut::<MeshInstance>(cube).unwrap();
+        object.material = "glass".to_owned();
+        let mut light = |opacity, softness| {
+            let mut sun = studio.engine.world_mut().get_mut::<DirectionalLight>(sun);
+            sun.as_mut().unwrap().shadows.softness = softness;
+            studio.material("glass", glass(Vec3::ZERO, opacity));
+            let image = studio.render();
+            let [x, y] = CENTER.map(|it| it as usize);
+            let rows = (y..y + 3).map(|row| row * SIZE[0] as usize + x);
+            let pixels = rows.flat_map(|start| &image[start - 5..start + 5]);
+            let pixels: Vec<_> = pixels.map(|pixel| f32::from(pixel[0])).collect();
+            let average = pixels.iter().sum::<f32>() / pixels.len() as f32;
+            let is_smooth = pixels.iter().all(|pixel| (pixel - average).abs() < 16.0);
+            assert!(is_smooth, "{opacity} {softness} {pixels:?}");
+            average
+        };
+        for softness in [0.0, 0.35, 0.5, 0.875, 1.0] {
+            let shades = [0.0, 0.25, 0.5, 0.75, 1.0].map(|opacity| light(opacity, softness));
+            let is_darker = shades.is_sorted_by(|a, b| a > &(b + 10.0));
+            assert!(is_darker && shades[4] == 0.0, "{softness} {shades:?}");
+        }
+    });
+}
+
 #[test]
 fn nothing_is_hidden_behind_holes() {
     with_every_api(|studio| {
@@ -863,6 +973,88 @@ fn hundreds_of_lamps_light_their_own_part() {
     });
 }
 
+/// Changes something in a scene of small objects, which are on the points of a grid and never touch each other.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `objects` - The objects. Some may be gone.
+/// * `numbers` - What to change, each from 0 to 999.
+fn change(world: &mut World, objects: &mut Vec<Entity>, numbers: [usize; 3]) {
+    let [action, which, value] = numbers;
+    let entity = objects[which % objects.len()];
+    let other = objects[value % objects.len()];
+    let index = objects.len();
+    let place = Transform {
+        scale: Vec3::new(if value.is_multiple_of(5) { -0.4 } else { 0.4 }, 0.5, 0.4),
+        ..Transform::at(Vec3::new((index % 20) as f32, (index / 20) as f32, 0.0) * 0.6 - 4.0)
+    };
+    let look = MeshInstance {
+        mesh: ["cube", "ball", "gone"][value % 7 % 3].to_owned(),
+        material: ["red", "green", "white"][value % 3].to_owned(),
+    };
+    let is_alive = world.is_alive(entity);
+    match action % 14 {
+        0..4 => objects.push(world.spawn((look, place)).unwrap()),
+        4 => objects.push(world.spawn((look, place, ChildOf(other))).unwrap_or(entity)),
+        5 | 6 => _ = world.despawn(entity),
+        _ if !is_alive => {}
+        7 => _ = world.insert(entity, look),
+        8 => _ = world.insert(entity, DrawnMeshes(vec![look.clone(), look])),
+        9 => _ = world.remove::<DrawnMeshes>(entity),
+        10 if world.has::<Hidden>(entity) => _ = world.remove::<Hidden>(entity),
+        10 => _ = world.insert(entity, Hidden),
+        11 => _ = world.insert(entity, Layer(["", "a", "b"][value % 3].to_owned())),
+        12 if world.has::<Inactive>(entity) => _ = world.remove::<Inactive>(entity),
+        12 => _ = world.insert(entity, Inactive),
+        _ => {
+            if let Some(mut place) = world.get_mut::<Transform>(entity) {
+                place.scale.x *= -1.0;
+            }
+        }
+    }
+}
+
+/// What is kept from one frame to the next gives the same image as a world that is read from nothing.
+/// Lighter meshes are left out, because they do not come at the same time in both.
+#[test]
+fn what_changes_is_drawn_as_in_a_new_world() {
+    with_every_api(|studio| {
+        studio.sun(Vec3::new(-0.3, -0.5, -1.0), 3.0);
+        for (name, color) in [("red", RED), ("green", GREEN), ("white", Vec3::ONE)] {
+            studio.material(name, matte(color));
+        }
+        let camera = studio.camera(Vec3::Z * 12.0);
+        let layers = ["", "a"].map(str::to_owned).to_vec();
+        let seen = studio.engine.world_mut().get_mut::<Camera>(camera);
+        seen.unwrap().layers = layers;
+        let mut objects = vec![studio.object("cube", "red", Transform::at(Vec3::Y * 4.5))];
+        let mut other = new_renderer(studio.gpu, &studio.engine);
+        let nothing = World::new();
+        for renderer in [&mut studio.renderer, &mut other] {
+            renderer.settings.insert(Detail { error: 0.0 });
+        }
+        let mut seed = 7_u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 40) as usize % 1000
+        };
+        for step in 0..150 {
+            for _ in 0..1 + random() % 4 {
+                let numbers = [random(), random(), random()];
+                change(studio.engine.world_mut(), &mut objects, numbers);
+            }
+            let image = studio.render();
+            _ = other.render(&nothing, SIZE);
+            std::mem::swap(&mut studio.renderer, &mut other);
+            assert!(studio.render() == image, "step {step}");
+            let drawn = [&studio.renderer, &other].map(|it| it.stats().scene[DRAWN_OBJECTS]);
+            assert_eq!(drawn[0], drawn[1], "step {step}");
+            std::mem::swap(&mut studio.renderer, &mut other);
+        }
+    });
+}
+
 #[test]
 fn too_much_light_is_white() {
     with_every_api(|studio| {
@@ -927,6 +1119,146 @@ fn an_image_is_laid_upright_and_can_have_holes() {
         assert_eq!(strongest(0.7, 0.2), [false, true, false]);
         assert_eq!(strongest(0.3, 0.8), [false, false, true]);
         assert_eq!(strongest(0.7, 0.8), [false; 3]);
+    });
+}
+
+/// A large image that varies everywhere, on a cube that gives its light.
+///
+/// # Arguments
+///
+/// * `studio` - The scene. It gets the image as `picture`.
+fn show_picture(studio: &mut Studio) {
+    const SIDE: u32 = 512;
+    studio.darken();
+    studio.camera(Vec3::Z * 1.5);
+    let pixels = (0..SIDE).flat_map(|y| {
+        let light = move |x: u32| {
+            if (x / 32 + y / 32).is_multiple_of(2) {
+                1
+            } else {
+                2
+            }
+        };
+        (0..SIDE).flat_map(move |x| [x / 4 * light(x), y / 4 * light(x), 80, 255])
+    });
+    let pixels: Vec<_> = pixels.map(|value| value as u8).collect();
+    let image = Image::new([SIDE; 2], pixels).unwrap();
+    studio.assets(|assets| assets.insert("picture", image));
+    let images = MaterialImages {
+        emission: Some("picture".into()),
+        ..MaterialImages::default()
+    };
+    let paint = Material {
+        images,
+        ..glowing(Vec3::ONE)
+    };
+    studio.material("paint", paint);
+    studio.object("cube", "paint", Transform::default());
+}
+
+/// Draws until everything that is made in the background is there. Returns how much room the images take.
+///
+/// # Arguments
+///
+/// * `studio` - The scene.
+fn image_memory(studio: &mut Studio) -> u64 {
+    triangles(studio);
+    studio.renderer.stats().scene[IMAGE_MEMORY]
+}
+
+#[test]
+fn images_are_compressed_and_look_the_same() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        let exact = studio.render();
+        let whole = studio.renderer.stats().scene[IMAGE_MEMORY];
+        let compressed = image_memory(studio);
+        let can_compress = studio.gpu.device.features();
+        if !can_compress.contains(Features::TEXTURE_COMPRESSION_BC) {
+            assert_eq!(compressed, whole);
+            return;
+        }
+        assert!(compressed * 7 < whole * 2, "{compressed} {whole}");
+        let image = studio.render();
+        let difference = |(a, b): (&[u8; 4], &[u8; 4])| {
+            let sides = a.iter().zip(b);
+            sides.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+        };
+        let differences: Vec<_> = image.iter().zip(&exact).map(difference).collect();
+        assert!(differences.iter().all(|it| *it < 40));
+        let seen = differences.iter().filter(|it| **it > 8).count();
+        assert!(seen * 100 < differences.len(), "{seen}");
+    });
+}
+
+#[test]
+fn another_pipeline_does_not_compress_the_images_again() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        image_memory(studio);
+        load_pipeline(&mut studio.renderer, &studio.engine);
+        for _ in 0..12 {
+            studio.render();
+            let tasks = studio.engine.world().resource::<Tasks>();
+            assert!(tasks.unwrap().is_idle());
+        }
+    });
+}
+
+/// The format of compressed images does not keep an opacity of exactly 1.
+#[test]
+fn a_compressed_image_without_holes_has_none() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        let flat = Image::filled([128; 2], [200, 100, 50, 255]).unwrap();
+        studio.assets(|assets| assets.insert("picture", flat));
+        let images = MaterialImages {
+            color: Some("picture".into()),
+            ..MaterialImages::default()
+        };
+        let strict = Material {
+            images,
+            transparency: Transparency::Holes(1.0),
+            ..glowing(Vec3::ONE)
+        };
+        studio.material("paint", strict);
+        let exact = studio.center();
+        assert!(exact[0] > 150);
+        image_memory(studio);
+        assert_eq!(studio.center(), exact);
+    });
+}
+
+#[test]
+fn a_compressed_image_can_be_painted() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        image_memory(studio);
+        let area = Area {
+            min: [192; 2],
+            size: [128; 2],
+        };
+        studio.assets(|assets| {
+            let green = [0, 255, 0, 255].repeat(area.pixel_count());
+            let paint = |image: &mut Image| image.replace(area, &green);
+            assets.edit("picture", paint).unwrap().unwrap();
+        });
+        let [r, g, b] = studio.center();
+        assert!(r < 60 && g > 150 && b < 60, "{r} {g} {b}");
+        let painted = studio.renderer.stats().scene[IMAGE_MEMORY];
+        assert_eq!(image_memory(studio), painted, "it stays exact");
+    });
+}
+
+#[test]
+fn images_can_stay_exact() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        let off = Compression { is_on: false };
+        studio.renderer.settings.insert(off);
+        studio.render();
+        let whole = studio.renderer.stats().scene[IMAGE_MEMORY];
+        assert_eq!(image_memory(studio), whole);
     });
 }
 

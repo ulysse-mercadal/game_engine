@@ -11,6 +11,7 @@ mod plane;
 mod stroke;
 mod surface;
 mod symmetry;
+mod texture;
 
 pub use dab::{Dab, DabPlace, SculptSample, VertexShape};
 pub use drawn::DrawnSurface;
@@ -20,3 +21,4 @@ pub use plane::{Facing, SculptPlane};
 pub use stroke::{Reach, SculptBrush, SculptEffect, SculptStroke, smooth};
 pub use surface::{SculptHit, SculptSurface};
 pub use symmetry::SculptSymmetry;
+pub use texture::{Laying, Pattern, SculptCamera, SculptTexture, TextureLook, top_for};

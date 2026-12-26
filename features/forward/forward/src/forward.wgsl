@@ -4,7 +4,7 @@ struct Pass {
 
 @group(0) @binding(2) var<uniform> settings: Pass;
 
-/// The light that the surface sends to the eye.
+/// The light that the surface sends to the eye, and how much it hides what is behind.
 ///
 /// Masks and shadows are slow to read, so they are left out where no light would come. Shadows
 /// do not follow the relief of the material. Values above 65504 do not fit in the
@@ -39,5 +39,5 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
             color += received * lit_part(light, in.position, side);
         }
     }
-    return vec4f(min(color, vec3f(65504.0)), 1.0);
+    return vec4f(min(color, vec3f(65504.0)), point.opacity);
 }

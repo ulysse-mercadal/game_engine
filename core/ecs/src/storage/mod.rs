@@ -1,4 +1,5 @@
 mod column;
+mod losses;
 mod mask;
 mod sparse_index;
 

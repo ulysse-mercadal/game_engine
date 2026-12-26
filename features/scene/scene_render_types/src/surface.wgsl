@@ -14,6 +14,8 @@ struct SurfaceOutput {
     /// How much ambient light reaches the point.
     occlusion: f32,
     emission: vec3f,
+    /// How much it hides what is behind. 1 unless the material is blended.
+    opacity: f32,
     /// Nothing must be drawn there if false.
     visible: bool,
 }
@@ -24,6 +26,7 @@ struct Material {
     emission: vec3f,
     metallic: f32,
     opacity: f32,
+    /// Nothing is drawn where the opacity is lower. Negative if what is behind shows through.
     cutoff: f32,
     /// 0 without an image of normals.
     relief: f32,
@@ -42,6 +45,9 @@ struct Material {
 @group(1) @binding(9) var emission_image: texture_2d<f32>;
 @group(1) @binding(10) var emission_sampler: sampler;
 
+/// The square of how much a normal at least goes out of the surface, for it to always have a direction.
+const LEAST_HEIGHT: f32 = 1e-4;
+
 /// What the material says about a point of its surface. It knows nothing about lights or render
 /// modes, each mode calls it in its own way.
 ///
@@ -54,17 +60,20 @@ struct Material {
 fn surface(in: SurfaceInput) -> SurfaceOutput {
     let color = textureSample(color_image, color_sampler, in.uv);
     let shine = textureSample(roughness_metallic_image, roughness_metallic_sampler, in.uv);
-    let direction = textureSample(normal_image, normal_sampler, in.uv).xyz * 2.0 - 1.0;
+    let slope = textureSample(normal_image, normal_sampler, in.uv).xy * 2.0 - 1.0;
+    let height = sqrt(max(1.0 - dot(slope, slope), LEAST_HEIGHT));
     let occlusion = textureSample(occlusion_image, occlusion_sampler, in.uv).r;
     let emission = textureSample(emission_image, emission_sampler, in.uv).rgb;
+    let opacity = material.opacity * color.a;
     return SurfaceOutput(
         material.color * color.rgb,
-        relief(in, vec3f(direction.xy * material.relief, direction.z)),
+        relief(in, vec3f(slope * material.relief, height)),
         material.roughness * shine.g,
         material.metallic * shine.b,
         mix(1.0, occlusion, material.occlusion),
         material.emission * emission,
-        material.opacity * color.a >= material.cutoff,
+        select(1.0, saturate(opacity), material.cutoff < 0.0),
+        opacity >= material.cutoff,
     );
 }
 

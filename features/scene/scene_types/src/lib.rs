@@ -17,3 +17,6 @@ pub use mesh::{Mesh, MeshError, Vertex, VertexMove};
 
 /// How many objects an image draws, among the counts of the scene.
 pub const DRAWN_OBJECTS: &str = "scene.drawn_objects";
+
+/// How much room the images of the materials take on the card, in kilobytes, among the counts of the scene.
+pub const IMAGE_MEMORY: &str = "scene.image_memory";

@@ -8,6 +8,7 @@ pub use depths::Depths;
 use glam::{Mat4, Vec3};
 use render_api::Viewpoint;
 use scene_render_types::{Batch, Sharpness, Sphere};
+use scene_types::Transparency;
 use std::cmp::Ordering;
 use std::ops::Range;
 
@@ -82,7 +83,9 @@ pub fn draw(seen: &Seen, place: impl Fn(usize) -> Mat4) -> Option<Depths> {
 fn choose<'a>(seen: &Seen<'a>) -> Vec<Candidate<'a>> {
     let sharpness = Sharpness::new(seen.eye, seen.size[1], Default::default());
     let mut all = Vec::new();
-    for batch in seen.batches.iter().filter(|it| it.material.is_opaque) {
+    let batches = seen.batches.iter();
+    let hides = |it: &&Batch| it.material.transparency == Transparency::None;
+    for batch in batches.filter(hides) {
         let Some(shape) = batch.mesh.occluder.as_deref() else {
             continue;
         };

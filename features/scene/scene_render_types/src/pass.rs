@@ -59,6 +59,9 @@ pub struct MeshPass<'a> {
     pub fragment: &'a str,
     pub targets: &'a [Option<ColorTargetState>],
     pub depth: Option<DepthStencilState>,
+    /// Whether the back of a double-sided mesh is drawn before its front, for a pass where one shows through the
+    /// other.
+    pub is_back_first: bool,
 }
 
 /// The GPU pipelines of a pass that draws meshes, one for each way of drawing triangles.
@@ -68,8 +71,9 @@ pub struct MeshPipelines {
 }
 
 struct BySide {
-    single: RenderPipeline,
-    double: RenderPipeline,
+    single: [RenderPipeline; 1],
+    /// One after the other.
+    double: Vec<RenderPipeline>,
 }
 
 impl MeshPipelines {
@@ -81,8 +85,14 @@ impl MeshPipelines {
     /// * `pass` - The shader, and where it draws.
     pub fn new(device: &Device, pass: &MeshPass) -> Self {
         let by_side = |front| BySide {
-            single: create(device, pass, front, Some(Face::Back)),
-            double: create(device, pass, front, None),
+            single: [create(device, pass, front, Some(Face::Back))],
+            double: match pass.is_back_first {
+                true => vec![
+                    create(device, pass, front, Some(Face::Front)),
+                    create(device, pass, front, Some(Face::Back)),
+                ],
+                false => vec![create(device, pass, front, None)],
+            },
         };
         Self {
             normal: by_side(FrontFace::Ccw),
@@ -101,9 +111,60 @@ impl MeshPipelines {
     /// * `counts` - Where to count what is drawn.
     pub fn draw_all(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
         for batch in &meshes.batches {
-            for instances in &batch.shown {
-                self.draw(pass, meshes, batch, instances.clone(), counts);
+            self.draw_shown(pass, meshes, batch, counts);
+        }
+    }
+
+    /// The same, without what is seen through.
+    ///
+    /// # Arguments
+    ///
+    /// * `pass` - The pass.
+    /// * `meshes` - The meshes of the scene.
+    /// * `counts` - Where to count what is drawn.
+    pub fn draw_solid(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
+        for batch in meshes.batches.iter().filter(|it| !it.is_blended()) {
+            self.draw_shown(pass, meshes, batch, counts);
+        }
+    }
+
+    /// Draws what is seen through, from the furthest to the closest.
+    ///
+    /// # Arguments
+    ///
+    /// * `pass` - The pass.
+    /// * `meshes` - The meshes of the scene.
+    /// * `counts` - Where to count what is drawn.
+    pub fn draw_blended(&self, pass: &mut RenderPass, meshes: &SceneMeshes, counts: &DrawCounts) {
+        let same = meshes.blended.chunk_by(|(a, _), (b, _)| a == b);
+        for run in same {
+            let batch = &meshes.batches[run[0].0];
+            if !bind(pass, meshes, batch) {
+                continue;
             }
+            for (_, instance) in run {
+                self.draw_bound(pass, meshes, batch, *instance..instance + 1, counts);
+            }
+        }
+    }
+
+    /// Draws what the eye may see of a batch.
+    ///
+    /// # Arguments
+    ///
+    /// * `pass` - The pass.
+    /// * `meshes` - The meshes of the scene.
+    /// * `batch` - The batch.
+    /// * `counts` - Where to count what is drawn.
+    fn draw_shown(
+        &self,
+        pass: &mut RenderPass,
+        meshes: &SceneMeshes,
+        batch: &Batch,
+        counts: &DrawCounts,
+    ) {
+        for instances in &batch.shown {
+            self.draw(pass, meshes, batch, instances.clone(), counts);
         }
     }
 
@@ -125,27 +186,44 @@ impl MeshPipelines {
         instances: Range<u32>,
         counts: &DrawCounts,
     ) {
-        if batch.mesh.index_count == 0 {
-            return;
-        }
-        pass.set_pipeline(self.get(batch));
-        pass.set_bind_group(1, &batch.material.group, &[]);
-        pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
-        pass.set_vertex_buffer(1, meshes.instances.slice(..));
-        pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
-        for (instances, level) in meshes.by_level(instances) {
-            let triangles = batch.mesh.triangles(level);
-            counts.add((triangles.len() / 3 * instances.len()) as u64);
-            pass.draw_indexed(triangles, 0, instances);
+        if bind(pass, meshes, batch) {
+            self.draw_bound(pass, meshes, batch, instances, counts);
         }
     }
 
-    /// The pipeline for a batch.
+    /// The same, once the pass has what the batch is made of.
+    ///
+    /// # Arguments
+    ///
+    /// * `pass` - The pass.
+    /// * `meshes` - The meshes of the scene.
+    /// * `batch` - The batch.
+    /// * `instances` - The instances, among those of the batch.
+    /// * `counts` - Where to count what is drawn.
+    fn draw_bound(
+        &self,
+        pass: &mut RenderPass,
+        meshes: &SceneMeshes,
+        batch: &Batch,
+        instances: Range<u32>,
+        counts: &DrawCounts,
+    ) {
+        for pipeline in self.get(batch) {
+            pass.set_pipeline(pipeline);
+            for (instances, level) in meshes.by_level(instances.clone()) {
+                let triangles = batch.mesh.triangles(level);
+                counts.add((triangles.len() / 3 * instances.len()) as u64);
+                pass.draw_indexed(triangles, 0, instances);
+            }
+        }
+    }
+
+    /// The pipelines for a batch, one after the other.
     ///
     /// # Arguments
     ///
     /// * `batch` - The batch.
-    fn get(&self, batch: &Batch) -> &RenderPipeline {
+    fn get(&self, batch: &Batch) -> &[RenderPipeline] {
         let sides = if batch.mirrored {
             &self.mirrored
         } else {
@@ -157,6 +235,24 @@ impl MeshPipelines {
             &sides.single
         }
     }
+}
+
+/// Gives to a pass what a batch is made of. Returns whether there is something to draw.
+///
+/// # Arguments
+///
+/// * `pass` - The pass.
+/// * `meshes` - The meshes of the scene.
+/// * `batch` - The batch.
+fn bind(pass: &mut RenderPass, meshes: &SceneMeshes, batch: &Batch) -> bool {
+    let is_seen = batch.mesh.index_count > 0;
+    if is_seen {
+        pass.set_bind_group(1, &batch.material.group, &[]);
+        pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
+        pass.set_vertex_buffer(1, meshes.instances.slice(..));
+        pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
+    }
+    is_seen
 }
 
 /// Compiles the shader for one side.
