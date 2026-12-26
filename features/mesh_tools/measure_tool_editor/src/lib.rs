@@ -1,5 +1,6 @@
 //! Rulers that the user lays in the view, to read distances and angles.
 
+mod lessons;
 mod measure;
 mod ruler;
 

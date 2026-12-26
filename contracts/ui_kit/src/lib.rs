@@ -16,6 +16,7 @@ mod file;
 mod fold;
 mod fonts;
 mod icons;
+mod key_help;
 mod language;
 mod list;
 mod menu;
@@ -44,6 +45,7 @@ pub use file::{FileField, FileResponse};
 pub use fold::{Block, Fold, Header, Heading, header, section, unfold};
 pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};
+pub use key_help::{KeyHelp, KeyPart};
 pub use language::{Language, add_texts, language, set_language, tr, tr_with};
 pub use list::{ItemAction, ListAction, ListItems, list_buttons, next_line};
 pub use menu::{

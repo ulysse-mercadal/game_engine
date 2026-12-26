@@ -1,4 +1,7 @@
 {
-  "Drag to measure, from a corner to another. Drag the middle for an angle, Delete removes.": "Faites glisser pour mesurer, d'un coin à un autre. Tirez le milieu pour un angle, Suppr. efface.",
-  "Measure": "Mesurer"
+  "Goes anywhere": "Va n'importe où",
+  "Measure": "Mesurer",
+  "Middle of the edges": "Milieu des arêtes",
+  "Reads a distance or an angle": "Lit une distance ou un angle",
+  "Removes the ruler": "Enlève la règle"
 }

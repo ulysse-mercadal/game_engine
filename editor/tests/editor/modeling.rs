@@ -1434,6 +1434,17 @@ fn faces_are_built_click_by_click() {
     drag(&mut window, start, vec2(0.0, -30.0));
     assert_eq!(counts(&mut window), triangle);
     undo(&mut window);
+    let mut faces_after = |is_joined: bool| {
+        click_view(&mut window, start - vec2(30.0, 10.0));
+        let faces = counts(&mut window)[2];
+        undo(&mut window);
+        assert_eq!(counts(&mut window), triangle);
+        if is_joined {
+            click_box(&mut window, "Réunir les triangles deux par deux");
+        }
+        faces
+    };
+    assert_eq!([true, false].map(&mut faces_after), [6, 7]);
     undo(&mut window);
     assert_eq!(counts(&mut window), [8, 12, 5]);
 }
@@ -2557,15 +2568,15 @@ fn the_example_of_a_tool_is_closed_and_comes_back() {
     assert!(is_there(&window));
     assert_eq!(is_kept(&window), Some(true));
     assert_eq!(counts(&mut window), [8, 12, 6]);
-    click(&mut window, "Couteau");
+    click(&mut window, "Note libre");
     window.run_steps(1);
     assert!(!is_there(&window));
     no_message(&window);
 }
 
-/// Each operation can be done at any time of its example.
+/// Each tool can be used at any time of its example.
 #[test]
-fn every_operation_that_is_a_tool_has_an_example() {
+fn every_tool_plays_its_example() {
     /// Enough for the whole example.
     const STEPS: usize = 18;
     let tools = [
@@ -2584,6 +2595,16 @@ fn every_operation_that_is_a_tool_has_an_example() {
         "Pousser ou tirer",
         "Cisailler",
         "En sphère",
+        "Déplacer",
+        "Tourner",
+        "Redimensionner",
+        "Tout en un",
+        "Cage de taille",
+        "Révolution",
+        "Couteau",
+        "Couper en deux",
+        "Faces libres",
+        "Mesurer",
     ];
     let mut window = hold_on_front("Border");
     click(&mut window, "Exemple de l'outil");
@@ -2595,12 +2616,15 @@ fn every_operation_that_is_a_tool_has_an_example() {
             assert!(example.is_some(), "{tool} at {step}");
         }
     }
+    click(&mut window, "Couteau");
+    window.run_steps(1);
+    assert!(window.query_all_by_label("K").next().is_some());
     no_message(&window);
 }
 
 #[test]
 fn a_bulb_tells_how_to_use_a_tool() {
-    const LINE: &str = "Tirez à côté des flèches pour aller n'importe où.";
+    const LINE: &str = "X Y Z: Bloque sur un axe";
     let mut window = hold_on_front("Extruder");
     click(&mut window, "Exemple de l'outil");
     assert!(window.query_by_label(LINE).is_none());
@@ -2608,6 +2632,7 @@ fn a_bulb_tells_how_to_use_a_tool() {
     window.run_steps(2);
     assert!(window.query_by_label(LINE).is_some());
     assert!(window.query_all_by_label("E").next().is_some());
+    assert!(window.query_by_label("Fait sortir la sélection").is_some());
     let object = main_object(&mut window);
     window.hover_at(pos2(350.0, 700.0));
     window.run_steps(2);
@@ -2617,6 +2642,50 @@ fn a_bulb_tells_how_to_use_a_tool() {
     click(&mut window, HOW_TO_USE);
     window.run_steps(2);
     assert!(window.query_by_label(LINE).is_none());
+}
+
+/// A second click without moving the mouse closes the help, however long it is.
+#[test]
+fn the_bulb_stays_in_place_when_the_help_opens() {
+    let mut window = hold_on_front("Extruder");
+    click(&mut window, "Exemple de l'outil");
+    let place = |window: &Window| {
+        let image = window.get_by_role_and_label(Role::Image, "Exemple de l'outil");
+        (window.get_by_label(HOW_TO_USE).rect(), image.rect())
+    };
+    for tool in ["Mesurer", "Incruster", "Couteau"] {
+        click(&mut window, tool);
+        window.run_steps(3);
+        let (closed, low) = place(&window);
+        click(&mut window, HOW_TO_USE);
+        window.run_steps(3);
+        let (open, high) = place(&window);
+        assert!(high.top() < low.top() - 30.0, "{tool}: {low} then {high}");
+        assert!(
+            closed.center().distance(open.center()) < 0.5,
+            "{tool}: {closed} then {open}"
+        );
+        assert!(!high.intersects(open), "{tool}");
+        click(&mut window, HOW_TO_USE);
+        window.run_steps(3);
+        assert_eq!(place(&window), (closed, low), "{tool}");
+    }
+    window.set_size(vec2(1440.0, 640.0));
+    window.run_steps(3);
+    let (closed, _) = place(&window);
+    let click_there = |window: &mut Window| {
+        click_at(window, closed.center());
+        window.run_steps(2);
+        window.query_by_label("Maj: Va doucement").is_some()
+    };
+    click(&mut window, "Incruster");
+    assert!(click_there(&mut window));
+    let (open, _) = place(&window);
+    assert!(
+        closed.center().distance(open.center()) < 0.5,
+        "{closed} then {open}"
+    );
+    assert!(!click_there(&mut window));
 }
 
 /// The picture is drawn by the engine: the top of the cube, which is selected, goes up.

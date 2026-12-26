@@ -4,6 +4,7 @@ use crate::hand::{Hand, Sculpting};
 use crate::sculptor::Sculptor;
 use crate::settings::SculptSettings;
 use crate::target::Target;
+use crate::texture::BrushImages;
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Ui};
 use editor_api::ui_kit::{Icon, Theme, tr, tr_with};
@@ -51,6 +52,7 @@ impl ViewTool for SculptTool {
         let mut settings = ctx.session.remove::<SculptSettings>().unwrap_or_default();
         let mut sculpting = ctx.session.remove::<Sculpting>().unwrap_or_default();
         let mut sculptor = ctx.session.remove::<Sculptor>().unwrap_or_default();
+        let mut images = ctx.session.remove::<BrushImages>().unwrap_or_default();
         ctx.session.remove::<Known>();
         let muted = Theme::of(ui).muted;
         let is_taken = match Target::find(ctx.world, ctx.selection.main()) {
@@ -60,6 +62,7 @@ impl ViewTool for SculptTool {
                     settings: &mut settings,
                     sculpting: &mut sculpting,
                     sculptor: &mut sculptor,
+                    images: &mut images,
                     target: &target,
                 };
                 let is_taken = hand.work(ui);
@@ -85,6 +88,7 @@ impl ViewTool for SculptTool {
         ctx.session.insert(settings);
         ctx.session.insert(sculpting);
         ctx.session.insert(sculptor);
+        ctx.session.insert(images);
         is_taken
     }
 }

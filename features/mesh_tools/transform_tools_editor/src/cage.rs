@@ -1,10 +1,11 @@
+use crate::lessons;
 use crate::selected::{Known, Selected, corners_of};
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
-    Handle, HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Shape, Sketch, StartMotion,
+    Gizmo, Handle, HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Shape, Sketch, StartMotion,
     ToolStep, along, color_of, sections, use_handles,
 };
 
@@ -23,6 +24,11 @@ impl MeshTool for CageTool {
         )
         .does("mesh.resize", &["factors", "center"])
         .selects()
+        .taught_by(lessons::CAGE)
+    }
+
+    fn handles(&self, gizmo: &Gizmo, bounds: [Vec3; 2]) -> Vec<Handle> {
+        handles(&gizmo.place, bounds)
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -30,8 +36,6 @@ impl MeshTool for CageTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let help = tr("Drag a corner to resize everything, or the middle of a side for one axis.");
-        ctx.hint(ui, tr("Scale cage"), help);
         let selected = Selected::of(ctx);
         let bounds = selected.and_then(|it| Some((it.place, it.bounds?)));
         let Some((place, bounds)) = bounds else {

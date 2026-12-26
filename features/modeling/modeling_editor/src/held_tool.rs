@@ -1,5 +1,6 @@
 //! The tools of the view, and the one that the user holds.
 
+use crate::aimed::Aimed;
 use crate::keys;
 use crate::operation_handles::{KnownAnchor, use_operation};
 use crate::operations::{Choice, choices, look};
@@ -135,13 +136,16 @@ impl Tool {
         Some((choice.with(choices.of(id)), id))
     }
 
-    /// Tells how to use a tool that is not from a plugin, which tells it by itself.
+    /// Tells how to use a tool that has no [example](MeshToolLook::lesson). The tool of a plugin tells it by itself.
     ///
     /// # Arguments
     ///
     /// * `ui` - The view.
     /// * `view` - Where the image is.
     fn hint(&self, ui: &mut Ui, view: Rect) {
+        if self.look.lesson.is_some() {
+            return;
+        }
         let help = match &self.kind {
             Kind::Own(own) => own.help(),
             Kind::Plugin => None,
@@ -237,6 +241,7 @@ pub fn use_tools(
     }
     if state.held_operation.is_none() || edited.is_none() {
         ctx.session.remove::<KnownAnchor>();
+        ctx.session.remove::<Aimed>();
     }
     if let Some(tool) = tool {
         tool.hint(ui, ctx.view.rect);
