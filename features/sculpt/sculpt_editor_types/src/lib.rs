@@ -1,6 +1,7 @@
 //! What plugins can add to the tools that sculpt.
 
 mod command;
+mod guard;
 
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
@@ -9,6 +10,7 @@ use sculpt_types::{Dab, Footprint, Mark, Reach, SculptEffect, SculptPlane, Sculp
 pub use command::{
     CommandChange, CommandKind, CommandMenu, SculptCommand, SculptCommands, sculpt_commands,
 };
+pub use guard::{GuardFamily, GuardValue, SculptGuardKind, SculptGuards, sculpt_guards};
 
 engine_api::extension_point! {
     /// What the user can sculpt with.

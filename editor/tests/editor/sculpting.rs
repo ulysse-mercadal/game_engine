@@ -695,6 +695,64 @@ fn the_groups_have_colors_while_they_are_sculpted() {
 }
 
 #[test]
+fn the_brushes_keep_what_the_user_protects() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let (_, all) = change(&before, &mesh(&window, object));
+    undo(&mut window);
+    click(&mut window, "Atténuation");
+    click(&mut window, "Protection automatique");
+    click_box(&mut window, "Même côté");
+    write_number(&mut window, "Limite", "2");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let (_, few) = change(&before, &mesh(&window, object));
+    assert!(few > 0 && few < all / 2, "{few}, {all}");
+    undo(&mut window);
+    click_box(&mut window, "Même côté");
+    assert!(!is_shown(&window, "Limite"));
+    choose_in(&mut window, "Relief gardé", "Bosses");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let bumps = mesh(&window, object);
+    let highest = |mesh: &EditMesh| change(&before, mesh).0;
+    assert!(change(&before, &bumps).1 > few);
+    undo(&mut window);
+    choose_in(&mut window, "Relief gardé", "Non");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    assert!(highest(&mesh(&window, object)) > highest(&bumps));
+    no_message(&window);
+}
+
+#[test]
+fn an_ai_sculpts_with_a_guard() {
+    let mut session = Session::of(Copy::new(), open());
+    let object = add_ball(&mut session.window);
+    let before = mesh(&session.window, object);
+    let stroke = |guard: &str, value: f32| {
+        json!([{
+            "action": "sculpt.sculpt",
+            "settings": {
+                "points": [[0.0, 41.0, 0.0]],
+                "radius": 0.5,
+                "guards": [{ "guard": guard, "value": value }],
+            },
+        }])
+    };
+    run(&mut session, stroke("sculpt.mesh_borders", 2.0));
+    let after = mesh(&session.window, object);
+    assert_ne!(before.positions(), after.positions());
+    let wrong = [
+        (stroke("sculpt.nothing", 0.0), "sculpt.same_group"),
+        (stroke("sculpt.same_side", 200.0), "180"),
+    ];
+    for (actions, reason) in wrong {
+        let refused = json!({ "label": "Non", "actions": actions });
+        let error = session.refused("run_actions", refused);
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
 fn an_ai_makes_groups_and_puts_one_away() {
     let mut session = Session::of(Copy::new(), open());
     let object = add_ball(&mut session.window);

@@ -1,6 +1,7 @@
 use crate::actions::Sculpt;
 use crate::change::ChangeSculpture;
 use crate::cursor::{Cursor, draw, draw_others};
+use crate::guards::guards_of;
 use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, SculptSettings};
 use crate::size::BrushSize;
@@ -16,7 +17,7 @@ use paint_editor_types::{
     Adjusted, Adjusting, Move, draw_circles, is_pressed, pen_moves, resizing,
 };
 use scene_editor_types::ToolContext;
-use sculpt_editor_types::{SculptBrushKind, sculpt_brushes, sculpt_commands};
+use sculpt_editor_types::{SculptBrushKind, sculpt_brushes, sculpt_commands, sculpt_guards};
 use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
 use std::sync::Arc;
 
@@ -333,7 +334,7 @@ impl Hand<'_, '_> {
         let symmetry = self.settings.symmetry;
         let extensions = self.ctx.extensions;
         let brush = settings.held(&kind, extensions, &self.target.space, symmetry);
-        let mut action = Sculpt::new(self.target.object, &kind, &settings, symmetry);
+        let mut action = Sculpt::new(self.target.object, &kind, &settings, self.settings);
         let falloff = settings.falloff(extensions);
         action.falloff = falloff.map(|shape| shape.id.to_owned());
         action.eye = Some(self.ctx.projection.eye_place().unwrap_or_else(|| {
@@ -343,16 +344,19 @@ impl Hand<'_, '_> {
         action.view = Some(self.view());
         self.sculpting.count = self.sculpting.count.wrapping_add(1);
         action.seed = self.sculpting.count;
+        let known = sculpt_guards(extensions);
         let look = settings.texture.look(&kind);
         let texture = pattern.map(|pattern| action.laid(pattern, look, &self.target.space));
         let stroke = match method.is_single() {
             true => SculptStroke::new_with_return(brush),
             false => SculptStroke::new(brush),
         };
+        action.guards.retain(|used| used.is_in(&known));
+        let guards = guards_of(&known, &action.guards);
         self.sculpting.is_held = true;
         self.sculpting.waiting = None;
         self.sculpting.stroke = Some(Active {
-            stroke: stroke.with_texture(texture),
+            stroke: stroke.with_texture(texture).with_guards(guards),
             reach: kind.reach,
             action,
             trail,

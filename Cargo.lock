@@ -1966,6 +1966,7 @@ dependencies = [
  "sculpt_brushes_editor",
  "sculpt_commands_editor",
  "sculpt_editor",
+ "sculpt_guards_editor",
  "sculpt_view",
  "serde",
  "serde_json",
@@ -5805,6 +5806,19 @@ dependencies = [
  "editor_api",
  "engine_api",
  "glam",
+ "sculpt_types",
+]
+
+[[package]]
+name = "sculpt_guards_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "sculpt_editor_types",
  "sculpt_types",
 ]
 
