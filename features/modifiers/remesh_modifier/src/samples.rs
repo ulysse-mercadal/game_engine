@@ -5,6 +5,8 @@ use modeling_types::ModifierError;
 
 /// More points than this take too much memory.
 const MOST_POINTS: f32 = 3e7;
+/// The same for the places where the lines along an axis meet the mesh.
+const MOST_HITS: usize = 10_000_000;
 
 /// A triangle of the mesh.
 pub struct Triangle {
@@ -58,26 +60,34 @@ impl Samples {
     ///
     /// # Errors
     ///
-    /// Fails if there are too many points.
+    /// Fails if there are too many points, or if none is inside.
     pub fn new(mesh: &EditMesh, size: f32) -> Result<Self, ModifierError> {
-        let places = mesh.positions().iter().copied();
+        let triangles = triangles(mesh);
+        let places = triangles.iter().flat_map(|triangle| triangle.places);
         let low = places.clone().reduce(Vec3::min).unwrap_or_default();
         let high = places.reduce(Vec3::max).unwrap_or_default();
         let cubes = ((high - low) / size).ceil().max(Vec3::ONE);
         let count = (cubes + 2.0).element_product();
-        if !count.is_finite() || count > MOST_POINTS || size <= 0.0 {
+        let is_right = size > 0.0 && count <= MOST_POINTS;
+        if !is_right {
             return Err(ModifierError::new("the size is too small for this mesh"));
         }
         let mut samples = Self {
-            triangles: triangles(mesh),
+            triangles,
             low: low.midpoint(high) - (cubes + 1.0) / 2.0 * size,
             size,
             counts: (cubes + 2.0).to_array().map(|count| count as usize),
             is_inside: Vec::new(),
             lines: Vec::new(),
         };
-        samples.lines = in_parallel(3, |axis| samples.lines(axis));
+        let lines = in_parallel(3, |axis| samples.lines(axis)).into_iter();
+        samples.lines = lines
+            .collect::<Option<_>>()
+            .ok_or_else(ModifierError::too_large)?;
         samples.is_inside = samples.inside();
+        if !samples.is_inside.contains(&true) {
+            return Err(ModifierError::new("the mesh has no volume of this size"));
+        }
         Ok(samples)
     }
 
@@ -134,15 +144,18 @@ impl Samples {
         point[across] + self.counts[across] * point[up]
     }
 
-    /// Finds where the lines along an axis meet the triangles.
+    /// Finds where the lines along an axis meet the triangles. `None` if they do too many times.
     ///
     /// # Arguments
     ///
     /// * `axis` - The axis.
-    fn lines(&self, axis: usize) -> Lines {
+    fn lines(&self, axis: usize) -> Option<Lines> {
         let mut hits = Vec::new();
         for triangle in 0..self.triangles.len() {
             self.add_hits(axis, triangle, &mut hits);
+            if hits.len() > MOST_HITS {
+                return None;
+            }
         }
         hits.sort_unstable_by(|one: &Hit, other| {
             let along = || one.along.total_cmp(&other.along);
@@ -153,7 +166,7 @@ impl Samples {
         hits.iter()
             .for_each(|hit| starts[hit.line as usize + 1] += 1);
         (1..starts.len()).for_each(|line| starts[line] += starts[line - 1]);
-        Lines { starts, hits }
+        Some(Lines { starts, hits })
     }
 
     /// Finds the lines along an axis that meet a triangle.
@@ -198,8 +211,7 @@ impl Samples {
         }
     }
 
-    /// Whether each point is inside: most of the three lines that go through it have to say so. A line that
-    /// goes in the mesh and never out goes through a hole, and says nothing.
+    /// Whether each point is inside: most of the three lines that go through it have to say so.
     fn inside(&self) -> Vec<bool> {
         let mut votes = vec![0_i8; self.counts.iter().product()];
         for (axis, lines) in self.lines.iter().enumerate() {
@@ -207,10 +219,6 @@ impl Samples {
             let columns = self.counts[across];
             for (line, ends) in lines.starts.windows(2).enumerate() {
                 let hits = &lines.hits[ends[0] as usize..ends[1] as usize];
-                let ways = hits.iter().map(|hit| if hit.goes_in { 1 } else { -1 });
-                if ways.sum::<i32>() != 0 {
-                    continue;
-                }
                 let mut point = [0; 3];
                 [point[across], point[up]] = [line % columns, line / columns];
                 self.vote(hits, point, axis, &mut votes);
@@ -219,7 +227,9 @@ impl Samples {
         votes.into_iter().map(|votes| votes > 0).collect()
     }
 
-    /// Tells the points of a line whether they are inside.
+    /// Tells the points of a line whether they are inside. If the line does not go out as many times as it goes
+    /// in, some faces look the wrong way, and it goes in and out in turn. If it meets an odd number of faces,
+    /// it goes through a hole, and says nothing.
     ///
     /// # Arguments
     ///
@@ -228,13 +238,22 @@ impl Samples {
     /// * `axis` - The one that the line follows.
     /// * `votes` - The number of lines that say that each point is inside, less those that do not.
     fn vote(&self, hits: &[Hit], mut point: [usize; 3], axis: usize, votes: &mut [i8]) {
+        let ways = hits.iter().map(|hit| if hit.goes_in { 1 } else { -1 });
+        let is_right = ways.sum::<i32>() == 0;
+        if !hits.len().is_multiple_of(2) {
+            return;
+        }
         let mut hits = hits.iter().peekable();
         let mut depth = 0;
         for index in 0..self.counts[axis] {
             point[axis] = index;
             let place = self.place(point)[axis];
             while let Some(hit) = hits.next_if(|hit| hit.along < place) {
-                depth += if hit.goes_in { 1 } else { -1 };
+                depth = match is_right {
+                    true if hit.goes_in => depth + 1,
+                    true => depth - 1,
+                    false => 1 - depth,
+                };
             }
             votes[self.index(point)] += if depth == 0 { -1 } else { 1 };
         }

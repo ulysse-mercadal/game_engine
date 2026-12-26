@@ -1,7 +1,8 @@
 use crate::samples::Samples;
 use crate::{Remesh, Shape};
-use edit_mesh_types::{EditMesh, MeshBuilder, Mix};
+use edit_mesh_types::{EditMesh, LARGEST, MeshBuilder, Mix};
 use glam::{Mat3, Vec3};
+use modeling_types::ModifierError;
 use std::collections::HashMap;
 
 /// The cells between the points of the samples, that have a point at each of their eight corners.
@@ -12,15 +13,49 @@ pub struct Cells<'a> {
     samples: &'a Samples,
     settings: &'a Remesh,
     builder: MeshBuilder<'a>,
-    /// For each choice of the corners that are inside, the sheet of surface that goes through each edge.
-    sheets: Vec<[u8; EDGES]>,
+    /// For each choice of the corners that are inside.
+    shapes: Vec<Shapes>,
     /// The vertex of each sheet of each cell.
     vertices: HashMap<(usize, u8), u32>,
 }
 
 const EDGES: usize = 12;
+/// How many corners a face has.
+const CORNERS: usize = 4;
 /// For an edge that no surface goes through.
 const NOTHING: u8 = u8::MAX;
+
+/// The surface in a cell: for each edge, the lowest edge of the sheet that goes through it.
+type Sheets = [u8; EDGES];
+
+/// The surfaces that a cell can have.
+struct Shapes {
+    sheets: Sheets,
+    /// A side whose four edges are in the same sheet, with the sheets where it links them the other way. If the
+    /// cell on the other side has the same, four faces would meet between both cells.
+    other: Option<(usize, Sheets)>,
+}
+
+impl Shapes {
+    /// Those for some corners.
+    ///
+    /// # Arguments
+    ///
+    /// * `inside` - A bit for each corner that is inside.
+    fn new(inside: u8) -> Self {
+        let is_inside = |corner: usize| inside >> corner & 1 == 1;
+        let sheets = sheets(is_inside, None);
+        let is_narrow = |side: &usize| match links(*side, is_inside, false)[..] {
+            [[one, _], [other, _]] => sheets[one] == sheets[other],
+            _ => false,
+        };
+        let side = (0..6).find(is_narrow);
+        Self {
+            sheets,
+            other: side.map(|side| (side, self::sheets(is_inside, Some(side)))),
+        }
+    }
+}
 
 /// Where the surface goes through the edge of a cell.
 struct Crossing {
@@ -42,23 +77,30 @@ impl<'a> Cells<'a> {
             samples,
             settings,
             builder: MeshBuilder::new(mesh),
-            sheets: (0..=u8::MAX).map(sheets).collect(),
+            shapes: (0..=u8::MAX).map(Shapes::new).collect(),
             vertices: HashMap::new(),
         }
     }
 
     /// The surface between the points that are inside and the others: a face for each pair of neighbors that
     /// it goes between.
-    pub fn surface(mut self) -> EditMesh {
+    ///
+    /// # Errors
+    ///
+    /// Fails if there are too many.
+    pub fn surface(mut self) -> Result<EditMesh, ModifierError> {
         let [columns, rows, layers] = self.samples.counts;
         for layer in 0..layers {
+            if self.builder.face_count() * CORNERS > LARGEST {
+                return Err(ModifierError::too_large());
+            }
             for row in 0..rows {
                 for column in 0..columns {
                     self.add_faces([column, row, layer]);
                 }
             }
         }
-        self.builder.finish()
+        Ok(self.builder.finish())
     }
 
     /// Adds the faces between a point and the next one along each axis.
@@ -99,9 +141,7 @@ impl<'a> Cells<'a> {
     /// * `cell` - The lowest corner of the cell.
     /// * `edge` - The edge.
     fn vertex(&mut self, cell: [usize; 3], edge: usize) -> u32 {
-        let corners = (0..8).filter(|corner| self.samples.is_inside(end(cell, *corner)));
-        let inside: usize = corners.map(|corner| 1 << corner).sum();
-        let sheets = self.sheets[inside];
+        let sheets = self.sheets(cell);
         let key = (self.samples.index(cell), sheets[edge]);
         if let Some(vertex) = self.vertices.get(&key) {
             return *vertex;
@@ -113,6 +153,42 @@ impl<'a> Cells<'a> {
         let vertex = self.builder.vertex(place, from);
         self.vertices.insert(key, vertex);
         vertex
+    }
+
+    /// The sheets of a cell.
+    ///
+    /// # Arguments
+    ///
+    /// * `cell` - The lowest corner of the cell.
+    fn sheets(&self, cell: [usize; 3]) -> Sheets {
+        let shapes = self.shapes(cell);
+        let Some((side, other)) = &shapes.other else {
+            return shapes.sheets;
+        };
+        let axis = side % 3;
+        let mut neighbor = cell;
+        neighbor[axis] = match side / 3 {
+            0 => neighbor[axis].wrapping_sub(1),
+            _ => neighbor[axis] + 1,
+        };
+        if neighbor[axis] >= self.samples.counts[axis] - 1 {
+            return shapes.sheets;
+        }
+        let facing = self.shapes(neighbor).other.as_ref();
+        match facing.is_some_and(|(facing, _)| *facing == (side + 3) % 6) {
+            true => *other,
+            false => shapes.sheets,
+        }
+    }
+
+    /// The surfaces that a cell can have.
+    ///
+    /// # Arguments
+    ///
+    /// * `cell` - The lowest corner of the cell.
+    fn shapes(&self, cell: [usize; 3]) -> &Shapes {
+        let corners = (0..8).filter(|corner| self.samples.is_inside(end(cell, *corner)));
+        &self.shapes[corners.map(|corner| 1 << corner).sum::<usize>()]
     }
 
     /// Where the surface goes through an edge of a cell.
@@ -205,14 +281,14 @@ fn ends(edge: usize) -> (usize, [usize; 2]) {
     (axis, [low, low | 1 << axis])
 }
 
-/// For each edge of a cell, the lowest edge of the sheet of surface that goes through it. Two sheets do not
-/// touch each other, for the surface to have an inside and an outside everywhere.
+/// The sheets of a cell. They do not touch each other, for the surface to have an inside and an outside
+/// everywhere.
 ///
 /// # Arguments
 ///
-/// * `inside` - A bit for each corner that is inside.
-fn sheets(inside: u8) -> [u8; EDGES] {
-    let is_inside = |corner: usize| inside >> corner & 1 == 1;
+/// * `is_inside` - Whether a corner is inside.
+/// * `other` - A side that links its edges the other way.
+fn sheets(is_inside: impl Fn(usize) -> bool + Copy, other: Option<usize>) -> Sheets {
     let mut sheets = [NOTHING; EDGES];
     for (edge, sheet) in sheets.iter_mut().enumerate() {
         let (_, ends) = ends(edge);
@@ -220,7 +296,7 @@ fn sheets(inside: u8) -> [u8; EDGES] {
             *sheet = edge as u8;
         }
     }
-    let links = (0..6).flat_map(|side| links(side, is_inside));
+    let links = (0..6).flat_map(|side| links(side, is_inside, other == Some(side)));
     for [one, other] in links {
         let [one, other] = [sheets[one], sheets[other]];
         let same = sheets.iter_mut().filter(|sheet| **sheet == one.max(other));
@@ -236,10 +312,11 @@ fn sheets(inside: u8) -> [u8; EDGES] {
 ///
 /// * `side` - The axis that the side looks along, plus three for the high side.
 /// * `is_inside` - Whether a corner is inside.
-fn links(side: usize, is_inside: impl Fn(usize) -> bool + Copy) -> Vec<[usize; 2]> {
+/// * `is_other` - Makes these lines go around the corners that are outside.
+fn links(side: usize, is_inside: impl Fn(usize) -> bool + Copy, is_other: bool) -> Vec<[usize; 2]> {
     let axis = side % 3;
     let [across, up] = [(axis + 1) % 3, (axis + 2) % 3];
-    let base = side / 3 << axis;
+    let base = (side / 3) << axis;
     let corners = [0, 1 << across, 1 << across | 1 << up, 1 << up].map(|corner| base | corner);
     let edge = |place: usize| {
         let ends = [corners[place % 4], corners[(place + 1) % 4]];
@@ -257,11 +334,33 @@ fn links(side: usize, is_inside: impl Fn(usize) -> bool + Copy) -> Vec<[usize; 2
     match crossed.len() {
         2 => vec![[crossed[0].0, crossed[1].0]],
         4 => {
-            let inside = (0..4).filter(|corner| is_inside(corners[*corner]));
+            let inside = (0..4).filter(|corner| is_inside(corners[*corner]) != is_other);
             inside
                 .map(|corner| [edges[(corner + 3) % 4].0, edges[corner].0])
                 .collect()
         }
         _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// This is what makes it enough to link the edges of one side the other way.
+    #[test]
+    fn a_cell_has_a_single_narrow_side_that_can_be_cut() {
+        for inside in 0..=u8::MAX {
+            let is_inside = |corner: usize| inside >> corner & 1 == 1;
+            let Some((side, other)) = Shapes::new(inside).other else {
+                continue;
+            };
+            let crossed = |side: &usize| links(*side, is_inside, false).len() == 2;
+            assert_eq!((0..6).filter(crossed).count(), 1, "{inside:08b}");
+            let [[one, _], [two, _]] = links(side, is_inside, true)[..] else {
+                panic!("{inside:08b} has no narrow side");
+            };
+            assert_ne!(other[one], other[two], "{inside:08b}");
+        }
     }
 }

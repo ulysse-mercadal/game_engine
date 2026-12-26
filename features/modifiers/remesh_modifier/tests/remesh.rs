@@ -1,7 +1,7 @@
 use edit_mesh_types::{Domain, EditMesh, Weights};
 use glam::{Affine3A, Quat, Vec3};
 use mesh_testing::{assert_closed, ball, counts, cube, grid, volume};
-use modeling_types::{Modifier, Places};
+use modeling_types::{Modifier, ModifierError, Places};
 use remesh_modifier::{Remesh, Shape};
 
 /// The mesh once the modifier is applied. It has to be closed.
@@ -128,6 +128,72 @@ fn what_cannot_be_made_is_refused_or_left() {
     assert!(nothing.apply(&cube(), &Places::default()).is_err());
     let dots = mesh_testing::mesh(&[[0.0; 3]], &[], &[]);
     assert_eq!(tiny.apply(&dots, &Places::default()).unwrap(), dots);
+    let not_a_number = with(Shape::Smooth, f32::NAN);
+    assert!(not_a_number.apply(&cube(), &Places::default()).is_err());
     let sheet = with(Shape::Smooth, 0.3).apply(&grid(2), &Places::default());
-    assert_eq!(counts(&sheet.unwrap()), [0; 3]);
+    assert_eq!(
+        sheet.unwrap_err().to_string(),
+        "the mesh has no volume of this size"
+    );
+    let slab = cube().placed(Affine3A::from_scale(Vec3::new(50.0, 0.05, 50.0)));
+    let slab = with(Shape::Smooth, 0.066).apply(&slab, &Places::default());
+    assert_eq!(slab.unwrap_err(), ModifierError::too_large());
+}
+
+#[test]
+fn cells_that_touch_by_their_edges_stay_apart() {
+    let cells = [
+        [1, 0, 0],
+        [2, 1, 0],
+        [0, 0, 1],
+        [1, 0, 1],
+        [0, 1, 1],
+        [1, 0, 2],
+        [0, 1, 2],
+        [1, 0, 3],
+        [0, 1, 3],
+        [1, 1, 3],
+    ];
+    let boxes = cells.map(|cell| {
+        let place = Vec3::from_array(cell.map(|index| index as f32));
+        Affine3A::from_scale_rotation_translation(Vec3::splat(0.5), Quat::IDENTITY, place)
+    });
+    let nothing = EditMesh::default();
+    let mesh = boxes
+        .iter()
+        .fold(nothing, |mesh, place| mesh.joined(&cube(), *place));
+    for shape in [Shape::Blocks, Shape::Smooth, Shape::Sharp] {
+        apply(&with(shape, 1.0), &mesh);
+    }
+}
+
+#[test]
+fn rough_shapes_are_closed() {
+    let mut seed = 5_u32;
+    let mut noise = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) as f32 / 65_535.0 * 0.8 - 0.4
+    };
+    for _ in 0..60 {
+        let mut rough = ball(16);
+        let places = rough.positions_mut().iter_mut();
+        places.for_each(|place| *place *= 1.0 + noise());
+        apply(&with(Shape::Smooth, 0.1), &rough);
+    }
+}
+
+#[test]
+fn faces_that_look_the_wrong_way_still_make_a_volume() {
+    let mut points = cube().positions().to_vec();
+    points.push(Vec3::X * 1000.0);
+    let faces = (0..6).map(|face| {
+        let mut face: Vec<_> = cube().face(face).vertices().collect();
+        if face[0] % 2 == 0 {
+            face.reverse();
+        }
+        face
+    });
+    let turned = EditMesh::new(points, &faces.collect::<Vec<_>>(), &[[0, 8]]).unwrap();
+    let made = apply(&with(Shape::Blocks, 0.5), &turned);
+    assert!((volume(&made) - 8.0).abs() < 1e-3);
 }

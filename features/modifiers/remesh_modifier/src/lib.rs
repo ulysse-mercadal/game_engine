@@ -80,7 +80,7 @@ impl Modifier for Remesh {
             return Ok(mesh.clone());
         }
         let samples = Samples::new(mesh, self.size)?;
-        let mut made = Cells::new(mesh, &samples, self).surface();
+        let mut made = Cells::new(mesh, &samples, self).surface()?;
         if let Some(smallest) = self.smallest_part {
             made = large_parts(&made, smallest);
         }
