@@ -1,5 +1,5 @@
 use crate::actions::Sculpt;
-use crate::cursor::{Cursor, draw};
+use crate::cursor::{Cursor, draw, draw_others};
 use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, SculptSettings};
 use crate::size::BrushSize;
@@ -8,12 +8,12 @@ use crate::trail::{Method, Push, Touch, Trail};
 use editor_api::egui::{Color32, Key, Modifiers, Pos2, Stroke, Ui};
 use editor_api::ui_kit::is_pressed_on;
 use engine_api::ecs::Resource;
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use modeling_types::{SculptLook, SculptObject};
 use paint_editor_types::{Adjusted, Adjusting, Move, draw_circles, pen_moves, resizing};
 use scene_editor_types::ToolContext;
 use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
-use sculpt_types::{PenUse, Reach, SculptStroke};
+use sculpt_types::{DabPlace, PenUse, Reach, SculptStroke};
 use std::sync::Arc;
 
 /// How far the eye is without perspective, for each place of the surface to be seen the same way.
@@ -356,6 +356,28 @@ impl Hand<'_, '_> {
         Cursor::find(surface, space, self.ctx.projection, place, size)
     }
 
+    /// Where the symmetry also puts the brush, in the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursor` - Where the user holds it.
+    fn others(&mut self, cursor: &Cursor) -> Vec<Vec3> {
+        let space = &self.target.space;
+        let symmetry = space.symmetry(self.settings.symmetry);
+        let Some(clay) = self.sculptor.clay() else {
+            return Vec::new();
+        };
+        let place = space.dab(DabPlace {
+            center: cursor.center,
+            radius: cursor.radius,
+            ..DabPlace::default()
+        });
+        let others = symmetry.others(&clay.surface, &place).into_iter();
+        others
+            .map(|place| space.to_world.transform_point3(place))
+            .collect()
+    }
+
     /// Moves the brush of the stroke, if there is one.
     ///
     /// # Arguments
@@ -604,7 +626,11 @@ impl Hand<'_, '_> {
             painter.line_segment([start, pointer], Stroke::new(1.0, color));
         }
         match cursor {
-            Some(cursor) => draw(&painter, self.ctx.projection, &cursor, strength),
+            Some(cursor) => {
+                let others = self.others(&cursor);
+                draw_others(&painter, self.ctx.projection, &others);
+                draw(&painter, self.ctx.projection, &cursor, strength);
+            }
             None => {
                 let radius = self.radius_at(place, &size);
                 draw_circles(&painter, place, radius, strength);

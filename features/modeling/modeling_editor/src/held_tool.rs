@@ -1,5 +1,6 @@
 //! The tools of the view, and the one that the user holds.
 
+use crate::aimed::Aimed;
 use crate::keys;
 use crate::operation_handles::{KnownAnchor, use_operation};
 use crate::operations::{Choice, choices, look};
@@ -237,6 +238,7 @@ pub fn use_tools(
     }
     if state.held_operation.is_none() || edited.is_none() {
         ctx.session.remove::<KnownAnchor>();
+        ctx.session.remove::<Aimed>();
     }
     if let Some(tool) = tool {
         tool.hint(ui, ctx.view.rect);

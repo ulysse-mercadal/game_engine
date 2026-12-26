@@ -3,7 +3,8 @@
   "parameters": {
     "background": [0.05, 0.06, 0.08],
     "ambient": [0.05, 0.05, 0.05],
-    "exposure": 1.0
+    "exposure": 1.0,
+    "smooth_edges": true
   },
   "nodes": {
     "shadows": {
@@ -27,7 +28,17 @@
       },
       "inputs": { "source": "scene.color" },
       "values": { "exposure": { "parameter": "exposure" } }
+    },
+    "edges": {
+      "kind": "shader.fullscreen",
+      "settings": {
+        "shader": "shaders/smooth_edges.wgsl",
+        "outputs": { "color": { "like": "source" } }
+      },
+      "inputs": { "source": "tonemap.color" },
+      "when": "smooth_edges",
+      "bypass": { "color": "source" }
     }
   },
-  "output": "tonemap.color"
+  "output": "edges.color"
 }
