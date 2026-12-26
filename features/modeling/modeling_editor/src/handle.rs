@@ -4,7 +4,7 @@ use crate::edit_mode::start;
 use crate::keys::pressed_at;
 use crate::object_drag::{Kind, ObjectDrag};
 use crate::object_mode::{OBJECT_ENTRIES, ObjectAction};
-use crate::operations::choices;
+use crate::operations::{Choice, choices};
 use crate::state::{Edited, Modeling};
 use editor_api::egui::Ui;
 use modeling_editor_types::{HeldTool, StartMotion, ToolChoices};
@@ -23,10 +23,7 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
         return;
     };
     if let Some(edited) = edited {
-        let mut choices = choices(ctx.world, ctx.extensions).into_iter();
-        let choice = choices
-            .find(|choice| choice.look.id() == asked.operation && choice.entry.follows_mouse);
-        if let Some(choice) = choice {
+        if let Some(choice) = following_mouse(ctx, asked.operation) {
             let held = ctx
                 .session
                 .get_or_default::<HeldTool>()
@@ -48,4 +45,15 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
         let drag = ObjectDrag::start(ctx, kind, entry.label, pointer);
         state.object_drag = drag.map(|drag| drag.held_by(&asked));
     }
+}
+
+/// An operation that follows the mouse. `None` if there is none with this id.
+///
+/// # Arguments
+///
+/// * `ctx` - What the tool can read and change.
+/// * `operation` - The id of the operation.
+pub fn following_mouse(ctx: &ToolContext, operation: &str) -> Option<Choice> {
+    let mut choices = choices(ctx.world, ctx.extensions).into_iter();
+    choices.find(|choice| choice.look.id() == operation && choice.entry.follows_mouse)
 }
