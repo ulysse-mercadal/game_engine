@@ -1,14 +1,19 @@
+use crate::size::BrushSize;
 use crate::target::Space;
+use crate::trail::TrailSettings;
 use engine_api::Extensions;
 use engine_api::ecs::Resource;
-use paint_editor_types::{Adjusted, Adjusting, FalloffShape, falloffs};
+use paint_editor_types::{Adjusting, FalloffShape, falloffs};
 use sculpt_editor_types::{OwnUnit, SculptBrushKind, sculpt_brushes};
-use sculpt_types::{Footprint, Reach, SculptBrush, SculptPlane};
+use sculpt_types::{Footprint, PenUse, Reach, SculptBrush, SculptPlane};
 use std::collections::HashMap;
 use std::iter::repeat;
 
 /// How many times a brush touches each place when it goes over it, for a distance of one time its width.
 const PASSES_OF_A_BRUSH: f32 = 2.0;
+
+/// The spacing of a brush that does all of its effect each time that it touches the surface.
+pub const ALL_AT_ONCE: f32 = 1.0 / PASSES_OF_A_BRUSH;
 
 /// What the user chose to sculpt with. It is in the session.
 #[derive(Resource, Clone, Debug)]
@@ -16,8 +21,9 @@ const PASSES_OF_A_BRUSH: f32 = 2.0;
 pub struct SculptSettings {
     /// Id of the current brush. Empty for the first one.
     pub brush: String,
-    /// The one of all the brushes, in points.
-    pub radius: f32,
+    /// The one of all the brushes, if they share it.
+    size: BrushSize,
+    pub shares_size: bool,
     /// What the user changed for each brush, by id.
     own: HashMap<String, BrushSettings>,
     /// The axes along which the other side is sculpted too.
@@ -28,10 +34,16 @@ pub struct SculptSettings {
 /// What the user can change for each brush.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BrushSettings {
+    /// Only for this brush, if they do not share it.
+    size: BrushSize,
     /// From 0 to 1.
     pub strength: f32,
     /// See [`spacing`](sculpt_editor_types::SculptDefaults::spacing).
     pub spacing: f32,
+    pub trail: TrailSettings,
+    /// See [`builds_up`](SculptBrush::builds_up).
+    pub builds_up: bool,
+    pub pen: PenUse,
     /// Id. Empty for the first one.
     pub falloff: String,
     /// See [`hardness`](SculptBrush::hardness).
@@ -53,7 +65,8 @@ impl Default for SculptSettings {
     fn default() -> Self {
         Self {
             brush: String::new(),
-            radius: 50.0,
+            size: BrushSize::default(),
+            shares_size: true,
             own: HashMap::new(),
             symmetry: [true, false, false],
             adjusting: None,
@@ -70,8 +83,15 @@ impl BrushSettings {
     pub fn new(kind: &SculptBrushKind) -> Self {
         let defaults = &kind.defaults;
         Self {
+            size: BrushSize::default(),
             strength: defaults.strength,
             spacing: defaults.spacing,
+            trail: TrailSettings::default(),
+            builds_up: defaults.builds_up,
+            pen: PenUse {
+                strength: kind.reach == Reach::Below,
+                ..PenUse::default()
+            },
             falloff: defaults.falloff.to_owned(),
             hardness: defaults.hardness,
             smoothing: defaults.smoothing,
@@ -119,6 +139,8 @@ impl BrushSettings {
             },
             passes: kind.passes,
             reads_start: kind.reads_start,
+            builds_up: self.builds_up || !kind.can_build_up,
+            pen: self.pen,
             hardness: self.hardness,
             smoothing: self.smoothing,
             is_front_only: self.is_front_only,
@@ -190,16 +212,29 @@ impl SculptSettings {
         own.or_insert_with(|| BrushSettings::new(kind))
     }
 
-    /// A value that the mouse can change.
+    /// The size of a brush.
     ///
     /// # Arguments
     ///
-    /// * `value` - Which one.
-    /// * `kind` - The current brush.
-    pub fn adjusted(&mut self, value: Adjusted, kind: &SculptBrushKind) -> &mut f32 {
-        match value {
-            Adjusted::Radius => &mut self.radius,
-            Adjusted::Strength => &mut self.of_mut(kind).strength,
+    /// * `kind` - The brush.
+    pub fn size(&self, kind: &SculptBrushKind) -> BrushSize {
+        if self.shares_size {
+            self.size
+        } else {
+            self.of(kind).size
+        }
+    }
+
+    /// The same, to change it.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The brush.
+    pub fn size_mut(&mut self, kind: &SculptBrushKind) -> &mut BrushSize {
+        if self.shares_size {
+            &mut self.size
+        } else {
+            &mut self.of_mut(kind).size
         }
     }
 }
