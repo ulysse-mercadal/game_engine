@@ -6,6 +6,7 @@ mod lightener;
 mod meshes;
 mod mipmaps;
 mod objects;
+mod occlusion;
 mod transforms;
 mod uploads;
 

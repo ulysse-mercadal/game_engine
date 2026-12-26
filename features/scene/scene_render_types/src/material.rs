@@ -35,6 +35,8 @@ pub struct GpuMaterial {
     /// Matches [`material_layout`].
     pub group: BindGroup,
     pub double_sided: bool,
+    /// Whether nothing can be seen through it.
+    pub is_opaque: bool,
 }
 
 #[repr(C)]

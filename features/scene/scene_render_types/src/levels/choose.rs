@@ -27,6 +27,8 @@ pub struct Sharpness {
     /// How large an error can be at a distance of 1, or everywhere if the size of things does not
     /// depend on their distance.
     error: f32,
+    /// The height of what is seen, at a distance of 1 in perspective.
+    seen: f32,
     is_perspective: bool,
 }
 
@@ -47,6 +49,7 @@ impl Sharpness {
             eye: eye.place.translation.into(),
             nearest: eye.near.max(0.0),
             error: detail.error * seen / height.max(1) as f32,
+            seen,
             is_perspective,
         }
     }
@@ -63,6 +66,30 @@ impl Sharpness {
         }
         let scale = bounds.radius / mesh.bounds.radius;
         lightest(&mesh.levels, self.largest_error(bounds) / scale)
+    }
+
+    /// Whether a shape that is not exactly the one of a mesh looks the same.
+    ///
+    /// # Arguments
+    ///
+    /// * `error` - How far it is from the mesh.
+    /// * `mesh` - The mesh.
+    /// * `bounds` - Around the object, in the world.
+    pub fn accepts(&self, error: f32, mesh: &GpuMesh, bounds: Sphere) -> bool {
+        let scale = bounds.radius / mesh.bounds.radius;
+        error <= 0.0 || error * scale <= self.largest_error(bounds)
+    }
+
+    /// The radius of an object, as a part of its distance, or of the height of a plan.
+    ///
+    /// # Arguments
+    ///
+    /// * `bounds` - Around the object, in the world.
+    pub fn size(&self, bounds: Sphere) -> f32 {
+        match self.is_perspective {
+            true => bounds.radius / self.eye.distance(bounds.center),
+            false => bounds.radius / self.seen,
+        }
     }
 
     /// How far from its real place a surface can be, in the world.

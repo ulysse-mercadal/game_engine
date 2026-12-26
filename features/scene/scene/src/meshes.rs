@@ -1,6 +1,7 @@
 use crate::lightener::Lightener;
 use crate::mipmaps::Mipmapper;
 use crate::objects::Objects;
+use crate::occlusion::{self, shown};
 use crate::uploads::Uploader;
 use bytemuck::cast_slice;
 use engine_api::ecs::Definition;
@@ -8,8 +9,8 @@ use engine_api::{Assets, Extensions};
 use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages};
 use render_api::{ExtractContext, Extractor, RenderError, Viewpoint};
 use scene_render_types::{
-    Batch, DeformedMeshes, Detail, Frustum, InstanceData, MeshDeformers, SceneMeshes, Sharpness,
-    viewpoint,
+    Batch, DeformedMeshes, Detail, Frustum, InstanceData, MeshDeformers, Occlusion, SceneMeshes,
+    Sharpness, join, viewpoint,
 };
 use scene_types::DRAWN_OBJECTS;
 use std::ops::Range;
@@ -48,23 +49,23 @@ impl Extractor for ExtractMeshes {
         let eye = viewpoint(ctx);
         let frustum = eye.map(|eye| Frustum::new(&eye, width / height));
         let levels = eye.map(|eye| choose_levels(ctx, &objects, &eye));
-        let mut drawn = 0;
         let batches = objects.groups.iter().filter_map(|group| {
             let all = group.instances.clone();
-            let (visible, count) = match &frustum {
-                Some(frustum) => frustum.visible(&objects.bounds, all),
-                None => (vec![all.clone()], all.len()),
+            let visible = match &frustum {
+                Some(frustum) => frustum.visible(&objects.bounds, all).0,
+                None => vec![all],
             };
-            drawn += count;
             Some(Batch {
                 mesh: group.uploaded.clone()?,
                 material: uploader.material(&assets, &group.material),
                 instances: group.instances.clone(),
                 visible,
+                shown: Vec::new(),
                 mirrored: group.mirrored,
             })
         });
-        let batches = batches.collect();
+        let mut batches: Vec<_> = batches.collect();
+        let drawn = leave_hidden_out(ctx, eye.as_ref(), &objects, &mut batches);
         let (uploads, sending) = uploader.finish();
         *ctx.sending = sending;
         if let Some(mipmapper) = mipmapper {
@@ -83,6 +84,40 @@ impl Extractor for ExtractMeshes {
         ctx.inputs.insert(objects);
         Ok(())
     }
+}
+
+/// Finds which instances to draw, and returns how many there are.
+///
+/// # Arguments
+///
+/// * `ctx` - The settings and the size of the view.
+/// * `eye` - Where the scene is seen from, if there is a camera.
+/// * `objects` - What there is to draw.
+/// * `batches` - The same, on the card. They get what to draw.
+fn leave_hidden_out(
+    ctx: &ExtractContext,
+    eye: Option<&Viewpoint>,
+    objects: &Objects,
+    batches: &mut [Batch],
+) -> usize {
+    let occlusion = ctx.settings.get::<Occlusion>().copied();
+    let eye = eye.filter(|_| occlusion.unwrap_or_default().is_on);
+    let place = |row: usize| objects.place(row);
+    let depths =
+        eye.and_then(|eye| occlusion::draw(eye, ctx.size, batches, &objects.bounds, place));
+    let mut drawn = 0;
+    for batch in batches {
+        let (shown, count) = match &depths {
+            Some(depths) => join(shown(depths, &objects.bounds, &batch.visible)),
+            None => (
+                batch.visible.clone(),
+                batch.visible.iter().map(|it| it.len()).sum(),
+            ),
+        };
+        batch.shown = shown;
+        drawn += count;
+    }
+    drawn
 }
 
 /// Which version of its mesh each instance shows. The last ones are left out if they show the whole one.
