@@ -4,9 +4,9 @@ mod adjust;
 mod circle;
 mod moves;
 
-pub use adjust::{Adjusted, Adjusting, Adjustment, RADIUS, is_pressed, resized};
+pub use adjust::{Adjusted, Adjusting, Adjustment, RADIUS, is_pressed, resized, resizing};
 pub use circle::draw_circles;
-pub use moves::{Move, by_press, from_press, has_release, is_drag, moves};
+pub use moves::{Move, by_press, from_press, has_release, is_drag, moves, pen_moves};
 
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;

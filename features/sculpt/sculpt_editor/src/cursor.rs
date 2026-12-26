@@ -1,3 +1,4 @@
+use crate::size::BrushSize;
 use crate::target::Space;
 use editor_api::egui::{Color32, Painter, Pos2, Shape, Stroke};
 use glam::{Quat, Vec3};
@@ -26,13 +27,13 @@ impl Cursor {
     /// * `space` - Where it is.
     /// * `projection` - Where points are on the screen.
     /// * `place` - The place.
-    /// * `radius` - The size of the brush, in points.
+    /// * `size` - The one of the brush.
     pub fn find(
         surface: &SculptSurface,
         space: &Space,
         projection: &Projection,
         place: Pos2,
-        radius: f32,
+        size: &BrushSize,
     ) -> Option<Self> {
         let ray = projection.ray(place);
         let distances = ray.start..f32::INFINITY;
@@ -41,7 +42,7 @@ impl Cursor {
         let turn = space.to_world.matrix3.inverse().transpose();
         Some(Self {
             center,
-            radius: projection.length_at(center)? * radius,
+            radius: size.in_scene(projection.length_at(center)?),
             normal: (turn * hit.normal).normalize_or_zero(),
         })
     }

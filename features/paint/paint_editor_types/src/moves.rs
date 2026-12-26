@@ -1,6 +1,6 @@
 //! What the mouse did since the last frame. A frame can be long, so all of its places count.
 
-use editor_api::egui::{Event, Modifiers, PointerButton, Pos2, Ui};
+use editor_api::egui::{Event, Modifiers, PointerButton, Pos2, TouchPhase, Ui};
 
 /// Further than this, it is not a click anymore. It is the distance of egui.
 const CLICK: f32 = 6.0;
@@ -50,6 +50,39 @@ impl Move {
 /// * `ui` - Any part of the window.
 pub fn moves(ui: &Ui) -> Vec<Move> {
     ui.input(|input| input.events.iter().filter_map(Move::of).collect())
+}
+
+/// The same as [`moves`], with how hard the user pushes the pen each time, from 0 to 1. `None` as long as the frame does
+/// not tell.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+pub fn pen_moves(ui: &Ui) -> Vec<(Move, Option<f32>)> {
+    ui.input(|input| {
+        let mut pressure = None;
+        let all = input.events.iter().filter_map(|event| {
+            pressure = pressure_of(event).or(pressure);
+            Some((Move::of(event)?, pressure))
+        });
+        all.collect()
+    })
+}
+
+/// How hard a pen that touches the screen is pushed. `None` for anything else, or if the system does not tell.
+///
+/// # Arguments
+///
+/// * `event` - What the window received.
+fn pressure_of(event: &Event) -> Option<f32> {
+    match event {
+        Event::Touch {
+            phase: TouchPhase::Start | TouchPhase::Move,
+            force,
+            ..
+        } => *force,
+        _ => None,
+    }
 }
 
 /// What comes from the first time that the button goes down.

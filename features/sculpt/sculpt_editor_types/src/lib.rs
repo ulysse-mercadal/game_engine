@@ -28,6 +28,10 @@ pub struct SculptBrushKind {
     pub passes: u32,
     /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
     pub reads_start: bool,
+    /// Whether the user chooses if it [`builds_up`](sculpt_types::SculptBrush::builds_up). The others always do.
+    pub can_build_up: bool,
+    /// Whether it only does something while it moves.
+    pub needs_motion: bool,
     /// What it needs of the plane, for the user to only see the settings that count.
     pub plane_use: PlaneUse,
     /// The names of what it does and of the opposite, if it can do both.
@@ -97,6 +101,8 @@ pub struct SculptDefaults {
     /// See [`smoothing`](sculpt_types::SculptBrush::smoothing).
     pub smoothing: f32,
     pub plane: SculptPlane,
+    /// See [`builds_up`](sculpt_types::SculptBrush::builds_up).
+    pub builds_up: bool,
     /// Whether it does the second of its [`ways`](SculptBrushKind::ways).
     pub is_inverted: bool,
 }
@@ -124,6 +130,8 @@ impl SculptBrushKind {
             footprint: Footprint::Ball,
             passes: 1,
             reads_start: false,
+            can_build_up: false,
+            needs_motion: false,
             plane_use: PlaneUse::Plane,
             ways: None,
             own: &[],
@@ -141,6 +149,7 @@ impl SculptDefaults {
         hardness: 0.0,
         smoothing: 0.0,
         plane: SculptPlane::USUAL,
+        builds_up: false,
         is_inverted: false,
     };
 }

@@ -2,8 +2,8 @@ use edit_mesh_types::{Domain, EditMesh};
 use glam::Vec3;
 use mesh_testing::{ball, grid};
 use sculpt_types::{
-    DabPlace, DrawnSurface, Facing, Footprint, Reach, SculptBrush, SculptPlane, SculptStroke,
-    SculptSurface, smooth,
+    DabPlace, DrawnSurface, Facing, Footprint, PenUse, Reach, SculptBrush, SculptPlane,
+    SculptStroke, SculptSurface, smooth,
 };
 
 /// Raises the surface.
@@ -18,6 +18,13 @@ const RAISE: SculptBrush = SculptBrush {
     plane: SculptPlane::USUAL,
     own: [0.0; 2],
     reads_start: false,
+    builds_up: true,
+    pen: PenUse {
+        strength: false,
+        radius: false,
+        smoothing: false,
+        hardness: false,
+    },
     falloff: |distance| 1.0 - distance,
     strength: 1.0,
     share: 1.0,
@@ -296,7 +303,17 @@ fn time() {
     let mut surface = SculptSurface::new(&mesh);
     let corners = mesh.parts_to_move(|_| true).remove(0).corners;
     let drawn = DrawnSurface::new(&surface, &[&corners]);
-    for (brush, name) in [(RAISE, "raise"), (SMOOTH, "smooth"), (GRAB, "grab")] {
+    let flat = SculptBrush {
+        builds_up: false,
+        ..RAISE
+    };
+    let brushes = [
+        (RAISE, "raise"),
+        (flat, "raise from the start"),
+        (SMOOTH, "smooth"),
+        (GRAB, "grab"),
+    ];
+    for (brush, name) in brushes {
         let mut stroke = SculptStroke::new(brush);
         for radius in [20.0, 50.0, 150.0] {
             let start = std::time::Instant::now();
@@ -311,4 +328,121 @@ fn time() {
             );
         }
     }
+}
+
+/// How high the vertices at some distances of the center are, once a brush went ten times at the same place.
+///
+/// # Arguments
+///
+/// * `brush` - The brush. It has a radius of 6.
+fn pile(brush: SculptBrush) -> [f32; 4] {
+    let mut surface = SculptSurface::new(&grid(32));
+    let mut stroke = SculptStroke::new(brush);
+    let height =
+        |surface: &SculptSurface, distance: u32| surface.position(16 * 33 + 16 + distance).y;
+    for _ in 0..10 {
+        let top = height(&surface, 0);
+        stroke.touch(&mut surface, at(Vec3::new(16.0, top, 16.0), 6.0));
+    }
+    [0, 3, 5, 7].map(|distance| height(&surface, distance))
+}
+
+#[test]
+fn relief_only_builds_up_where_the_user_wants_it() {
+    let soft = SculptBrush {
+        effect: |_, dab| Vec3::Y * dab.place.radius * dab.strength,
+        strength: 0.2,
+        ..RAISE
+    };
+    let once = SculptBrush {
+        builds_up: false,
+        ..soft
+    };
+    let straight = [12.0, 6.0, 2.0, 0.0];
+    for (height, expected) in pile(once).into_iter().zip(straight) {
+        assert!((height - expected).abs() < 1e-3, "{height}, not {expected}");
+    }
+    let piled = pile(soft);
+    assert!(piled[2] < 1.0, "{piled:?}");
+}
+
+/// A brush that stops or shakes goes on where it went.
+#[test]
+fn a_brush_keeps_its_way() {
+    let along = SculptBrush {
+        effect: |_, dab| dab.ahead,
+        falloff: |_| 1.0,
+        builds_up: true,
+        ..RAISE
+    };
+    let mesh = grid(16);
+    let center = Vec3::new(8.0, 0.0, 8.0);
+    let way = |motions: &[Vec3]| {
+        let place = |motion: &Vec3| DabPlace {
+            motion: *motion,
+            ..at(center, 0.5)
+        };
+        let places: Vec<_> = motions.iter().map(place).collect();
+        let mut surface = SculptSurface::new(&mesh);
+        let mut stroke = SculptStroke::new(along);
+        let mut last = Vec3::ZERO;
+        for place in places {
+            let mut fresh = surface.clone();
+            stroke.touch(&mut fresh, place);
+            last = fresh.position(8 * 17 + 8) - center;
+            surface = SculptSurface::new(&mesh);
+        }
+        last
+    };
+    assert!(way(&[Vec3::X, Vec3::ZERO]).distance(Vec3::X) < 1e-5);
+    let shaken = way(&[Vec3::X, Vec3::new(0.0, 0.0, 0.02)]);
+    assert!(shaken.x > 0.95, "{shaken}");
+    assert!(way(&[Vec3::X, Vec3::Z]).distance(Vec3::Z) < 1e-5);
+}
+
+#[test]
+fn a_stroke_that_is_taken_back_starts_again_from_the_same_surface() {
+    let mesh = ball(24);
+    let brush = SculptBrush {
+        smoothing: 0.5,
+        symmetry: [true, false, false],
+        ..RAISE
+    };
+    let mut surface = SculptSurface::new(&mesh);
+    let mut stroke = SculptStroke::new_with_return(brush);
+    let places = [Vec3::new(0.3, 0.9, 0.0), Vec3::new(0.9, 0.3, 0.2)];
+    stroke.touch(&mut surface, at(places[0], 0.4));
+    let changed = stroke.take_back(&mut surface);
+    assert_eq!(*surface.mesh(), mesh);
+    assert!(!changed.is_empty());
+    stroke.touch(&mut surface, at(places[1], 0.4));
+    let once = sculpt(&mesh, brush, &[at(places[1], 0.4)]);
+    assert_eq!(*surface.mesh(), once);
+}
+
+#[test]
+fn a_pen_that_is_pushed_softly_does_less() {
+    let mesh = grid(16);
+    let touched = |pen: PenUse, pressure: f32| {
+        let place = DabPlace {
+            pressure,
+            ..at(Vec3::new(8.0, 0.0, 8.0), 6.0)
+        };
+        let sculpted = sculpt(&mesh, SculptBrush { pen, ..RAISE }, &[place]);
+        let heights = sculpted.positions().iter().map(|it| it.y);
+        let highest = heights.clone().fold(0.0, f32::max);
+        (highest, heights.filter(|height| *height > 0.0).count())
+    };
+    let strength = PenUse {
+        strength: true,
+        ..PenUse::default()
+    };
+    let radius = PenUse {
+        radius: true,
+        ..PenUse::default()
+    };
+    let (highest, count) = touched(PenUse::default(), 0.5);
+    assert_eq!(touched(strength, 0.5), (highest * 0.5, count));
+    assert_eq!(touched(strength, 1.0), (highest, count));
+    assert!(touched(radius, 0.5).1 < count / 3);
 }

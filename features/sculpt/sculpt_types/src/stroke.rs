@@ -1,13 +1,19 @@
 use crate::SculptSurface;
 use crate::dab::{Dab, DabPlace, SculptSample, VertexShape, plane_of, way_along};
 use crate::footprint::Footprint;
+use crate::pen::PenUse;
+use crate::places::{Bounds, Places};
 use crate::plane::{Planes, SculptPlane};
 use crate::surface::compute;
 use glam::Vec3;
 use paint_types::Falloff;
+use std::collections::HashMap;
 
 /// Where a brush that does not move yet goes. No axis of a mesh is that way, for it to be along few surfaces.
 const ANY_WAY: Vec3 = Vec3::new(0.8, 0.36, 0.48);
+
+/// How far a brush has to go to forget where it went before, in radiuses.
+const TURN_LENGTH: f32 = 0.5;
 
 /// How far a brush moves a vertex where it is the strongest.
 pub type SculptEffect = fn(&SculptSample, &Dab) -> Vec3;
@@ -48,6 +54,11 @@ pub struct SculptBrush {
     pub own: [f32; 2],
     /// Whether the effect needs [`SculptSample::first`].
     pub reads_start: bool,
+    /// Whether it goes on from what it just did. Otherwise it is as strong on each vertex as it would be on the surface of
+    /// the start, so that it does not get wider while it goes over the same place.
+    pub builds_up: bool,
+    /// What gets weaker with [`DabPlace::pressure`].
+    pub pen: PenUse,
     /// The axes along which the other side is sculpted too.
     pub symmetry: [bool; 3],
 }
@@ -57,6 +68,8 @@ pub struct SculptBrush {
 struct Held {
     dab: Dab,
     side: Vec3,
+    /// How much of the effect is left, for a pen that is pushed softly.
+    force: f32,
     /// The vertices that it touches.
     vertices: Vec<(u32, SculptSample)>,
 }
@@ -73,6 +86,8 @@ struct Change {
 struct Start {
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
+    /// The box of each piece.
+    bounds: Vec<Bounds>,
 }
 
 /// A change of a surface that goes on for as long as the user holds the mouse.
@@ -84,6 +99,10 @@ pub struct SculptStroke {
     held: Vec<Held>,
     /// `None` until the brush touches something, and if it does not need it.
     start: Option<Start>,
+    /// Where the brush goes, with a length of 1. Zero until it moves.
+    way: Vec3,
+    /// Where each vertex that moved was. `None` if the stroke is never taken back.
+    before: Option<HashMap<u32, Vec3>>,
 }
 
 impl SculptStroke {
@@ -99,7 +118,53 @@ impl SculptStroke {
             brush,
             held: Vec::new(),
             start: None,
+            way: Vec3::ZERO,
+            before: None,
         }
+    }
+
+    /// The same, for a stroke that can be [taken back](Self::take_back).
+    ///
+    /// # Arguments
+    ///
+    /// * `brush` - What the user holds.
+    pub fn new_with_return(brush: SculptBrush) -> Self {
+        Self {
+            before: Some(HashMap::new()),
+            ..Self::new(brush)
+        }
+    }
+
+    /// Makes the surface what it was at the start, for the brush to touch another place instead. Returns the vertices
+    /// that are drawn in another way.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    pub fn take_back(&mut self, surface: &mut SculptSurface) -> Vec<u32> {
+        self.held.clear();
+        self.way = Vec3::ZERO;
+        self.sides.iter_mut().for_each(|(_, planes)| *planes = None);
+        let mut moves: Vec<_> = self.before.iter_mut().flat_map(HashMap::drain).collect();
+        moves.sort_unstable_by_key(|(vertex, _)| *vertex);
+        surface.move_vertices(&moves)
+    }
+
+    /// Moves vertices, and remembers where they were if the stroke can be taken back.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    /// * `moves` - Where each vertex goes.
+    fn apply(&mut self, surface: &mut SculptSurface, moves: &[(u32, Vec3)]) -> Vec<u32> {
+        if let Some(before) = &mut self.before {
+            for (vertex, _) in moves {
+                before
+                    .entry(*vertex)
+                    .or_insert_with(|| surface.position(*vertex));
+            }
+        }
+        surface.move_vertices(moves)
     }
 
     /// Touches the surface. Returns the vertices that are drawn in another way, see
@@ -110,19 +175,25 @@ impl SculptStroke {
     /// * `surface` - What the user sculpts.
     /// * `place` - Where the brush is.
     pub fn touch(&mut self, surface: &mut SculptSurface, place: DabPlace) -> Vec<u32> {
-        if self.brush.reads_start && self.start.is_none() {
+        let brush = self.brush.pushed(place.pressure);
+        let place = DabPlace {
+            radius: place.radius * self.brush.pen.radius(place.pressure),
+            ..place
+        };
+        if brush.needs_start() && self.start.is_none() {
             self.start = Some(Start {
                 positions: surface.mesh().positions().to_vec(),
                 normals: surface.normals().to_vec(),
+                bounds: surface.places().bounds.to_vec(),
             });
         }
         match self.brush.reach {
-            Reach::Below | Reach::Along => self.push(surface, place),
+            Reach::Below | Reach::Along => self.push(surface, &brush, place),
             Reach::Start => {
                 if self.held.is_empty() {
-                    self.held = self.hold(surface, place);
+                    self.held = self.hold(surface, &brush, place);
                 }
-                self.pull(surface, place)
+                self.pull(surface, &brush, place)
             }
         }
     }
@@ -132,17 +203,23 @@ impl SculptStroke {
     /// # Arguments
     ///
     /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds, as hard as they push it.
     /// * `place` - Where the brush is.
-    fn push(&mut self, surface: &mut SculptSurface, place: DabPlace) -> Vec<u32> {
-        let effect = self.brush.effect;
-        let mut held = self.hold(surface, place);
-        let mut changed = surface.move_vertices(&moves(&held, effect));
-        for _ in 1..self.brush.passes {
+    fn push(
+        &mut self,
+        surface: &mut SculptSurface,
+        brush: &SculptBrush,
+        place: DabPlace,
+    ) -> Vec<u32> {
+        let effect = brush.effect;
+        let mut held = self.hold(surface, brush, place);
+        let mut changed = self.apply(surface, &moves(&held, effect));
+        for _ in 1..brush.passes {
             look_again(surface, &mut held);
-            changed.extend(surface.move_vertices(&moves(&held, effect)));
+            changed.extend(self.apply(surface, &moves(&held, effect)));
         }
-        if self.brush.smoothing > 0.0 {
-            changed.extend(self.finish(surface, held));
+        if brush.smoothing > 0.0 {
+            changed.extend(self.finish(surface, brush.smoothing, held));
         }
         changed
     }
@@ -152,17 +229,24 @@ impl SculptStroke {
     /// # Arguments
     ///
     /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds, as hard as they push it.
     /// * `place` - Where the brush is.
-    fn pull(&mut self, surface: &mut SculptSurface, place: DabPlace) -> Vec<u32> {
+    fn pull(
+        &mut self,
+        surface: &mut SculptSurface,
+        brush: &SculptBrush,
+        place: DabPlace,
+    ) -> Vec<u32> {
         for held in &mut self.held {
             let mirrored = place.mirrored(held.side);
             held.dab.place.motion = mirrored.motion;
             held.dab.place.drag = mirrored.drag;
             held.dab.place.turn = mirrored.turn;
         }
-        let mut changed = surface.move_vertices(&moves(&self.held, self.brush.effect));
-        if self.brush.smoothing > 0.0 {
-            changed.extend(self.finish(surface, self.held.clone()));
+        let mut changed = self.apply(surface, &moves(&self.held, brush.effect));
+        if brush.smoothing > 0.0 {
+            let held = self.held.clone();
+            changed.extend(self.finish(surface, brush.smoothing, held));
         }
         changed
     }
@@ -172,13 +256,20 @@ impl SculptStroke {
     /// # Arguments
     ///
     /// * `surface` - What the user sculpts.
+    /// * `strength` - How much, from 0 to 1.
     /// * `held` - What the brush touched.
-    fn finish(&self, surface: &mut SculptSurface, mut held: Vec<Held>) -> Vec<u32> {
+    fn finish(
+        &mut self,
+        surface: &mut SculptSurface,
+        strength: f32,
+        mut held: Vec<Held>,
+    ) -> Vec<u32> {
         look_again(surface, &mut held);
         for held in &mut held {
-            held.dab.strength = self.brush.smoothing;
+            held.dab.strength = strength;
+            held.force = 1.0;
         }
-        surface.move_vertices(&moves(&held, smooth))
+        self.apply(surface, &moves(&held, smooth))
     }
 
     /// What is below the brush on each side of the symmetry.
@@ -186,9 +277,11 @@ impl SculptStroke {
     /// # Arguments
     ///
     /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds, as hard as they push it.
     /// * `place` - Where the brush is.
-    fn hold(&mut self, surface: &SculptSurface, place: DabPlace) -> Vec<Held> {
-        let (brush, start) = (&self.brush, self.start.as_ref());
+    fn hold(&mut self, surface: &SculptSurface, brush: &SculptBrush, place: DabPlace) -> Vec<Held> {
+        self.way = turned(self.way, place.motion / place.radius.max(f32::MIN_POSITIVE));
+        let (start, way) = (self.start.as_ref(), self.way);
         let place = match brush.reach {
             Reach::Below | Reach::Start => place,
             Reach::Along => DabPlace {
@@ -203,29 +296,64 @@ impl SculptStroke {
             let dab = Dab {
                 place,
                 normal,
-                ahead: way_along(place.motion, normal, ANY_WAY * *side),
+                ahead: way_along(way * *side, normal, ANY_WAY * *side),
                 middle,
                 strength: brush.strength,
                 share: brush.share,
                 own: brush.own,
             };
-            let vertices = brush.footprint.find(surface, &dab);
-            let samples = compute(&vertices, |vertex| {
-                let now = surface.shape(vertex);
-                SculptSample {
-                    now,
-                    first: start.map_or(now, |start| start.shape(surface, vertex)),
-                    weight: brush.weight(&dab, &now),
-                }
+            let old = start.filter(|_| !brush.builds_up);
+            let old = old.map(|start| {
+                (
+                    start.places(surface),
+                    &start.normals,
+                    start.dab(surface, &dab),
+                )
             });
-            let vertices = vertices.into_iter().zip(samples);
+            let now = (surface.places(), surface.normals(), dab);
+            let (places, normals, seen) = match &old {
+                Some((places, normals, dab)) => (places, &normals[..], dab),
+                None => (&now.0, now.1, &now.2),
+            };
+            let vertices = brush.footprint.find(places, seen);
+            let weights = compute(&vertices, |vertex| {
+                let index = vertex as usize;
+                (
+                    vertex,
+                    brush.weight(seen, places.positions[index], normals[index]),
+                )
+            });
+            let touched = weights.into_iter().filter(|(_, weight)| *weight > 0.0);
+            let touched: Vec<_> = touched.collect();
+            let first = start.filter(|_| brush.reads_start);
+            let vertices = compute(&touched, |(vertex, weight)| {
+                let now = surface.shape(vertex);
+                let first = first.map_or(now, |start| start.shape(surface, vertex));
+                (vertex, SculptSample { now, first, weight })
+            });
             Some(Held {
                 dab,
                 side: *side,
-                vertices: vertices.filter(|(_, sample)| sample.weight > 0.0).collect(),
+                force: brush.pen.force(place.pressure),
+                vertices,
             })
         });
         held.collect()
+    }
+}
+
+/// Where a brush goes once it moved again. It turns little by little, so that a hand that shakes does not count.
+///
+/// # Arguments
+///
+/// * `way` - Where it went before, with a length of 1. Zero if it did not move yet.
+/// * `motion` - How far it just went, in radiuses.
+fn turned(way: Vec3, motion: Vec3) -> Vec3 {
+    let new = motion.normalize_or_zero();
+    let share = (motion.length() / TURN_LENGTH).min(1.0);
+    match way == Vec3::ZERO {
+        true => new,
+        false => way.lerp(new, share).normalize_or(way),
     }
 }
 
@@ -246,16 +374,36 @@ fn look_again(surface: &SculptSurface, held: &mut [Held]) {
 }
 
 impl SculptBrush {
+    /// Whether the stroke has to know what the surface was.
+    fn needs_start(&self) -> bool {
+        self.reads_start || !self.builds_up
+    }
+
+    /// The same, as hard as the user pushes it.
+    ///
+    /// # Arguments
+    ///
+    /// * `pressure` - See [`DabPlace::pressure`].
+    fn pushed(&self, pressure: f32) -> Self {
+        let share = |is_used: bool| if is_used { pressure } else { 1.0 };
+        Self {
+            smoothing: self.smoothing * share(self.pen.smoothing),
+            hardness: self.hardness * share(self.pen.hardness),
+            ..*self
+        }
+    }
+
     /// How strong it is on a vertex, from 0 to 1.
     ///
     /// # Arguments
     ///
     /// * `dab` - Where it is.
-    /// * `vertex` - The surface there.
-    fn weight(&self, dab: &Dab, vertex: &VertexShape) -> f32 {
-        let distance = self.footprint.distance(dab, vertex.position);
+    /// * `position` - Where the vertex is.
+    /// * `normal` - Where the surface looks there.
+    fn weight(&self, dab: &Dab, position: Vec3, normal: Vec3) -> f32 {
+        let distance = self.footprint.distance(dab, position);
         let front = match self.is_front_only && dab.place.view != Vec3::ZERO {
-            true => vertex.normal.dot(dab.place.view).clamp(0.0, 1.0),
+            true => normal.dot(dab.place.view).clamp(0.0, 1.0),
             false => 1.0,
         };
         let soft = 1.0 - self.hardness;
@@ -270,6 +418,34 @@ impl SculptBrush {
 }
 
 impl Start {
+    /// Where the vertices were.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - The surface now.
+    fn places<'a>(&'a self, surface: &'a SculptSurface) -> Places<'a> {
+        Places {
+            bounds: &self.bounds,
+            positions: &self.positions,
+            ..surface.places()
+        }
+    }
+
+    /// A brush at the same place of the surface of the start.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - The surface now.
+    /// * `dab` - Where the brush is now.
+    fn dab(&self, surface: &SculptSurface, dab: &Dab) -> Dab {
+        let mut old = *dab;
+        let center = dab.place.center;
+        if let Some(nearest) = surface.nearest(center, dab.place.radius) {
+            old.place.center += self.positions[nearest as usize] - surface.position(nearest);
+        }
+        old
+    }
+
     /// What a vertex was.
     ///
     /// # Arguments
@@ -309,7 +485,7 @@ fn moves(sides: &[Held], effect: SculptEffect) -> Vec<(u32, Vec3)> {
         compute(&held.vertices, |(vertex, sample)| Change {
             vertex,
             from: sample.now.position,
-            by: effect(&sample, &held.dab) * sample.weight,
+            by: effect(&sample, &held.dab) * sample.weight * held.force,
             weight: sample.weight,
         })
     });

@@ -3,7 +3,7 @@ use glam::Vec3;
 use mesh_testing::grid;
 use sculpt_brushes_editor::brushes;
 use sculpt_editor_types::{OwnUnit, SculptBrushKind};
-use sculpt_types::{DabPlace, Reach, SculptBrush, SculptStroke, SculptSurface};
+use sculpt_types::{DabPlace, PenUse, Reach, SculptBrush, SculptStroke, SculptSurface};
 
 /// How large the brushes are.
 const RADIUS: f32 = 4.0;
@@ -45,6 +45,8 @@ fn held(kind: &SculptBrushKind, strength: f32) -> SculptBrush {
         share: if kind.reach == Reach::Below { 0.2 } else { 1.0 },
         own,
         reads_start: kind.reads_start,
+        builds_up: kind.defaults.builds_up || !kind.can_build_up,
+        pen: PenUse::default(),
         symmetry: [false; 3],
     }
 }
@@ -88,6 +90,7 @@ fn stroke(mesh: &EditMesh, brush: SculptBrush) -> EditMesh {
             drag,
             turn: index as f32 * 0.2,
             view: Vec3::Y,
+            pressure: 1.0,
         };
         stroke.touch(&mut surface, place);
     }

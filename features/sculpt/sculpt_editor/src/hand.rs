@@ -1,33 +1,39 @@
 use crate::actions::Sculpt;
 use crate::cursor::{Cursor, draw};
 use crate::sculptor::Sculptor;
-use crate::settings::SculptSettings;
+use crate::settings::{ALL_AT_ONCE, SculptSettings};
+use crate::size::BrushSize;
 use crate::target::Target;
-use editor_api::egui::{Key, Modifiers, Pos2, Ui};
+use crate::trail::{Method, Push, Touch, Trail};
+use editor_api::egui::{Color32, Key, Modifiers, Pos2, Stroke, Ui};
 use editor_api::ui_kit::is_pressed_on;
 use engine_api::ecs::Resource;
-use glam::{Vec2, Vec3};
+use glam::Vec2;
 use modeling_types::{SculptLook, SculptObject};
-use paint_editor_types::{Adjusted, Adjusting, Move, by_press, draw_circles, moves, resized};
-use paint_types::BrushPath;
+use paint_editor_types::{Adjusted, Adjusting, Move, draw_circles, pen_moves, resizing};
 use scene_editor_types::ToolContext;
 use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
-use sculpt_types::{Reach, SculptStroke};
+use sculpt_types::{PenUse, Reach, SculptStroke};
 use std::sync::Arc;
 
 /// How far the eye is without perspective, for each place of the surface to be seen the same way.
 const FAR: f32 = 1e4;
+
+/// The longest time that an airbrush makes up for after a slow frame, in seconds.
+const LONG_FRAME: f32 = 0.1;
 
 /// What the user is doing. It is in the session.
 #[derive(Resource, Default)]
 #[resource(id = "sculpt.sculpting")]
 pub struct Sculpting {
     stroke: Option<Active>,
-    /// The keys that were held when the button went down beside the surface. The stroke starts where the mouse meets
-    /// it.
-    waiting: Option<Modifiers>,
+    /// Where the button went down beside the surface, with the keys that were held. The stroke starts where the mouse
+    /// meets it.
+    waiting: Option<(Pos2, Modifiers)>,
     /// The button that is down is for the brush.
     is_held: bool,
+    /// How hard the user pushes the pen, from 0 to 1. 1 for a mouse.
+    pressure: f32,
 }
 
 /// A stroke that goes on.
@@ -36,7 +42,12 @@ struct Active {
     reach: Reach,
     /// What makes the same stroke, until now.
     action: Sculpt,
-    trail: BrushPath,
+    trail: Trail,
+    method: Method,
+    size: BrushSize,
+    pen: PenUse,
+    /// The hardest that the user pushed the pen.
+    pressure: f32,
     /// Where it touched the surface first.
     start: Cursor,
     /// The same on the screen.
@@ -47,11 +58,11 @@ struct Active {
     turn: f32,
     /// Whether the surface did not follow the mouse there yet.
     is_late: bool,
-    /// Between two times that it touches the surface, in points.
-    step: f32,
     /// The vertices that changed since the last frame.
     changed: Vec<u32>,
     frame: u64,
+    /// The first one.
+    first_frame: u64,
 }
 
 impl Sculpting {
@@ -105,6 +116,7 @@ impl Hand<'_, '_> {
         if !is_down {
             self.end_stroke();
         }
+        self.wait(ui);
         self.show();
         let is_taken = was_held || self.sculpting.is_held;
         self.sculpting.is_held &= is_down;
@@ -135,7 +147,14 @@ impl Hand<'_, '_> {
             return false;
         };
         let new = adjusting.follow(ui);
-        *self.settings.adjusted(adjusting.value, kind) = new.value;
+        match adjusting.value {
+            Adjusted::Strength => self.settings.of_mut(kind).strength = new.value,
+            Adjusted::Radius => {
+                let point = self.point_at(adjusting.start);
+                let size = self.settings.size_mut(kind);
+                size.set_on_screen(new.value, point.unwrap_or(size.meters / new.value));
+            }
+        }
         if new.is_over {
             self.settings.adjusting = None;
             self.sculpting.is_held = true;
@@ -143,8 +162,34 @@ impl Hand<'_, '_> {
         self.ctx.commands.hold_shortcuts();
         let strength = self.settings.of(kind).strength;
         let painter = ui.painter_at(self.ctx.view.rect);
-        draw_circles(&painter, adjusting.start, self.settings.radius, strength);
+        let size = self.settings.size(kind);
+        let radius = self.radius_at(adjusting.start, &size);
+        draw_circles(&painter, adjusting.start, radius, strength);
         true
+    }
+
+    /// The length of one point of the screen in the scene, on the surface or as far as the object is. `None` if the object
+    /// is behind the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is on the screen.
+    fn point_at(&mut self, place: Pos2) -> Option<f32> {
+        let cursor = self.cursor(place, &BrushSize::default());
+        let object = self.target.space.to_world.translation.into();
+        let center = cursor.map_or(object, |cursor| cursor.center);
+        self.ctx.projection.length_at(center)
+    }
+
+    /// A size on the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is on the screen.
+    /// * `size` - The size.
+    fn radius_at(&mut self, place: Pos2, size: &BrushSize) -> f32 {
+        let point = self.point_at(place);
+        point.map_or(size.points, |point| size.on_screen(point))
     }
 
     /// Takes the stroke back if the user presses Escape, and forgets it if the view was hidden meanwhile or
@@ -180,18 +225,20 @@ impl Hand<'_, '_> {
     ///
     /// * `ui` - What has the mouse.
     fn follow(&mut self, ui: &Ui) {
-        let is_ours = |part: &Vec<Move>| match part.first() {
-            Some(Move::Press(place, _)) => is_pressed_on(ui, self.ctx.view, *place),
-            _ => true,
-        };
-        let parts = by_press(moves(ui)).into_iter().filter(is_ours);
-        for step in parts.collect::<Vec<_>>().into_iter().flatten() {
-            if let Move::Press(_, modifiers) = step {
+        let mut is_ours = true;
+        for (step, pressure) in pen_moves(ui) {
+            self.sculpting.pressure = pressure.unwrap_or(self.sculpting.pressure);
+            if let Move::Press(place, modifiers) = step {
+                is_ours = is_pressed_on(ui, self.ctx.view, place);
                 self.end_stroke();
-                self.sculpting.waiting = Some(modifiers).filter(|it| !it.alt);
+                self.sculpting.pressure = pressure.unwrap_or(1.0);
+                self.sculpting.waiting = (is_ours && !modifiers.alt).then_some((place, modifiers));
             }
-            if let Some(modifiers) = self.sculpting.waiting {
-                self.start(ui, step.place(), modifiers);
+            if !is_ours {
+                continue;
+            }
+            if self.sculpting.waiting.is_some() {
+                self.start(ui, step.place());
             }
             self.go_to(step.place());
             if matches!(step, Move::Release(_)) {
@@ -207,14 +254,34 @@ impl Hand<'_, '_> {
     ///
     /// * `ui` - What has the mouse.
     /// * `place` - Where the mouse is.
-    /// * `modifiers` - The keys that were held.
-    fn start(&mut self, ui: &Ui, place: Pos2, modifiers: Modifiers) {
-        let kind = self.held_kind(modifiers.shift);
-        let hit = self.cursor(place);
-        let Some((kind, cursor)) = kind.zip(hit) else {
+    fn start(&mut self, ui: &Ui, place: Pos2) {
+        let Some((pressed, modifiers)) = self.sculpting.waiting else {
+            return;
+        };
+        let current = self.settings.kind(self.ctx.extensions);
+        let Some((kind, current)) = self.held_kind(modifiers.shift).zip(current) else {
+            return;
+        };
+        let size = self.settings.size(&current);
+        let Some(cursor) = self.cursor(place, &size) else {
             return;
         };
         let mut settings = self.settings.of(&kind);
+        if kind.reach != Reach::Below {
+            settings.trail.method = Method::Spaced;
+            settings.trail.jitter = 0.0;
+            settings.trail.dash_share = 1.0;
+        }
+        let method = settings.trail.method;
+        settings.pen.radius &= method != Method::Anchored;
+        let push = self.push(place, &size, settings.pen);
+        let mut trail = Trail::new(settings.trail, settings.spacing, push);
+        if method == Method::Line {
+            trail.go_to(on_screen(pressed), push);
+        }
+        if !method.is_spaced() {
+            settings.spacing = ALL_AT_ONCE;
+        }
         settings.is_inverted ^= modifiers.command;
         let symmetry = self.settings.symmetry;
         let extensions = self.ctx.extensions;
@@ -229,19 +296,41 @@ impl Hand<'_, '_> {
         self.sculpting.is_held = true;
         self.sculpting.waiting = None;
         self.sculpting.stroke = Some(Active {
-            stroke: SculptStroke::new(brush),
+            stroke: match method.is_single() {
+                true => SculptStroke::new_with_return(brush),
+                false => SculptStroke::new(brush),
+            },
             reach: kind.reach,
             action,
-            trail: BrushPath::default(),
+            trail,
+            method,
+            size,
+            pen: settings.pen,
+            pressure: 0.0,
             start: cursor,
             pressed: place,
             last: place,
             turn: 0.0,
             is_late: false,
-            step: self.settings.radius * 2.0 * settings.spacing,
             changed: Vec::new(),
             frame: ui.ctx().cumulative_frame_nr(),
+            first_frame: ui.ctx().cumulative_frame_nr(),
         });
+    }
+
+    /// How the user holds the brush.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is on the screen.
+    /// * `size` - The one of the brush.
+    /// * `pen` - What a pen changes.
+    fn push(&mut self, place: Pos2, size: &BrushSize, pen: PenUse) -> Push {
+        let pressure = self.sculpting.pressure;
+        Push {
+            radius: self.radius_at(place, size) * pen.radius(pressure),
+            pressure,
+        }
     }
 
     /// The current brush, or the one that comes with Shift.
@@ -260,16 +349,11 @@ impl Hand<'_, '_> {
     /// # Arguments
     ///
     /// * `place` - The place.
-    fn cursor(&mut self, place: Pos2) -> Option<Cursor> {
+    /// * `size` - The one of the brush.
+    fn cursor(&mut self, place: Pos2, size: &BrushSize) -> Option<Cursor> {
         let surface = &self.sculptor.clay()?.surface;
         let space = &self.target.space;
-        Cursor::find(
-            surface,
-            space,
-            self.ctx.projection,
-            place,
-            self.settings.radius,
-        )
+        Cursor::find(surface, space, self.ctx.projection, place, size)
     }
 
     /// Moves the brush of the stroke, if there is one.
@@ -281,39 +365,64 @@ impl Hand<'_, '_> {
         let Some(mut active) = self.sculpting.stroke.take() else {
             return;
         };
-        match active.reach {
-            Reach::Start => {
-                active.turn += turn_between(active.pressed, [active.last, place]);
-                active.last = place;
-                active.is_late = true;
-            }
-            Reach::Below | Reach::Along => {
-                for mark in active.trail.go_to(Vec2::new(place.x, place.y), active.step) {
-                    let place = Pos2::new(mark.center.x, mark.center.y);
-                    if let Some((center, radius)) = self.below(&active, place) {
-                        self.touch(&mut active, center, radius);
-                    }
-                }
-            }
+        active.turn += turn_between(active.pressed, [active.last, place]);
+        active.last = place;
+        active.pressure = active.pressure.max(self.sculpting.pressure);
+        if active.reach == Reach::Start || active.method.is_single() {
+            active.is_late = true;
+        } else {
+            let push = self.push(place, &active.size, active.pen);
+            let places = active.trail.go_to(on_screen(place), push);
+            self.touch_all(&mut active, &places);
         }
         self.sculpting.stroke = Some(active);
     }
 
-    /// Where a brush that follows the surface or its own way is, then its size there. `None` if it is beside the
-    /// surface.
+    /// Lets an airbrush go on while the mouse does not move.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Knows how long the frame is.
+    fn wait(&mut self, ui: &Ui) {
+        let Some(mut active) = self.sculpting.stroke.take() else {
+            return;
+        };
+        if active.trail.is_airbrush() && active.frame != active.first_frame {
+            let seconds = ui.input(|input| input.stable_dt.min(LONG_FRAME));
+            let places = active.trail.wait(seconds);
+            self.touch_all(&mut active, &places);
+            ui.ctx().request_repaint();
+        }
+        self.sculpting.stroke = Some(active);
+    }
+
+    /// Touches the surface at several places of the screen. What is beside the surface is left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `active` - The stroke.
+    /// * `touches` - The places.
+    fn touch_all(&mut self, active: &mut Active, touches: &[Touch]) {
+        for Touch { place, pressure } in touches {
+            if let Some(cursor) = self.below(active, Pos2::new(place.x, place.y)) {
+                self.touch(active, &cursor, *pressure);
+            }
+        }
+    }
+
+    /// Where a brush that follows the surface or its own way is. `None` if it is beside the surface.
     ///
     /// # Arguments
     ///
     /// * `active` - The stroke.
     /// * `place` - Where it is on the screen.
-    fn below(&mut self, active: &Active, place: Pos2) -> Option<(Vec3, f32)> {
+    fn below(&mut self, active: &Active, place: Pos2) -> Option<Cursor> {
         if active.reach == Reach::Below {
-            let cursor = self.cursor(place)?;
-            return Some((cursor.center, cursor.radius));
+            return self.cursor(place, &active.size);
         }
         let start = active.start;
         let center = self.ctx.projection.level_with(place, start.center)?;
-        Some((center, start.radius))
+        Some(Cursor { center, ..start })
     }
 
     /// Takes along what the brush touched first, at the same distance from the eye. Only the last place of a frame
@@ -330,12 +439,52 @@ impl Hand<'_, '_> {
             return;
         };
         if active.action.points.is_empty() {
-            self.touch(active, from, start.radius);
+            self.touch(
+                active,
+                &Cursor {
+                    center: from,
+                    ..start
+                },
+                active.pressure,
+            );
         }
         active.action.turn = active.turn;
-        active.action.points.truncate(1);
-        active.action.radii.truncate(1);
-        self.touch(active, center, start.radius);
+        active.action.go_back(1);
+        self.touch(active, &Cursor { center, ..start }, active.pressure);
+    }
+
+    /// Takes back what the stroke did, and touches the surface once: where the mouse is now, or where the button went
+    /// down with a size that goes to the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `active` - The stroke.
+    fn touch_again(&mut self, active: &mut Active) {
+        if let Some(clay) = self.sculptor.clay() {
+            active
+                .changed
+                .extend(active.stroke.take_back(&mut clay.surface));
+        }
+        active.action.go_back(0);
+        let cursor = match active.method {
+            Method::Anchored => self.anchored(active),
+            _ => self.cursor(active.last, &active.size),
+        };
+        if let Some(cursor) = cursor {
+            self.touch(active, &cursor, active.pressure);
+        }
+    }
+
+    /// A brush that stays where the button went down, and goes to the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `active` - The stroke.
+    fn anchored(&self, active: &Active) -> Option<Cursor> {
+        let start = active.start;
+        let point = self.ctx.projection.length_at(start.center)?;
+        let radius = active.pressed.distance(active.last) * point;
+        (radius > 0.0).then_some(Cursor { radius, ..start })
     }
 
     /// Touches the surface.
@@ -343,11 +492,10 @@ impl Hand<'_, '_> {
     /// # Arguments
     ///
     /// * `active` - The stroke.
-    /// * `center` - Where the brush is in the world.
-    /// * `radius` - Its size there.
-    fn touch(&mut self, active: &mut Active, center: Vec3, radius: f32) {
-        active.action.points.push(center);
-        active.action.radii.push(radius);
+    /// * `cursor` - Where the brush is in the world.
+    /// * `pressure` - How hard the user pushes the pen.
+    fn touch(&mut self, active: &mut Active, cursor: &Cursor, pressure: f32) {
+        active.action.go_to(cursor, pressure);
         let place = active.action.dab(active.action.points.len() - 1);
         if let Some(clay) = self.sculptor.clay() {
             let place = self.target.space.dab(place);
@@ -360,7 +508,10 @@ impl Hand<'_, '_> {
     fn show(&mut self) {
         if let Some(mut active) = self.sculpting.stroke.take_if(|active| active.is_late) {
             active.is_late = false;
-            self.drag(&mut active);
+            match active.reach {
+                Reach::Start => self.drag(&mut active),
+                Reach::Below | Reach::Along => self.touch_again(&mut active),
+            }
             self.sculpting.stroke = Some(active);
         }
         let stroke = self.sculpting.stroke.as_mut();
@@ -376,6 +527,11 @@ impl Hand<'_, '_> {
 
     /// Ends the stroke, if there is one.
     fn end_stroke(&mut self) {
+        if let Some(mut active) = self.sculpting.stroke.take() {
+            let places = active.trail.end(on_screen(active.last));
+            self.touch_all(&mut active, &places);
+            self.sculpting.stroke = Some(active);
+        }
         self.show();
         self.sculpting.waiting = None;
         let Some(active) = self.sculpting.stroke.take() else {
@@ -400,13 +556,23 @@ impl Hand<'_, '_> {
     /// * `pointer` - Where the mouse is.
     fn keys(&mut self, ui: &Ui, kind: &SculptBrushKind, pointer: Pos2) {
         if let Some(value) = Adjusted::asked(ui) {
+            let size = self.settings.size(kind);
+            let limits = match value {
+                Adjusted::Radius if size.is_in_scene => [f32::MIN_POSITIVE, f32::MAX],
+                _ => value.limits(),
+            };
+            let old = match value {
+                Adjusted::Radius => self.radius_at(pointer, &size),
+                Adjusted::Strength => self.settings.of(kind).strength,
+            };
             self.settings.adjusting = Some(Adjusting {
                 value,
                 start: pointer,
-                old: *self.settings.adjusted(value, kind),
+                old,
+                limits,
             });
         }
-        self.settings.radius = resized(ui, self.settings.radius);
+        self.settings.size_mut(kind).grow(resizing(ui));
     }
 
     /// Shows the brush under the mouse, laid on the surface if there is one.
@@ -418,16 +584,42 @@ impl Hand<'_, '_> {
     /// * `pointer` - Where the mouse is.
     fn draw_brush(&mut self, ui: &Ui, kind: &SculptBrushKind, pointer: Pos2) {
         let strength = self.settings.of(kind).strength;
+        let mut size = self.settings.size(kind);
+        let (mut place, mut line) = (pointer, None);
+        let mut is_on_surface = true;
+        if let Some(active) = &self.sculpting.stroke {
+            is_on_surface = active.reach == Reach::Below;
+            let brush = active.trail.brush().map(|it| Pos2::new(it.x, it.y));
+            line = brush.filter(|brush| *brush != pointer);
+            place = brush.filter(|_| !active.trail.is_line()).unwrap_or(pointer);
+            size = active.size;
+        }
         let cursor = match &self.sculpting.stroke {
-            Some(active) if active.reach != Reach::Below => None,
-            _ => self.cursor(pointer),
+            Some(active) if active.method == Method::Anchored => self.anchored(active),
+            _ => is_on_surface.then(|| self.cursor(place, &size)).flatten(),
         };
         let painter = ui.painter_at(self.ctx.view.rect);
+        if let Some(start) = line {
+            let color = Color32::from_white_alpha(160);
+            painter.line_segment([start, pointer], Stroke::new(1.0, color));
+        }
         match cursor {
             Some(cursor) => draw(&painter, self.ctx.projection, &cursor, strength),
-            None => draw_circles(&painter, pointer, self.settings.radius, strength),
+            None => {
+                let radius = self.radius_at(place, &size);
+                draw_circles(&painter, place, radius, strength);
+            }
         }
     }
+}
+
+/// The same place for what does not know the window.
+///
+/// # Arguments
+///
+/// * `place` - The place.
+fn on_screen(place: Pos2) -> Vec2 {
+    Vec2::new(place.x, place.y)
 }
 
 /// How far the mouse turned around a place, in radians, counterclockwise. Close to the place it does not count, as the

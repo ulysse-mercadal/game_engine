@@ -208,9 +208,16 @@ without its modifiers, and without the pose of its bones.
 | Alt and the left button, middle or right button | Turn around the model, or slide the image |
 
 There are 29 brushes, in three families: those that add volume, those that smooth and flatten, and those that pull.
-Each one remembers its own settings. A stroke is a single change to undo. A plugin adds a
-brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a vertex
-goes. The ones that come with the editor are in `sculpt_brushes_editor`.
+Each one remembers its own settings, but they share their size unless the user wants another one for each. A size is
+in points of the screen or in meters of the scene.
+
+A stroke is a single change to undo. The brush touches the surface at an even spacing, each time that the mouse moves,
+again and again as an airbrush, along a straight line, or once with a place or a size that the mouse chooses. It can
+follow the mouse from behind for a smooth line. A pen makes it weaker, smaller or softer. The window gives its pressure
+on Windows only: elsewhere a pen works as a mouse.
+
+A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
+vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.
 
 A dense mesh is cut in pieces of `SculptSurface`, so a stroke takes a time that depends on the size of the brush.
 Only what moved goes to the graphics card, and the mesh is written once, at the end of the stroke.
