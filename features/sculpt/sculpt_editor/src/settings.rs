@@ -1,5 +1,6 @@
 use crate::area_settings::AreaSettings;
 use crate::axes::AxesOf;
+use crate::detail::DetailSettings;
 use crate::filter_settings::FilterSettings;
 use crate::guards::GuardInUse;
 use crate::pivot::PivotSettings;
@@ -38,6 +39,8 @@ pub struct SculptSettings {
     pub symmetry: SculptSymmetry,
     /// What all the brushes leave as it is.
     pub guards: Vec<GuardInUse>,
+    /// How the brushes change the size of the faces.
+    pub detail: DetailSettings,
     pub adjusting: Option<Adjusting>,
     pub held: Held,
     pub area: AreaSettings,
@@ -106,6 +109,7 @@ impl Default for SculptSettings {
                 ..SculptSymmetry::NONE
             },
             guards: Vec::new(),
+            detail: DetailSettings::default(),
             adjusting: None,
             held: Held::default(),
             area: AreaSettings::default(),

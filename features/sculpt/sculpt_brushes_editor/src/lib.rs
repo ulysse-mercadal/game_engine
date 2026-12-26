@@ -4,6 +4,7 @@ mod mark;
 mod pull;
 mod shared;
 mod smooth;
+mod tidy;
 mod volume;
 
 use editor_api::ui_kit::Language;
@@ -32,5 +33,5 @@ impl EditorPlugin for SculptBrushesEditor {
 /// Every brush, in the order of the panel.
 pub fn brushes() -> impl Iterator<Item = SculptBrushKind> {
     let all = volume::ALL.into_iter().chain(smooth::ALL);
-    all.chain(pull::ALL).chain(mark::ALL)
+    all.chain(pull::ALL).chain(tidy::ALL).chain(mark::ALL)
 }
