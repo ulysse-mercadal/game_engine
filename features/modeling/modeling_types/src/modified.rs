@@ -20,8 +20,8 @@ pub struct Modified {
     /// For each mesh that the renderer gets, by name, the vertex of `mesh` that each of its
     /// vertices comes from.
     pub sources: BTreeMap<String, Arc<[u32]>>,
-    /// The face of `mesh` that each triangle of these meshes comes from.
-    pub faces: BTreeMap<String, Arc<[u32]>>,
+    /// For the same meshes, a corner of `mesh` that each vertex is drawn for. Empty unless the user sculpts it.
+    pub corners: BTreeMap<String, Arc<[u32]>>,
     /// Why some of the modifiers were skipped.
     pub errors: BTreeMap<Entity, String>,
 }

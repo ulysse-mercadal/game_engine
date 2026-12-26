@@ -14,6 +14,9 @@ pub struct MeshPart {
     pub vertices: Vec<u32>,
     /// The face that each triangle comes from.
     pub faces: Vec<u32>,
+    /// A corner of a face for each vertex, that is drawn there. Only for a mesh
+    /// [that is about to move](EditMesh::parts_to_move).
+    pub corners: Vec<u32>,
 }
 
 /// What a vertex that is drawn comes from: a vertex of the mesh, and its smooth part if that keeps it apart.
@@ -25,6 +28,7 @@ struct PartBuilder {
     indices: Vec<u32>,
     sources: Vec<u32>,
     faces: Vec<u32>,
+    corners: Vec<u32>,
     known: HashMap<(Source, [u32; 5]), u32>,
 }
 
@@ -158,7 +162,11 @@ impl EditMesh {
                 let vertex = vertices[corner - corners.indices().start as usize];
                 let uv = uvs.map_or(Vec2::ZERO, |uvs| uvs[corner]);
                 let source = (vertex, smooth.map(|smooth| smooth[corner]));
-                part.vertex(source, self.position(vertex), normals[corner], uv)
+                let index = part.vertex(source, self.position(vertex), normals[corner], uv);
+                if smooth.is_some() && index as usize == part.corners.len() {
+                    part.corners.push(corner as u32);
+                }
+                index
             });
             let drawn: Vec<_> = drawn.collect();
             for triangle in self.face_triangles(face) {
@@ -235,6 +243,7 @@ impl PartBuilder {
             mesh: mesh.expect("triangles use the vertices that were added"),
             vertices: self.sources,
             faces: self.faces,
+            corners: self.corners,
         }
     }
 }

@@ -216,6 +216,26 @@ impl EditMesh {
             && self.drawn_uv == other.drawn_uv
     }
 
+    /// Whether another mesh is this one with some vertices elsewhere. It is fast, but it only knows that of copies
+    /// that share their memory.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other mesh.
+    pub fn is_moved_copy(&self, other: &Self) -> bool {
+        let is_same = |(a, b): (&Attribute, &Attribute)| {
+            a.name == b.name && a.domain == b.domain && Arc::ptr_eq(&a.values, &b.values)
+        };
+        Arc::ptr_eq(&self.edges, &other.edges)
+            && Arc::ptr_eq(&self.face_ends, &other.face_ends)
+            && Arc::ptr_eq(&self.corners, &other.corners)
+            && Arc::ptr_eq(&self.weights, &other.weights)
+            && self.attributes.len() == other.attributes.len()
+            && self.attributes.iter().zip(&other.attributes).all(is_same)
+            && self.materials == other.materials
+            && self.drawn_uv == other.drawn_uv
+    }
+
     /// How many elements of this kind it has.
     ///
     /// # Arguments
