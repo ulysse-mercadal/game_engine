@@ -9,7 +9,7 @@ use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
 use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
-use scene_render_types::Detail;
+use scene_render_types::{Detail, Occlusion};
 use scene_types::{
     Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, Image, Layer, Material,
     MaterialImages, Mesh, MeshInstance, Transform, Transparency,
@@ -681,6 +681,96 @@ fn far_lights_are_left_out_first() {
                 .unwrap();
         }
         assert!(studio.center()[0] > 100);
+    });
+}
+
+/// Streets of houses, with balls between them.
+///
+/// # Arguments
+///
+/// * `studio` - Where to build them.
+fn city(studio: &mut Studio) {
+    studio.sun(Vec3::new(-1.0, -2.0, -1.5), 3.0);
+    studio.material("ground", matte(Vec3::splat(0.3)));
+    for (name, color) in [("red", RED), ("green", GREEN)] {
+        studio.material(name, matte(color));
+    }
+    let ground = Transform {
+        scale: Vec3::new(500.0, 1.0, 500.0),
+        ..Transform::at(Vec3::NEG_Y * 0.5)
+    };
+    studio.object("cube", "ground", ground);
+    for index in 0..400 {
+        let [column, row] = [index % 20, index / 20].map(|it| it as f32 * 6.0 - 57.0);
+        let height = 3.0 + (index * 7 % 5) as f32;
+        let house = Transform {
+            scale: Vec3::new(4.0, height, 4.0),
+            rotation: Quat::from_rotation_y((index * 13 % 7) as f32 * 0.02),
+            ..Transform::at(Vec3::new(column, height / 2.0, row))
+        };
+        studio.object("cube", "red", house);
+        let ball = Transform::at(Vec3::new(column + 3.0, 0.5, row));
+        studio.object("ball", "green", ball);
+    }
+}
+
+#[test]
+fn what_is_hidden_is_not_drawn_and_nobody_sees_it() {
+    with_every_api(|studio| {
+        city(studio);
+        let camera = studio.camera(Vec3::ZERO);
+        triangles(studio);
+        let (mut all, mut shown) = (0, 0);
+        for index in 0..12 {
+            let turn = index as f32 * 0.7;
+            let from = Vec3::new(index as f32 * 6.0 - 36.0, 0.6 + index as f32 * 0.4, 0.3);
+            let place =
+                Transform::at(from).looking_at(from + Vec3::new(turn.sin(), -0.1, turn.cos()));
+            *studio.engine.world_mut().get_mut(camera).unwrap() = place;
+            studio.renderer.settings.insert(Occlusion { is_on: false });
+            let whole = studio.render();
+            all += studio.renderer.stats().scene[DRAWN_OBJECTS];
+            studio.renderer.settings.remove::<Occlusion>();
+            let image = studio.render();
+            shown += studio.renderer.stats().scene[DRAWN_OBJECTS];
+            let differences = image.iter().zip(&whole).filter(|(a, b)| a != b).count();
+            assert_eq!(differences, 0, "from {from}");
+        }
+        assert!(shown * 2 < all, "{shown} of {all}");
+    });
+}
+
+#[test]
+fn nothing_is_hidden_behind_holes() {
+    with_every_api(|studio| {
+        studio.sun(Vec3::NEG_Z, 3.0);
+        studio.camera(Vec3::Z * 5.0);
+        let wall = Transform {
+            scale: Vec3::new(20.0, 20.0, 0.1),
+            ..Transform::default()
+        };
+        studio.object("cube", "wall", wall);
+        studio.material("red", matte(RED));
+        for index in 0..100 {
+            let place = Vec3::new((index % 10) as f32 - 4.5, (index / 10) as f32 - 4.5, -5.0);
+            studio.object("cube", "red", Transform::at(place));
+        }
+        for (transparency, is_seen) in [
+            (Transparency::None, false),
+            (Transparency::Holes(0.5), true),
+            (Transparency::Blended, true),
+        ] {
+            let opacity = 0.2;
+            let wall = Material {
+                transparency,
+                opacity,
+                ..matte(Vec3::ONE)
+            };
+            studio.material("wall", wall);
+            studio.render();
+            let drawn = studio.renderer.stats().scene[DRAWN_OBJECTS];
+            assert_eq!(drawn > 1, is_seen, "{transparency:?}: {drawn}");
+        }
     });
 }
 
