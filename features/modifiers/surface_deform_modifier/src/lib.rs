@@ -26,7 +26,9 @@ impl LogicPlugin for SurfaceDeformPlugin {
     }
 }
 
-/// Makes a mesh follow the surface of another one, such as clothes on a body that bends.
+/// Makes a mesh follow the surface of another one, such as clothes on a body that bends. Each vertex
+/// stays with the place of the surface that was the closest to it when the user edits the mesh, whatever
+/// the modifiers before do.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.surface_deform")]
 pub struct SurfaceDeform {
@@ -82,34 +84,32 @@ impl Modifier for SurfaceDeform {
         self.objects()
     }
 
+    fn remember(&self, before: &Self) {
+        self.held.take_from(&before.held);
+    }
+
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
         let object = self.object.filter(|_| !self.rest.is_empty());
         let Some(object) = object else {
             return Ok(mesh.clone());
         };
-        let (Some(surface), Some(place)) = (places.mesh(object), places.get(object)) else {
-            let message = "the other object has no mesh that can be used";
-            return Err(ModifierError::new(message));
-        };
-        if surface.positions().len() != self.rest.len() {
-            let message = "the surface has other vertices since it was bound: bind it again";
-            return Err(ModifierError::new(message));
-        }
+        let (surface, place) = places.bound(object, &self.rest)?;
         let mut now = EditMesh::clone(surface);
         let positions = now.positions_mut().iter_mut();
         positions.for_each(|position| *position = place.transform_point3(*position));
-        let is_same = |held: &Held| held.is_for(mesh.positions(), &self.rest);
+        let start = places.rest(mesh).unwrap_or(mesh.positions());
+        let is_same = |held: &Held| held.is_for(start, &self.rest, surface);
         let held = self.held.get_or(is_same, || {
             let mut rest = EditMesh::clone(surface);
             rest.positions_mut().copy_from_slice(&self.rest);
-            Held::new(mesh.positions(), rest)
+            Held::new(start, rest)
         });
-        let ends = held.follow(&now);
+        let moves = held.follow(&now);
         let weights = group_weights(mesh, &self.group);
         let mut deformed = mesh.clone();
-        let vertices = deformed.positions_mut().iter_mut().zip(ends);
-        for ((position, end), weight) in vertices.zip(weights) {
-            *position = position.lerp(end, self.strength * weight);
+        let vertices = deformed.positions_mut().iter_mut().zip(moves);
+        for ((position, by), weight) in vertices.zip(weights) {
+            *position += by * self.strength * weight;
         }
         Ok(deformed)
     }

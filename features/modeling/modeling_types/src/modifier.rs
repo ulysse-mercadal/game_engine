@@ -34,6 +34,16 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
         Vec::new()
     }
 
+    /// Takes what the same modifier computed with the settings before, such as a
+    /// [`Memory`](crate::Memory), if it can still be useful.
+    ///
+    /// # Arguments
+    ///
+    /// * `before` - The modifier as it was the last time.
+    fn remember(&self, before: &Self) {
+        let _ = before;
+    }
+
     /// Gives the new mesh. It is called on another thread.
     ///
     /// # Arguments
@@ -159,6 +169,46 @@ impl Places {
         self.meshes.get(&object)
     }
 
+    /// The mesh of an object, with where it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - One of [`Modifier::meshes`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is gone, if it has no mesh that can be edited, or if this mesh needs the one that
+    /// has the modifier.
+    pub fn followed(&self, object: Entity) -> Result<(&Arc<EditMesh>, Affine3A), ModifierError> {
+        let followed = self.mesh(object).zip(self.get(object));
+        let message = "the other object has no mesh that can be used";
+        followed.ok_or_else(|| ModifierError::new(message))
+    }
+
+    /// The same for a mesh whose vertices are remembered.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - One of [`Modifier::meshes`].
+    /// * `rest` - Where its vertices were.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`followed`](Self::followed) does, or if it does not have as many vertices anymore.
+    pub fn bound(
+        &self,
+        object: Entity,
+        rest: &[Vec3],
+    ) -> Result<(&Arc<EditMesh>, Affine3A), ModifierError> {
+        let followed = self.followed(object)?;
+        match followed.0.positions().len() == rest.len() {
+            true => Ok(followed),
+            false => Err(ModifierError::new(
+                "the other object has other vertices since it was bound: bind it again",
+            )),
+        }
+    }
+
     /// Where the vertices of a mesh are in the one that the user edits, before any modifier.
     ///
     /// # Arguments
@@ -255,6 +305,13 @@ pub trait ModifierSettings: Any + Send + Sync {
     /// * `other` - The one to compare with.
     fn is_same(&self, other: &dyn ModifierSettings) -> bool;
 
+    /// See [`Modifier::remember`].
+    ///
+    /// # Arguments
+    ///
+    /// * `before` - The last settings. Nothing happens if they are those of another type.
+    fn remember(&self, before: &dyn ModifierSettings);
+
     /// See [`Modifier::objects`].
     fn objects(&self) -> Vec<Entity>;
 
@@ -278,6 +335,13 @@ impl<T: Modifier> ModifierSettings for T {
     fn is_same(&self, other: &dyn ModifierSettings) -> bool {
         let other: &dyn Any = other;
         other.downcast_ref::<T>() == Some(self)
+    }
+
+    fn remember(&self, before: &dyn ModifierSettings) {
+        let before: &dyn Any = before;
+        if let Some(before) = before.downcast_ref::<T>() {
+            Modifier::remember(self, before);
+        }
     }
 
     fn objects(&self) -> Vec<Entity> {

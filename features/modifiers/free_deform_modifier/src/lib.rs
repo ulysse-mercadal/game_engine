@@ -5,7 +5,7 @@ use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::{DVec3, Quat, Vec3, Vec4};
-use mesh_tools_types::{Surface, local_turn};
+use mesh_tools_types::{Surface, in_parallel, local_turn};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -147,7 +147,7 @@ impl<'a> Shape<'a> {
     ///
     /// * `positions` - Where the vertices are now.
     /// * `counts` - Whether to look at a vertex to know how those around it turned.
-    fn turns(&self, positions: &[Vec3], counts: impl Fn(usize) -> bool) -> Vec<Quat> {
+    fn turns(&self, positions: &[Vec3], counts: impl Fn(usize) -> bool + Sync) -> Vec<Quat> {
         let turn = |vertex: usize| {
             let around = self.surface.around(vertex).iter();
             let around = around.filter(|(other, _)| counts(*other as usize));
@@ -156,7 +156,7 @@ impl<'a> Shape<'a> {
                 (along(self.rest), along(positions), *link as f32)
             }))
         };
-        (0..positions.len()).map(turn).collect()
+        in_parallel(positions.len(), turn)
     }
 
     /// Moves the vertices so that each edge is as in the mesh that the user edits, once turned.
@@ -178,14 +178,14 @@ impl<'a> Shape<'a> {
         });
         let sides: Vec<_> = sides.collect();
         let pulls = vec![0.0; positions.len()];
-        for axis in 0..3 {
+        let axes = in_parallel(3, |axis| {
             let gained: Vec<_> = sides.iter().map(|side| side[axis]).collect();
             let start = positions.iter().map(|it| f64::from(it[axis])).collect();
             let is_held = |vertex: usize| self.is_held[vertex];
-            let new = self.surface.solve(&pulls, &gained, start, is_held);
-            for (position, new) in positions.iter_mut().zip(new) {
-                position[axis] = new as f32;
-            }
+            self.surface.solve(&pulls, &gained, start, is_held)
+        });
+        for (vertex, position) in positions.iter_mut().enumerate() {
+            *position = Vec3::from_array([0, 1, 2].map(|axis| axes[axis][vertex] as f32));
         }
     }
 }

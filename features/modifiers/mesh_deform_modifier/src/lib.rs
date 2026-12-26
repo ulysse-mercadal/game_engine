@@ -26,7 +26,9 @@ impl LogicPlugin for MeshDeformPlugin {
     }
 }
 
-/// Deforms a mesh with any closed mesh around it, such as a simple shape that is easy to pose.
+/// Deforms a mesh with any closed mesh around it, such as a simple shape that is easy to pose. How much
+/// each vertex follows the cage only depends on the mesh that the user edits, whatever the modifiers
+/// before do.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "modifier.mesh_deform")]
 pub struct MeshDeform {
@@ -82,24 +84,22 @@ impl Modifier for MeshDeform {
         self.objects()
     }
 
+    fn remember(&self, before: &Self) {
+        self.links.take_from(&before.links);
+    }
+
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
         let object = self.cage.filter(|_| !self.rest.is_empty());
         let Some(object) = object else {
             return Ok(mesh.clone());
         };
-        let (Some(cage), Some(place)) = (places.mesh(object), places.get(object)) else {
-            let message = "the other object has no mesh that can be used";
-            return Err(ModifierError::new(message));
-        };
-        if cage.positions().len() != self.rest.len() {
-            let message = "the cage has other vertices since it was bound: bind it again";
-            return Err(ModifierError::new(message));
-        }
-        let is_same = |links: &Links| links.is_for(mesh.positions(), &self.rest);
+        let (cage, place) = places.bound(object, &self.rest)?;
+        let start = places.rest(mesh).unwrap_or(mesh.positions());
+        let is_same = |links: &Links| links.is_for(start, &self.rest, cage);
         let links = self.links.get_or(is_same, || {
             let mut rest = EditMesh::clone(cage);
             rest.positions_mut().copy_from_slice(&self.rest);
-            Links::new(mesh.positions(), &rest)
+            Links::new(start, rest)
         });
         let now = cage
             .positions()

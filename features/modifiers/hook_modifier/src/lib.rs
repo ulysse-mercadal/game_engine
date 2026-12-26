@@ -32,7 +32,7 @@ pub struct Hook {
     /// Where the object was in the mesh when it was hooked, or none while it is not. `modifier.bind`
     /// fills it.
     pub rest: Option<Affine3A>,
-    /// How far around the object vertices follow it, in meters. All of the group does without it.
+    /// How far around the object vertices follow it, in the space of the mesh. All of the group does without it.
     pub radius: Option<f32>,
     /// How they follow it less and less.
     pub fade: Fade,

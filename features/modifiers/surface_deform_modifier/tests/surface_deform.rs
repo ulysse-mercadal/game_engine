@@ -1,4 +1,4 @@
-use edit_mesh_types::EditMesh;
+use edit_mesh_types::{Domain, EditMesh, names};
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Quat, Vec3};
 use mesh_testing::{cube, grid, mesh};
@@ -60,4 +60,64 @@ fn a_surface_with_other_vertices_has_to_be_bound_again() {
     assert!(deform.apply(&cube(), &places).is_err());
     let places = places.with_mesh(SURFACE, Arc::new(grid(2)));
     assert!(deform.apply(&cube(), &places).is_err());
+}
+
+/// What a cube becomes once the modifier is applied, with a surface that did not move.
+///
+/// # Arguments
+///
+/// * `deform` - The modifier.
+/// * `surface` - The surface.
+fn still(deform: &SurfaceDeform, surface: &EditMesh) -> EditMesh {
+    let places = Places::default().with(SURFACE, Affine3A::IDENTITY);
+    let places = places.with_mesh(SURFACE, Arc::new(surface.clone()));
+    deform.apply(&cube(), &places).unwrap()
+}
+
+#[test]
+fn other_faces_on_the_same_vertices_are_followed() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [4.0, 0.0, 0.0],
+        [4.0, 0.0, 4.0],
+        [0.0, 0.0, 4.0],
+    ];
+    let triangles = mesh(&points, &[&[0, 1, 2], &[0, 2, 3]], &[]);
+    let square = mesh(&points, &[&[0, 1, 2, 3]], &[]);
+    let deform = SurfaceDeform::bound(SURFACE, triangles.positions().to_vec());
+    for surface in [&triangles, &square, &triangles] {
+        assert_eq!(still(&deform, surface), cube());
+    }
+}
+
+#[test]
+fn hidden_faces_are_followed_too() {
+    let mut sheet = grid(4);
+    let hidden = sheet.values_mut::<bool>(Domain::Face, names::HIDDEN);
+    hidden.fill(true);
+    let deform = SurfaceDeform::bound(SURFACE, sheet.positions().to_vec());
+    let moved = sheet.positions_mut().iter_mut();
+    moved.for_each(|place| *place += Vec3::Y);
+    let ends = still(&deform, &sheet);
+    for (old, new) in cube().positions().iter().zip(ends.positions()) {
+        assert!(new.distance(*old + Vec3::Y) < 1e-4, "{old} {new}");
+    }
+}
+
+#[test]
+fn what_moved_since_only_gets_the_moves_of_the_surface() {
+    let mut sheet = grid(4);
+    let deform = SurfaceDeform::bound(SURFACE, sheet.positions().to_vec());
+    let moved = sheet.positions_mut().iter_mut();
+    moved.for_each(|place| *place += Vec3::Y);
+    let places = Places::default().with(SURFACE, Affine3A::IDENTITY);
+    let places = places.with_mesh(SURFACE, Arc::new(sheet));
+    let places = places.with_edited(Arc::new(cube()));
+    let mut before = cube();
+    let twice = before.positions_mut().iter_mut();
+    twice.for_each(|place| *place *= 2.0);
+    let ends = deform.apply(&before, &places).unwrap();
+    for (old, new) in before.positions().iter().zip(ends.positions()) {
+        assert!(new.distance(*old + Vec3::Y) < 1e-4, "{old} {new}");
+    }
 }
