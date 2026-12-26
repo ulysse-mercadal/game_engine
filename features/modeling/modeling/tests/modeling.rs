@@ -5,9 +5,9 @@ use engine_api::ecs::{ChildOf, Component, Entity, World};
 use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::Vec3;
 use modeling_types::{
-    ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
-    ModifierError, Places, ReadyKey, ReadyMeshes, Recipe, StackedModifier, describe,
-    provide_modifier, ready_path,
+    ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes,
+    Modifier, ModifierError, MoveDrawn, Places, ReadyKey, ReadyMeshes, Recipe, SculptLook,
+    StackedModifier, describe, provide_modifier, ready_path,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -240,7 +240,7 @@ fn a_file_is_read_and_drawn() {
     let drawn = it.drawn(objects[0]);
     assert_eq!(drawn.len(), 1);
     assert_eq!(drawn, it.drawn(objects[1]), "the same mesh is sent once");
-    assert_eq!(it.modified(objects[0]).sources[&drawn[0]], [0, 1, 2]);
+    assert_eq!(it.modified(objects[0]).sources[&drawn[0]][..], [0, 1, 2]);
     let assets = it.engine.world().resource::<Assets>().unwrap();
     assert_eq!(assets.get::<Mesh>(&drawn[0]).unwrap().vertices().len(), 3);
     drop(assets);
@@ -489,6 +489,184 @@ fn hidden_faces_are_only_left_out_while_the_mesh_is_edited() {
     undo.apply(it.world()).unwrap();
     it.update();
     assert_eq!(it.drawn(object).len(), 1);
+}
+
+#[test]
+fn a_sculpted_mesh_has_no_modifiers() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.push(object, 0, 5.0);
+    it.update();
+    let pushed = it.x(object);
+    let sculpt = MeshInSculpt::new(Some(object));
+    let undo = Box::new(sculpt).apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.x(object), 0.0);
+    undo.apply(it.world()).unwrap();
+    it.update();
+    assert_eq!(it.x(object), pushed);
+}
+
+/// Something is sculpted, with what a tool does to it.
+struct Sculpture {
+    it: Fixture,
+    object: Entity,
+    name: String,
+}
+
+impl Sculpture {
+    /// The triangle is ready to be sculpted.
+    fn new() -> Self {
+        let mut it = Fixture::new();
+        let object = it.object();
+        let sculpt = MeshInSculpt::new(Some(object));
+        Box::new(sculpt).apply(it.world()).unwrap();
+        it.update();
+        let name = it.drawn(object).remove(0);
+        Self { it, object, name }
+    }
+
+    /// Moves what is drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Where the triangle goes.
+    /// * `look` - What it is then.
+    fn draw(&mut self, x: f32, look: SculptLook) -> Box<dyn Command> {
+        let parts = triangle(x).parts_to_move(|_| true);
+        let moves = (0..).zip(parts[0].mesh.vertices()).map(|(index, vertex)| {
+            let look = [vertex.position, vertex.normal].map(Vec3::from);
+            (index, look)
+        });
+        let meshes = vec![(self.name.clone(), moves.collect())];
+        let moved = Box::new(MoveDrawn { meshes, look });
+        moved.apply(self.it.world()).unwrap()
+    }
+
+    /// Makes another mesh the one of the file. Returns what comes back to the old one.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The new one.
+    fn store(&mut self, mesh: &Arc<EditMesh>) -> Box<dyn Command> {
+        let replace = ReplaceMesh {
+            path: PATH.to_owned(),
+            mesh: Some(mesh.clone()),
+        };
+        Box::new(replace).apply(self.it.world()).unwrap()
+    }
+
+    /// Does a whole stroke, that moves the triangle. Returns what comes back to the old mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Where it goes.
+    fn stroke(&mut self, x: f32) -> (Arc<EditMesh>, Box<dyn Command>) {
+        let result = Arc::new(triangle(x));
+        self.draw(x, SculptLook::Mesh(result.clone()));
+        let undo = self.store(&result);
+        (result, undo)
+    }
+
+    /// The origin of the mesh of the renderer, and where its first vertex is along X.
+    fn seen(&self) -> (u64, f32) {
+        let assets = self.it.engine.world().resource::<Assets>().unwrap();
+        let mesh = assets.get::<Mesh>(&self.name).unwrap();
+        let x = mesh.vertices()[0].position[0];
+        (assets.origin::<Mesh>(&self.name).unwrap(), x)
+    }
+
+    /// Looks at the scene once, without waiting for what is computed.
+    fn frame(&mut self) {
+        _ = self.it.engine.update(Duration::ZERO);
+    }
+}
+
+/// The mesh of the renderer is not made again, or its origin would change.
+#[test]
+fn what_is_drawn_can_move_with_a_sculpted_mesh() {
+    let mut it = Sculpture::new();
+    let (first, _) = it.seen();
+    let (result, undo) = it.stroke(3.0);
+    it.it.update();
+    assert_eq!(it.seen(), (first, 3.0));
+    assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
+    undo.apply(it.it.world()).unwrap();
+    it.it.update();
+    let (last, x) = it.seen();
+    assert!(last != first && x == 0.0);
+}
+
+#[test]
+fn undoing_another_change_after_a_stroke_draws_the_stroke_again() {
+    let mut it = Sculpture::new();
+    it.stroke(3.0);
+    it.it.update();
+    let undo = it.store(&Arc::new(triangle(7.0)));
+    it.it.update();
+    assert_eq!(it.seen().1, 7.0);
+    undo.apply(it.it.world()).unwrap();
+    it.it.update();
+    assert_eq!(it.seen().1, 3.0);
+}
+
+#[test]
+fn undoing_then_redoing_at_once_changes_nothing() {
+    let mut it = Sculpture::new();
+    let (_, undo) = it.stroke(3.0);
+    it.it.update();
+    let redo = undo.apply(it.it.world()).unwrap();
+    it.frame();
+    redo.apply(it.it.world()).unwrap();
+    it.it.update();
+    assert_eq!(it.seen().1, 3.0);
+}
+
+#[test]
+fn nothing_else_is_drawn_during_a_stroke() {
+    let mut it = Sculpture::new();
+    let (_, undo) = it.stroke(3.0);
+    it.it.update();
+    undo.apply(it.it.world()).unwrap();
+    it.frame();
+    it.draw(5.0, SculptLook::Moving);
+    it.it.update();
+    assert_eq!(it.seen().1, 5.0);
+    it.draw(5.0, SculptLook::Unknown);
+    it.it.update();
+    assert_eq!(it.seen().1, 0.0);
+}
+
+#[test]
+fn a_move_that_cannot_be_done_makes_the_mesh_again() {
+    let mut it = Sculpture::new();
+    it.name = "nothing".to_owned();
+    let (result, _) = it.stroke(3.0);
+    it.it.update();
+    it.name = it.it.drawn(it.object).remove(0);
+    assert_eq!(it.seen().1, 3.0);
+    assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
+}
+
+/// Both objects have the same file, and the modifier of the other one does not reach what is sculpted.
+#[test]
+fn an_object_with_the_same_mesh_and_a_modifier_follows_a_stroke() {
+    let mut it = Sculpture::new();
+    let twin = it.it.object();
+    it.it.push(twin, 0, 5.0);
+    it.it.update();
+    let pushed = it.it.x(twin);
+    let (origin, _) = it.seen();
+    for _ in 0..3 {
+        it.it.update();
+        assert_eq!(it.seen(), (origin, 0.0));
+        assert_eq!(it.it.x(it.object), 0.0);
+    }
+    let (result, _) = it.stroke(3.0);
+    it.it.update();
+    assert_eq!(it.seen(), (origin, 3.0));
+    assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
+    assert_eq!(it.it.x(twin), pushed + 2.0 * 3.0);
 }
 
 /// An object pushed toward another one, that is 1 away.
