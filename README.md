@@ -269,6 +269,11 @@ Dragging to the right makes it stronger, dragging to the left does the opposite 
 Escape gives it up. It leaves what is protected or hidden. A plugin adds one with the extension point `SculptFilters`,
 and the ones that come with the editor are in `sculpt_filters_editor`.
 
+The last tools of the toolbar move, turn and resize what the mask leaves free, with the same handles as the objects of a
+scene. With a mirror, the other side does the same. Ctrl goes step by step. The pivot is in the middle of what is free,
+on the border of the mask, at the origin of the object, or where the user presses with Shift and the right button. A
+plugin adds a place with the extension point `SculptPivots`.
+
 The block `Automatic protection` of the brush keeps a part of the surface for as long as a stroke lasts, without a mask:
 only the part of the mesh or the group where the stroke starts, the borders, the hollows or the bumps, or what looks
 elsewhere. A plugin adds a protection with the extension point `SculptGuards`, and the ones that come with the editor

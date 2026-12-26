@@ -134,17 +134,21 @@ impl View {
         }
     }
 
+    /// The axes of the screen: to the right, up, and toward the user.
+    pub fn axes(&self) -> Mat3 {
+        let back = -self.ahead.normalize_or(Vec3::NEG_Z);
+        let right = self.up.cross(back).try_normalize();
+        let right = right.unwrap_or_else(|| back.any_orthonormal_vector());
+        Mat3::from_cols(right, back.cross(right), back)
+    }
+
     /// The same view in the space of a mesh.
     ///
     /// # Arguments
     ///
     /// * `space` - Where the mesh is.
     pub fn camera(&self, space: &Space) -> SculptCamera {
-        let back = -self.ahead.normalize_or(Vec3::NEG_Z);
-        let right = self.up.cross(back).try_normalize();
-        let right = right.unwrap_or_else(|| back.any_orthonormal_vector());
-        let turn = Mat3::from_cols(right, back.cross(right), back);
-        let to_eye = Affine3A::from_mat3_translation(turn, self.from).inverse();
+        let to_eye = Affine3A::from_mat3_translation(self.axes(), self.from).inverse();
         SculptCamera {
             to_eye: to_eye * space.to_world,
             is_flat: self.is_flat,

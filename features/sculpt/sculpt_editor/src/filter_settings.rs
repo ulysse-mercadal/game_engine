@@ -1,8 +1,8 @@
+use crate::axes::AxesOf;
 use crate::brush_panel::{number_field, switch};
-use crate::filter::AxesOf;
 use crate::symmetry_panel::axes;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Number, Property, choice, segments, tr};
+use editor_api::ui_kit::{Number, Property, choice, tr};
 use engine_api::Extensions;
 use sculpt_editor_types::{SculptFilterKind, sculpt_filters};
 
@@ -65,14 +65,7 @@ impl FilterSettings {
         };
         number_field(ui, tr("Strength"), &mut self.strength, &strength);
         axes(ui, tr("Axes"), &mut self.axes);
-        let label = tr("Axes of");
-        let ways = [AxesOf::Object, AxesOf::World, AxesOf::View];
-        let current = ways.iter().position(|it| *it == self.axes_of).unwrap_or(0);
-        let names = [tr("The object"), tr("The world"), tr("The view")];
-        let field = |ui: &mut Ui| segments(ui, label, current, &names);
-        if let Some(chosen) = Property::new(label).show(ui, field).0 {
-            self.axes_of = ways[chosen];
-        }
+        self.axes_of.field(ui);
         self.is_group_only ^= switch(ui, tr("Only the group"), self.is_group_only);
     }
 }
