@@ -40,7 +40,7 @@ fn open_weights() -> (Window, Entity, [Entity; 2]) {
 ///
 /// * `window` - The window of the editor.
 /// * `object` - What has the mesh.
-fn mesh(window: &Window, object: Entity) -> Arc<EditMesh> {
+pub fn mesh(window: &Window, object: Entity) -> Arc<EditMesh> {
     let world = window.state().world();
     let path = world.get::<EditableMesh>(object).unwrap().path.clone();
     let assets = world.resource::<Assets>().unwrap();
