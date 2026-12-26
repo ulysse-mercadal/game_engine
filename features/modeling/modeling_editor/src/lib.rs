@@ -17,6 +17,7 @@ mod hint;
 mod keys;
 mod last_operation;
 mod lesson;
+mod lesson_example;
 mod lesson_play;
 mod magnet;
 mod menus;

@@ -1,5 +1,6 @@
 use crate::handle::{Handle, Shape};
 use edit_mesh_types::{Domain, EditMesh};
+use engine_api::ecs::Value;
 use glam::Vec3;
 use mesh_tools_types::Selection;
 use std::collections::HashMap;
@@ -15,8 +16,12 @@ pub struct Lesson {
     pub selects: Domain,
     /// How many pieces each side of the [cube](Self::cube) is cut into.
     pub pieces: u32,
+    /// Whether the top of the cube is missing.
+    pub is_open: bool,
     /// Two opposite corners of a box. What is entirely in it is selected.
     pub chosen: [[f32; 3]; 2],
+    /// Where the [cursor](crate::Cursor) is, for a tool that works around it.
+    pub cursor: Option<[f32; 3]>,
     /// How much room the picture leaves above the cube, in meters.
     pub room: f32,
     /// What the mouse pulls.
@@ -27,15 +32,31 @@ pub struct Lesson {
     pub lines: &'static [&'static str],
 }
 
+/// What the line of an example gives to its tool.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Drawn {
+    /// The settings of the operation of the tool.
+    Settings(Value),
+    /// What the user reads beside the mouse, for a tool that changes nothing.
+    Text(String),
+}
+
 /// One of the handles of a tool.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Grab {
-    /// The arrow of an axis: X, Y or Z.
+    /// The handle that is held to an axis: X, Y or Z.
     Axis(usize),
     /// The circle or the point that goes anywhere.
     Free,
     /// The edge that the operation [targets](crate::Target::Edge): the one whose middle is there.
     Edge([f32; 3]),
+    /// Nothing: the mouse draws a line through these places, or only clicks if there is one. The tool tells what it
+    /// gives [from it](crate::MeshTool::drawn).
+    Line {
+        places: &'static [[f32; 3]],
+        /// Whether the button stays pressed from the start to the end, instead of a click at each place.
+        is_dragged: bool,
+    },
 }
 
 impl Lesson {
@@ -43,6 +64,18 @@ impl Lesson {
     pub const TOP: [[f32; 3]; 2] = [[-0.5, 0.5, -0.5], [0.5; 3]];
     /// The whole cube.
     pub const ALL: [[f32; 3]; 2] = [[-0.5; 3], [0.5; 3]];
+    /// What most examples have: the whole cube is selected, and the mouse does not move yet.
+    pub const PLAIN: Self = Self {
+        selects: Domain::Face,
+        pieces: 1,
+        is_open: false,
+        chosen: Self::ALL,
+        cursor: None,
+        room: 0.3,
+        grab: Grab::Free,
+        pull: [0.0; 2],
+        lines: &[],
+    };
     /// A place where the cube is not.
     pub const NOTHING: [[f32; 3]; 2] = [[1.0; 3]; 2];
 
@@ -53,7 +86,7 @@ impl Lesson {
     /// If its sides have no piece.
     pub fn cube(&self) -> EditMesh {
         const CLOSE: f32 = 1e-4;
-        let (positions, faces) = cube(self.pieces);
+        let (positions, faces) = cube(self.pieces, self.is_open);
         let mesh = EditMesh::new(positions, &faces, &[]);
         let mut mesh = mesh.expect("a cube is a valid mesh");
         let [least, most] = self.chosen.map(Vec3::from);
@@ -78,7 +111,8 @@ impl Lesson {
 /// # Arguments
 ///
 /// * `pieces` - How many pieces each side is cut into.
-fn cube(pieces: u32) -> (Vec<Vec3>, Vec<Vec<u32>>) {
+/// * `is_open` - Whether the top is missing.
+fn cube(pieces: u32, is_open: bool) -> (Vec<Vec3>, Vec<Vec<u32>>) {
     let mut positions = Vec::new();
     let mut known = HashMap::new();
     let mut vertex = |place: [u32; 3]| {
@@ -90,6 +124,7 @@ fn cube(pieces: u32) -> (Vec<Vec3>, Vec<Vec<u32>>) {
     };
     let squares = (0..pieces).flat_map(|row| (0..pieces).map(move |column| (row, column)));
     let sides = (0..3).flat_map(|axis| [(axis, 0), (axis, pieces)]);
+    let sides = sides.filter(|side| !is_open || *side != (1, pieces));
     let faces = sides.flat_map(|side| squares.clone().map(move |square| (side, square)));
     let faces = faces.map(|((axis, far), (row, column))| {
         let mut face = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(across, up)| {
@@ -118,7 +153,7 @@ impl Grab {
         match self {
             Self::Axis(axis) => limit.is_some_and(|limit| limit.axis == axis && !limit.is_plane),
             Self::Free => limit.is_none() && !matches!(handle.shape, Shape::Arrow(_)),
-            Self::Edge(_) => false,
+            Self::Edge(_) | Self::Line { .. } => false,
         }
     }
 }
@@ -130,13 +165,8 @@ mod tests {
     #[test]
     fn the_top_of_the_cube_looks_up() {
         let lesson = Lesson {
-            selects: Domain::Face,
-            pieces: 1,
             chosen: Lesson::TOP,
-            room: 0.0,
-            grab: Grab::Axis(1),
-            pull: [0.0, -40.0],
-            lines: &[],
+            ..Lesson::PLAIN
         };
         let mesh = lesson.cube();
         let selection = Selection::of(&mesh);
@@ -147,7 +177,7 @@ mod tests {
 
     #[test]
     fn the_cube_is_cut_into_pieces() {
-        let (positions, faces) = cube(3);
+        let (positions, faces) = cube(3, false);
         assert_eq!((positions.len(), faces.len()), (56, 54));
         let mesh = EditMesh::new(positions, &faces, &[]).unwrap();
         assert_eq!(mesh.count(Domain::Edge), 108);
