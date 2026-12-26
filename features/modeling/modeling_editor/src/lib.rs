@@ -7,6 +7,7 @@ mod cursor_tool;
 mod drag;
 mod edit_mode;
 mod files;
+mod handle;
 mod held_tool;
 mod hint;
 mod keys;

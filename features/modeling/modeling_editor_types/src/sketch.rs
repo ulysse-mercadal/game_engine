@@ -1,4 +1,4 @@
-use editor_api::egui::{Align2, Color32, FontId, Painter, Pos2, Stroke, Ui, vec2};
+use editor_api::egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke, Ui, vec2};
 use glam::Vec3;
 use scene_editor_types::{Projection, ToolContext};
 
@@ -37,9 +37,7 @@ impl<'a> Sketch<'a> {
     ///
     /// * `ends` - Its ends.
     pub fn line(&self, ends: [Vec3; 2]) {
-        if let Some(ends) = self.projection.line(ends) {
-            self.on_screen(ends);
-        }
+        self.path(&ends);
     }
 
     /// Draws a line on the screen.
@@ -48,10 +46,20 @@ impl<'a> Sketch<'a> {
     ///
     /// * `ends` - Its ends.
     pub fn on_screen(&self, ends: [Pos2; 2]) {
+        self.lines(&[ends]);
+    }
+
+    /// Draws lines on the screen, with their borders below all of them.
+    ///
+    /// # Arguments
+    ///
+    /// * `lines` - The ends of each line.
+    fn lines(&self, lines: &[[Pos2; 2]]) {
         let border = Stroke::new(3.5, Color32::from_black_alpha(140));
-        self.painter.line_segment(ends, border);
-        self.painter
-            .line_segment(ends, Stroke::new(1.5, self.color));
+        for stroke in [border, Stroke::new(1.5, self.color)] {
+            let lines = lines.iter().map(|ends| Shape::line_segment(*ends, stroke));
+            self.painter.extend(lines);
+        }
     }
 
     /// Draws a line that goes from point to point.
@@ -60,9 +68,51 @@ impl<'a> Sketch<'a> {
     ///
     /// * `points` - The points.
     pub fn path(&self, points: &[Vec3]) {
-        for ends in points.windows(2) {
-            self.line([ends[0], ends[1]]);
+        let lines = points.windows(2);
+        let lines = lines.filter_map(|ends| self.projection.line([ends[0], ends[1]]));
+        self.lines(&lines.collect::<Vec<_>>());
+    }
+
+    /// Draws a line with an arrow at its end.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - Its ends.
+    pub fn arrow(&self, ends: [Vec3; 2]) {
+        const LENGTH: f32 = 14.0;
+        const HALF: f32 = 5.0;
+        let Some([start, end]) = self.projection.line(ends) else {
+            return;
+        };
+        let forward = (end - start).normalized() * LENGTH;
+        let side = forward.rot90() * (HALF / LENGTH);
+        let base = end - forward;
+        self.on_screen([start, base]);
+        self.fill(vec![end, base + side, base - side], self.color);
+    }
+
+    /// Fills a flat shape without hollows, and lets what is behind be seen.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - The points around it.
+    pub fn area(&self, corners: &[Vec3]) {
+        let corners = corners.iter().map(|corner| self.projection.point(*corner));
+        if let Some(corners) = corners.collect::<Option<Vec<_>>>() {
+            self.fill(corners, self.color.gamma_multiply(0.5));
         }
+    }
+
+    /// Fills a shape of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - The points around it.
+    /// * `color` - The color inside.
+    fn fill(&self, corners: Vec<Pos2>, color: Color32) {
+        let line = Stroke::new(1.0, self.color);
+        self.painter
+            .add(Shape::convex_polygon(corners, color, line));
     }
 
     /// Draws a point.

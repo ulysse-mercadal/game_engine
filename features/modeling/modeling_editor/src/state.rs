@@ -41,6 +41,9 @@ pub struct Modeling {
     pub cursor_button: Option<PointerButton>,
     /// What to select once an operation is done.
     pub awaited: Option<Awaited>,
+    /// Where the buttons at the top of the view end, on the screen. They take several lines when it is
+    /// narrow.
+    pub bar_bottom: f32,
     /// Pixels in a point of the screen.
     pub scale: f32,
 }
@@ -62,6 +65,7 @@ impl Default for Modeling {
             places_cursor: false,
             cursor_button: None,
             awaited: None,
+            bar_bottom: 0.0,
             scale: 1.0,
         }
     }

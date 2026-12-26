@@ -47,7 +47,9 @@ pub fn edit(
         .filter(|choice| choice.is_for(state.selects))
         .collect();
     let lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
-    let mut chosen = buttons(&mut bar(ui, ctx.view.rect), &lines);
+    let mut bar = bar(ui, ctx.view.rect);
+    let mut chosen = buttons(&mut bar, &lines);
+    state.bar_bottom = bar.min_rect().bottom();
     if is_over {
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
         chosen = chosen.or(keys(ui, ctx, state, &lines));

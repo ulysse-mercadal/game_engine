@@ -58,6 +58,11 @@ impl ObjectBefore {
         first.filter_map(|it| Self::of(world, *it)).collect()
     }
 
+    /// Where it is, in the world.
+    pub fn position(&self) -> Vec3 {
+        self.parent.transform_point3(self.transform.translation)
+    }
+
     /// Its place once it is changed, from its parent.
     ///
     /// If the parent is a mirror, things turn the other way in it.
@@ -76,8 +81,7 @@ impl ObjectBefore {
                 axis,
                 angle,
             } => {
-                let position = self.parent.transform_point3(new.translation);
-                let turned = Quat::from_axis_angle(axis, angle) * (position - center);
+                let turned = Quat::from_axis_angle(axis, angle) * (self.position() - center);
                 new.translation = to_parent.transform_point3(center + turned);
                 let mirror = self.parent.matrix3.determinant().signum();
                 let axis = to_parent.transform_vector3(axis).normalize();
