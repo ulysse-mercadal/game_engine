@@ -46,6 +46,23 @@ impl Footprint {
         }
     }
 
+    /// Where a brush makes the triangles as large as the user wants.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is.
+    pub(crate) fn refined(self, place: &DabPlace) -> Zone {
+        let (center, radius) = (place.center, place.radius);
+        match self {
+            Self::Circle if place.view != Vec3::ZERO => Zone::Line {
+                point: center,
+                direction: place.view.normalize(),
+                radius,
+            },
+            _ => Zone::Ball { center, radius },
+        }
+    }
+
     /// How far a point is from the center, 1 being the border.
     ///
     /// # Arguments

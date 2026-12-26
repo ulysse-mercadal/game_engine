@@ -1,4 +1,3 @@
-use crate::SculptSurface;
 use crate::dab::DabPlace;
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
@@ -142,12 +141,10 @@ impl SculptSymmetry {
     ///
     /// # Arguments
     ///
-    /// * `surface` - The surface.
+    /// * `limits` - The lowest and the highest corner of a box around the surface.
     /// * `place` - Where the user holds the brush.
-    pub fn others(&self, surface: &SculptSurface, place: &DabPlace) -> Vec<Vec3> {
-        let sides = self
-            .sides(&self.turns(), place, surface.limits())
-            .into_iter();
+    pub fn others(&self, limits: [Vec3; 2], place: &DabPlace) -> Vec<Vec3> {
+        let sides = self.sides(&self.turns(), place, limits).into_iter();
         let others = sides.filter(|(key, _)| *key != (0, IVec3::ZERO));
         others.map(|(_, side)| place.on(&side).center).collect()
     }

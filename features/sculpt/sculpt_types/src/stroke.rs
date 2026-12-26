@@ -145,7 +145,9 @@ pub struct SculptStroke {
     /// Where the brush puts the faces, once it touched one.
     group: Option<i32>,
     texture: Option<SculptTexture>,
-    guards: Guards,
+    pub(crate) guards: Guards,
+    /// The box around all that the user sculpts, if the stroke only gets a part of it.
+    pub(crate) limits: Option<[Vec3; 2]>,
     /// The first place of the brush, until the image that follows it knows where to go.
     waiting: Option<DabPlace>,
     /// `None` if the stroke is never taken back.
@@ -169,6 +171,7 @@ impl SculptStroke {
             group: None,
             texture: None,
             guards: Guards::default(),
+            limits: None,
             waiting: None,
             before: None,
         }
@@ -261,16 +264,10 @@ impl SculptStroke {
     /// * `surface` - What the user sculpts.
     /// * `place` - Where the brush is.
     pub fn touch(&mut self, surface: &mut SculptSurface, place: DabPlace) -> SculptChange {
-        let Some(first) = self.waiting.take() else {
-            if self.has_to_wait() {
-                self.waiting = Some(place);
-                return SculptChange::default();
-            }
-            return self.touch_now(surface, place);
-        };
-        self.trace.way = (place.center - first.center).normalize_or_zero();
-        let mut changed = self.touch_now(surface, first);
-        changed.extend(self.touch_now(surface, place));
+        let mut changed = SculptChange::default();
+        for place in self.ready(place) {
+            changed.extend(self.touch_now(surface, place));
+        }
         changed
     }
 
@@ -280,10 +277,56 @@ impl SculptStroke {
     ///
     /// * `surface` - What the user sculpts.
     pub fn end(&mut self, surface: &mut SculptSurface) -> SculptChange {
-        let waiting = self.waiting.take();
-        waiting.map_or_else(SculptChange::default, |place| {
+        let left = self.left();
+        left.map_or_else(SculptChange::default, |place| {
             self.touch_now(surface, place)
         })
+    }
+
+    /// The places to touch now, once the brush goes to a new one: none while an image waits to know where to go.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the brush is.
+    pub(crate) fn ready(&mut self, place: DabPlace) -> Vec<DabPlace> {
+        let Some(first) = self.waiting.take() else {
+            if self.has_to_wait() {
+                self.waiting = Some(place);
+                return Vec::new();
+            }
+            return vec![place];
+        };
+        self.trace.way = (place.center - first.center).normalize_or_zero();
+        vec![first, place]
+    }
+
+    /// The place that still waits when the user releases the brush.
+    pub(crate) fn left(&mut self) -> Option<DabPlace> {
+        self.waiting.take()
+    }
+
+    /// The brush as hard as the user pushes it, with where it touches the surface.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the brush is.
+    pub(crate) fn pushed(&self, place: DabPlace) -> (SculptBrush, DabPlace) {
+        let place = DabPlace {
+            radius: place.radius * self.brush.pen.radius(place.pressure),
+            ..place
+        };
+        (self.brush.pushed(place.pressure), place)
+    }
+
+    /// The sides of the symmetry where a brush can touch the surface.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the brush is.
+    /// * `limits` - The box around the surface, unless the stroke already knows [the whole one](Self::limits).
+    pub(crate) fn sides_of(&self, place: &DabPlace, limits: [Vec3; 2]) -> Vec<(SideKey, Side)> {
+        let limits = self.limits.unwrap_or(limits);
+        self.brush.symmetry.sides(&self.turns, place, limits)
     }
 
     /// Whether the brush touches the surface for the first time, with an image that goes where the next one is.
@@ -299,15 +342,15 @@ impl SculptStroke {
     ///
     /// * `surface` - What the user sculpts.
     /// * `place` - Where the brush is.
-    fn touch_now(&mut self, surface: &mut SculptSurface, place: DabPlace) -> SculptChange {
+    pub(crate) fn touch_now(
+        &mut self,
+        surface: &mut SculptSurface,
+        place: DabPlace,
+    ) -> SculptChange {
         if let Some(texture) = self.texture.as_ref().filter(|_| self.trace.count == 0) {
             self.trace.on_screen = texture.size_on_screen(&place);
         }
-        let brush = self.brush.pushed(place.pressure);
-        let place = DabPlace {
-            radius: place.radius * self.brush.pen.radius(place.pressure),
-            ..place
-        };
+        let (brush, place) = self.pushed(place);
         if brush.needs_start() && self.start.is_none() {
             self.start = Some(Start {
                 positions: surface.mesh().positions().to_vec(),
@@ -409,7 +452,8 @@ impl SculptStroke {
         let guards = &mut self.guards;
         let faces = sides.iter().flat_map(|Placed { key, dab, .. }| {
             let mut faces = brush.faces(surface, dab);
-            if let Some(free) = guards.free(surface, *key, dab, Domain::Face) {
+            guards.learn(surface, *key, &dab.place, Domain::Face);
+            if let Some(free) = guards.free(*key) {
                 faces.retain(|face| free[*face as usize] > 0.0);
             }
             faces
@@ -513,8 +557,7 @@ impl SculptStroke {
         place: DabPlace,
         trace: Trace,
     ) -> Vec<Placed> {
-        let symmetry = &brush.symmetry;
-        let sides = symmetry.sides(&self.turns, &place, surface.limits());
+        let sides = self.sides_of(&place, surface.limits());
         let dabs = sides.into_iter().filter_map(|(key, side)| {
             let place = place.on(&side);
             let planes = self.planes.entry(key).or_default();
@@ -528,7 +571,7 @@ impl SculptStroke {
                 strength: brush.strength,
                 share: brush.share,
                 own: brush.own,
-                free: symmetry.free(),
+                free: brush.symmetry.free(),
             };
             Some(Placed { key, side, dab })
         });
@@ -544,13 +587,7 @@ impl SculptStroke {
     /// * `place` - Where the brush is.
     fn hold(&mut self, surface: &SculptSurface, brush: &SculptBrush, place: DabPlace) -> Vec<Held> {
         let trace = self.advance(&place);
-        let held_at = match brush.reach {
-            Reach::Below | Reach::Start => place,
-            Reach::Along => DabPlace {
-                center: place.center - place.motion,
-                ..place
-            },
-        };
+        let held_at = brush.held_at(place);
         let sides = self.sides(surface, brush, held_at, trace);
         let (start, texture) = (self.start.as_ref(), self.texture.as_ref());
         let guards = &mut self.guards;
@@ -573,12 +610,15 @@ impl SculptStroke {
                 .mask()
                 .filter(|_| !matches!(brush.mark, Some(Mark::Mask(_))));
             let laid = texture.map(|it| it.laid(side, held_at, dab.normal, trace));
-            let guarded = guards.free(surface, key, &dab, Domain::Vertex);
+            if guards.through.is_none() {
+                guards.learn(surface, key, &dab.place, Domain::Vertex);
+            }
+            let guarded = guards.free(key);
             let weights = compute(&vertices, |vertex| {
                 let index = vertex as usize;
                 let (position, normal) = (places.positions[index], normals[index]);
                 let free = mask.map_or(1.0, |mask| 1.0 - mask[index]);
-                let guarded = guarded.map_or(1.0, |all| all[index]);
+                let guarded = guarded.as_ref().map_or(1.0, |all| all[index]);
                 let weight = brush.weight(seen, position, normal) * free * guarded;
                 let laid = laid.as_ref().filter(|_| weight > 0.0);
                 let (share, relief) = laid.map_or((1.0, None), |it| it.at(position, normal));
@@ -725,6 +765,21 @@ impl SculptBrush {
         let below = surface.nearest_face(dab.place.center, dab.place.radius);
         let faces = touched.map(|(face, _)| face).chain(below);
         faces.filter(|face| is_free(*face)).collect()
+    }
+
+    /// What the brush touches: what is below it, or what is where it comes from.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where the brush is.
+    pub(crate) fn held_at(&self, place: DabPlace) -> DabPlace {
+        match self.reach {
+            Reach::Below | Reach::Start => place,
+            Reach::Along => DabPlace {
+                center: place.center - place.motion,
+                ..place
+            },
+        }
     }
 
     /// Whether the stroke has to know what the surface was.

@@ -98,7 +98,7 @@ impl Zone {
     /// # Arguments
     ///
     /// * `bounds` - The box.
-    fn touches(&self, bounds: &Bounds) -> bool {
+    pub fn touches(&self, bounds: &Bounds) -> bool {
         match *self {
             Self::Ball { center, radius } => bounds.touches(center, radius),
             Self::Line {

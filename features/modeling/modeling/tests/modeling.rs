@@ -9,7 +9,7 @@ use modeling_types::{
     Modifier, ModifierError, MoveDrawn, OwnMeshes, Places, ReadyKey, ReadyMeshes, Recipe,
     SculptLook, SculptObject, StackedModifier, describe, provide_modifier, ready_path,
 };
-use scene_types::{DrawnMeshes, Mesh, Transform};
+use scene_types::{DrawnMeshes, Mesh, MeshChange, Transform};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -538,7 +538,7 @@ impl Sculpture {
             let look = [vertex.position, vertex.normal].map(Vec3::from);
             (index, look)
         });
-        let meshes = vec![(self.name.clone(), moves.collect())];
+        let meshes = vec![(self.name.clone(), MeshChange::Moves(moves.collect()))];
         let moved = Box::new(MoveDrawn { meshes, look });
         moved.apply(self.it.world()).unwrap()
     }
