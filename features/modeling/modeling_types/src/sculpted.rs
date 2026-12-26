@@ -14,6 +14,8 @@ pub struct MeshInSculpt {
     /// It has an [`EditableMesh`](edit_mesh_types::EditableMesh).
     pub object: Option<Entity>,
     pub look: SculptLook,
+    /// The last object, that the look is about.
+    last: Option<Entity>,
 }
 
 /// What the renderer has for the object that the user sculpts.
@@ -28,24 +30,20 @@ pub enum SculptLook {
     Mesh(Arc<EditMesh>),
 }
 
-impl MeshInSculpt {
-    /// The start of a sculpture, or its end.
-    ///
-    /// # Arguments
-    ///
-    /// * `object` - What the user sculpts, or `None`.
-    pub fn new(object: Option<Entity>) -> Self {
-        Self {
-            object,
-            look: SculptLook::Unknown,
-        }
-    }
-}
+/// Shows an object as the one that the user sculpts, or none. It is still shown for a moment once this is taken back,
+/// as an editor does before each change.
+#[derive(Clone, Copy, Debug)]
+pub struct SculptObject(pub Option<Entity>);
 
-impl Command for MeshInSculpt {
+impl Command for SculptObject {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
-        let object = std::mem::replace(&mut *current(world)?, *self).object;
-        Ok(Box::new(Self::new(object)))
+        let mut current = current(world)?;
+        if self.0.is_some() && self.0 != current.last {
+            current.look = SculptLook::Unknown;
+            current.last = self.0;
+        }
+        let before = std::mem::replace(&mut current.object, self.0);
+        Ok(Box::new(Self(before)))
     }
 }
 

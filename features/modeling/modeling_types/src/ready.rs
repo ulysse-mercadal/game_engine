@@ -193,6 +193,7 @@ fn read_part(numbers: &mut Reader) -> Result<MeshPart, EditMeshError> {
         mesh: mesh.map_err(|error| EditMeshError::Damaged(error.to_string()))?,
         vertices: numbers.integers(vertices)?,
         faces: numbers.integers(indices / 3)?,
+        corners: Vec::new(),
     })
 }
 
