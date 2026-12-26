@@ -28,6 +28,7 @@ impl EditorPlugin for OverlayEditor {
             let pipeline = Pipeline::from_text(pipeline).expect("the pipeline is valid");
             registrar.provide::<ViewOverlays>(Box::new(ViewOverlay {
                 label,
+                is_shown_at_first: true,
                 pipeline: Arc::new(pipeline),
             }));
         }

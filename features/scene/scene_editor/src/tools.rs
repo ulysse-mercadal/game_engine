@@ -1,10 +1,10 @@
 //! The tools of the view, and their buttons in the toolbar.
 
-use editor_api::egui::{Key, Ui};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, tool_toggle, tr};
 use editor_api::{ActionContext, ToolbarPart, Workspace, is_shortcut_pressed};
 use engine_api::{Extension, Extensions, ResourceMap};
-use scene_editor_types::{SELECT, ToolSettings, ViewTool, ViewTools};
+use scene_editor_types::{SELECT, ToolSettings, ToolView, ViewTool, ViewTools};
 
 /// A tool of a plugin.
 pub type Item<'a> = Extension<'a, dyn ViewTool>;
@@ -30,10 +30,13 @@ impl ToolbarPart for ToolButtons {
             return;
         }
         let held = current(ctx.extensions, ctx.session, ctx.workspace);
-        let is_kept = |key: Key| {
-            let mut held = held.iter();
-            held.any(|tool| tool.call(|it| it.uses_key(key, ctx.session)) == Some(true))
+        let view = ToolView {
+            world: ctx.world,
+            selection: ctx.selection,
+            session: ctx.session,
+            extensions: ctx.extensions,
         };
+        let is_kept = |key: Key| held.as_ref().is_some_and(|tool| reads(tool, &view, key));
         let pressed = tools.iter().rposition(|tool| {
             let is_pressed = |key: Key| is_shortcut_pressed(ui, key) && !is_kept(key);
             tool.key.is_some_and(is_pressed)
@@ -51,6 +54,22 @@ impl ToolbarPart for ToolButtons {
             }
         }
     }
+}
+
+/// Whether a key without modifiers is for a tool.
+///
+/// # Arguments
+///
+/// * `tool` - The tool.
+/// * `view` - What it can read.
+/// * `key` - The key.
+pub fn reads(tool: &Item, view: &ToolView, key: Key) -> bool {
+    let shortcut = KeyboardShortcut::new(Modifiers::NONE, key);
+    let is_read = tool.call(|tool| {
+        let mut keys = tool.keys(view).into_iter();
+        tool.is_busy(view.session) || keys.any(|it| it.shortcut == shortcut)
+    });
+    is_read.unwrap_or(false)
 }
 
 /// Selecting, then what plugins add for the workspaces that share their tools.

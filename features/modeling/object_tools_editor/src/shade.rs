@@ -3,10 +3,14 @@ use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh, names};
 use editor_api::ui_kit::tr;
-use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
-use engine_api::ecs::{Component, Entity};
+use editor_api::{
+    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, WorldView,
+};
+use engine_api::ecs::{ChildOf, Component, Entity};
+use engine_api::{CommandError, DespawnAll, SetComponent};
 use mesh_tools_types::sharp_edges;
-use modeling_editor_types::{InSteps, Steps};
+use modeling_editor_types::{InSteps, NewModifier, Steps};
+use serde_json::json;
 
 /// Adds the tool.
 ///
@@ -17,7 +21,12 @@ pub fn register(registrar: &mut EditorRegistrar) {
     let angle = FieldLook::new("angle", "Angle")
         .unit("°")
         .limits(0.0, 180.0);
-    registrar.action(ActionLook::<ShadeObjects>::new("Shade").field(angle));
+    let follows = FieldLook::new("follows_shape", FOLLOWS);
+    registrar.action(
+        ActionLook::<ShadeObjects>::new("Shade")
+            .field(angle)
+            .field(follows),
+    );
 }
 
 /// How light goes from one face to the next one.
@@ -65,6 +74,9 @@ pub struct ShadeObjects {
     pub shading: Shading,
     /// The smallest angle of a sharp edge, in degrees.
     pub angle: f32,
+    /// Looks for the sharp edges again each time the shape changes, with the modifier `modifier.smooth_by_angle`. It
+    /// is only for smoothing by angle.
+    pub follows_shape: bool,
 }
 
 impl Default for ShadeObjects {
@@ -72,7 +84,8 @@ impl Default for ShadeObjects {
         Self {
             objects: Vec::new(),
             shading: Shading::default(),
-            angle: 30.0,
+            angle: USUAL_ANGLE,
+            follows_shape: false,
         }
     }
 }
@@ -91,7 +104,11 @@ impl Action for ShadeObjects {
             let mut objects = changed.into_iter();
             objects.try_for_each(|object| {
                 let stored = steps.mesh(object)?;
-                steps.replace(&stored.path, self.shaded(&stored.mesh))
+                let shaded = self.shaded(&stored.mesh);
+                if !shaded.looks_like(&stored.mesh) {
+                    steps.replace(&stored.path, shaded)?;
+                }
+                self.change_modifier(steps, object)
             })
         };
         ctx.commands.run(tr("Shade"), InSteps { objects, change });
@@ -111,11 +128,68 @@ impl ShadeObjects {
             let smooth = shaded.values_mut::<bool>(Domain::Face, names::SMOOTH);
             smooth.fill(self.shading != Shading::Flat);
             if self.shading == Shading::SmoothByAngle {
-                let sharp = sharp_edges(mesh, self.angle.to_radians());
+                let sharp = match self.follows_shape {
+                    true => vec![false; mesh.count(Domain::Edge)],
+                    false => sharp_edges(mesh, self.angle.to_radians()),
+                };
                 let marks = shaded.values_mut::<bool>(Domain::Edge, names::SHARP);
                 marks.copy_from_slice(&sharp);
             }
         });
         shaded
     }
+
+    /// Gives the modifier to an object, or takes it back.
+    ///
+    /// # Arguments
+    ///
+    /// * `steps` - What makes the changes.
+    /// * `object` - The object.
+    fn change_modifier(&self, steps: &mut Steps, object: Entity) -> Result<(), CommandError> {
+        let known = modifier(WorldView::new(steps.world), object);
+        let is_wanted = self.follows_shape && self.shading == Shading::SmoothByAngle;
+        let settings = json!({ "angle": self.angle.to_radians() });
+        match known {
+            Some(known) if is_wanted => {
+                steps.run(SetComponent {
+                    entity: known,
+                    component: MODIFIER.to_owned(),
+                    value: settings,
+                })?;
+            }
+            Some(known) => {
+                steps.run(DespawnAll(vec![known]))?;
+            }
+            None if is_wanted => {
+                let modifier = NewModifier {
+                    name: tr("Smooth by angle").to_owned(),
+                    component: MODIFIER,
+                    settings,
+                };
+                steps.add_modifier(object, modifier, false)?;
+            }
+            None => {}
+        }
+        Ok(())
+    }
+}
+
+/// What the user reads for the choice to look for the sharp edges again.
+pub const FOLLOWS: &str = "Redo when the shape changes";
+
+/// The component of the modifier that looks for the sharp edges.
+pub const MODIFIER: &str = "modifier.smooth_by_angle";
+
+/// The smallest angle of a sharp edge until the user chooses another one, in degrees.
+pub const USUAL_ANGLE: f32 = 30.0;
+
+/// The modifier of an object that looks for its sharp edges. `None` if it has none.
+///
+/// # Arguments
+///
+/// * `world` - Where the object is.
+/// * `object` - The object.
+pub fn modifier(world: WorldView, object: Entity) -> Option<Entity> {
+    let mut children = world.sources::<ChildOf>(object).iter().copied();
+    children.find(|child| world.components_of(*child).contains(&MODIFIER))
 }

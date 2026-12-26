@@ -1,5 +1,5 @@
 use crate::Projection;
-use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Response, Ui};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton, Pos2, Response, Ui};
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, Selection, WorldView};
 use engine_api::ecs::{Entity, Resource};
@@ -35,15 +35,15 @@ pub trait ViewTool: Send + Sync {
         None
     }
 
-    /// Whether the view must leave a key to the tool.
+    /// Every key that the tool reads over the view now, except during a gesture. The view and the
+    /// other tools leave them to it. A key must be there once.
     ///
     /// # Arguments
     ///
-    /// * `key` - The key.
-    /// * `session` - What the editor remembers.
-    fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
-        _ = (key, session);
-        false
+    /// * `ctx` - What the tool can read.
+    fn keys(&self, ctx: &ToolView) -> Vec<ToolKey> {
+        _ = ctx;
+        Vec::new()
     }
 
     /// Whether the view must not turn or slide when the user drags with a button. It is asked when
@@ -97,11 +97,41 @@ pub trait ViewTool: Send + Sync {
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool;
 }
 
+/// The keys that show what is selected, over the view. A tool can take the first one.
+pub const FOCUS: [Key; 2] = [Key::F, Key::Period];
+/// The key that opens the list of the ways to draw, over the view.
+pub const RENDER: Key = Key::Z;
+
+/// A key that a tool reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolKey {
+    pub shortcut: KeyboardShortcut,
+    /// What it does, in English.
+    pub label: &'static str,
+}
+
+impl ToolKey {
+    /// A key that a tool reads.
+    ///
+    /// # Arguments
+    ///
+    /// * `modifiers` - The ones to hold.
+    /// * `key` - The one to press.
+    /// * `label` - What it does, in English.
+    pub const fn new(modifiers: Modifiers, key: Key, label: &'static str) -> Self {
+        Self {
+            shortcut: KeyboardShortcut::new(modifiers, key),
+            label,
+        }
+    }
+}
+
 /// What a tool can look at before the image is drawn.
 pub struct ToolView<'a> {
     pub world: WorldView<'a>,
     pub selection: &'a Selection,
     pub session: &'a ResourceMap,
+    pub extensions: &'a Extensions,
 }
 
 /// Everything a tool has access to.

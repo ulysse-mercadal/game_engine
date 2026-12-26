@@ -197,6 +197,14 @@ pub fn shortcut_text(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
 }
 
 impl Editor {
+    /// The shortcuts of the menus, with what the user reads there for each one.
+    pub fn menu_shortcuts(&mut self) -> Vec<(KeyboardShortcut, String)> {
+        let menus = self.menus().into_iter().flat_map(|menu| menu.lines);
+        let items = menus.filter_map(Line::item);
+        let shortcuts = items.filter_map(|item| Some((item.shortcut?, item.label)));
+        shortcuts.collect()
+    }
+
     pub(crate) fn menus(&mut self) -> Vec<Menu> {
         vec![
             self.file_menu(),
