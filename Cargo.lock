@@ -1225,6 +1225,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "corrective_smooth_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "corrective_smooth_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "cpufeatures"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1730,6 +1752,8 @@ dependencies = [
  "cast_modifier",
  "cast_modifier_editor",
  "chrono",
+ "corrective_smooth_modifier",
+ "corrective_smooth_modifier_editor",
  "curve_modifiers",
  "cut_tools_editor",
  "debug_view",
@@ -1751,6 +1775,8 @@ dependencies = [
  "engine",
  "engine_api",
  "forward",
+ "free_deform_modifier",
+ "free_deform_modifier_editor",
  "gamepads",
  "gizmo_editor",
  "glam",
@@ -1818,6 +1844,8 @@ dependencies = [
  "sha2",
  "shader_pass",
  "shadow",
+ "shrinkwrap_modifier",
+ "shrinkwrap_modifier_editor",
  "skeleton",
  "skeleton_editor",
  "skeleton_types",
@@ -1828,6 +1856,8 @@ dependencies = [
  "stats_editor",
  "subdivision_modifier",
  "subdivision_modifier_editor",
+ "surface_smooth_modifier",
+ "surface_smooth_modifier_editor",
  "sys-locale",
  "tempfile",
  "thiserror 2.0.24",
@@ -1837,6 +1867,10 @@ dependencies = [
  "uv",
  "uv_editor",
  "uv_types",
+ "warp_modifier",
+ "warp_modifier_editor",
+ "wave_modifier",
+ "wave_modifier_editor",
  "weighted_normals_modifier",
  "weighted_normals_modifier_editor",
  "weld_modifier",
@@ -2387,6 +2421,28 @@ dependencies = [
  "serde",
  "shader_pass",
  "shadow",
+]
+
+[[package]]
+name = "free_deform_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "free_deform_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -3926,6 +3982,7 @@ dependencies = [
  "engine_api",
  "glam",
  "mesh_testing",
+ "mesh_tools_types",
  "modeling_types",
 ]
 
@@ -5119,6 +5176,7 @@ dependencies = [
  "engine_api",
  "glam",
  "mesh_testing",
+ "mesh_tools_types",
  "modeling_types",
  "scene_types",
  "skeleton_types",
@@ -5500,6 +5558,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "shrinkwrap_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "shrinkwrap_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5837,6 +5917,28 @@ dependencies = [
 
 [[package]]
 name = "subdivision_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
+name = "surface_smooth_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "surface_smooth_modifier_editor"
 version = "0.1.0"
 dependencies = [
  "editor_api",
@@ -6439,6 +6541,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "warp_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "warp_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "wasm-bindgen"
 version = "0.2.130"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6491,6 +6615,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wave_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "wave_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]

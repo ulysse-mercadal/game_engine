@@ -1,6 +1,6 @@
-use crate::heat::Surface;
 use edit_mesh_types::{Domain, EditMesh, EditMeshError, Weight, Weights};
 use glam::{Affine3A, Vec3};
+use mesh_tools_types::Surface;
 use std::num::NonZero;
 use std::thread;
 

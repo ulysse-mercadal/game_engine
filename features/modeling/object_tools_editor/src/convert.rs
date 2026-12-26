@@ -68,7 +68,7 @@ fn convert(steps: &mut Steps, object: Entity) -> Result<(), CommandError> {
     for modifier in &modifiers {
         let step = ModifierStep::read(steps.world, &extensions, object, *modifier);
         if let Some(step) = step {
-            mesh = step.apply(&mesh).unwrap_or(mesh);
+            mesh = step.apply(&mesh, &stored.mesh).unwrap_or(mesh);
         }
     }
     drop(extensions);

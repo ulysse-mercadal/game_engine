@@ -1,3 +1,5 @@
+use editor_api::FieldLook;
+
 engine_api::extension_point! {
     /// How the modifiers are listed.
     pub ModifierLooks("modeling.modifier_looks"): ModifierLook
@@ -18,4 +20,15 @@ impl ModifierLook {
     pub const GENERATE: &str = "Generate";
     /// Moves the vertices.
     pub const DEFORM: &str = "Deform";
+}
+
+/// How the kinds of `Fade` are shown, for the field `fade` of a modifier.
+pub fn fade_field() -> FieldLook {
+    FieldLook::new("fade", "Falloff").variants(&[
+        ("Smooth", "Smooth curve"),
+        ("Round", "Round curve"),
+        ("Linear", "Linear"),
+        ("Sharp", "Sharp curve"),
+        ("Constant", "Constant"),
+    ])
 }

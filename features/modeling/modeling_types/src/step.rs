@@ -161,13 +161,19 @@ impl ModifierStep {
     /// # Arguments
     ///
     /// * `mesh` - The one that comes out of the modifier before.
+    /// * `edited` - The one that the user edits, before any modifier.
     ///
     /// # Errors
     ///
     /// Fails if the modifier refuses the mesh, if it panics, or if it puts a vertex too far to
     /// be counted: a file with it could not be opened again.
-    pub fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
-        let result = self.kind.call(|_| self.settings.apply(mesh, &self.places));
+    pub fn apply(
+        &self,
+        mesh: &EditMesh,
+        edited: &Arc<EditMesh>,
+    ) -> Result<EditMesh, ModifierError> {
+        let places = self.places.clone().with_edited(edited.clone());
+        let result = self.kind.call(|_| self.settings.apply(mesh, &places));
         let stopped = || Err(ModifierError::new("the modifier stopped working"));
         let mesh = result.unwrap_or_else(stopped)?;
         match mesh.positions().iter().all(|place| place.is_finite()) {

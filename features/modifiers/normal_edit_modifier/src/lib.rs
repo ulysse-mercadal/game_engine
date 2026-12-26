@@ -5,6 +5,7 @@ use edit_mesh_types::{EditMesh, Topology};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
+use mesh_tools_types::group_weights;
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -101,8 +102,7 @@ impl Modifier for EditNormals {
         }
         let point = point.unwrap_or_default();
         let topology = Topology::new(mesh);
-        let weights = mesh.weights();
-        let group = weights.group(&self.group);
+        let weights = group_weights(mesh, &self.group);
         let strength = self.strength.clamp(0.0, 1.0);
         let (middle, half) = bounds(mesh);
         let old = mesh.corner_normals(&topology);
@@ -116,7 +116,7 @@ impl Modifier for EditNormals {
                 .mixing
                 .mix(old, new.normalize_or(old))
                 .normalize_or(old);
-            let weight = group.map_or(1.0, |group| weights.value(vertex, group));
+            let weight = weights[vertex as usize];
             (
                 corner,
                 Some(old.lerp(new, strength * weight).normalize_or(old)),

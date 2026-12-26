@@ -6,7 +6,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3, Vec3};
-use mesh_tools_types::{Nearest, smooth, smooth_in_place, thickness_directions};
+use mesh_tools_types::{Fade, Nearest, smooth, smooth_in_place, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::BinaryHeap;
 
@@ -37,8 +37,7 @@ impl Spread {
             if hidden.is_some_and(|hidden| hidden[vertex]) {
                 return 0.0;
             }
-            let near = (1.0 - distance / self.radius).clamp(0.0, 1.0);
-            near * near * (3.0 - 2.0 * near)
+            Fade::Smooth.at(distance, self.radius)
         });
         weights.collect()
     }
