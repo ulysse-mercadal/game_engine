@@ -90,6 +90,7 @@ impl Extractor for ExtractMeshes {
             entities: objects.entities.clone(),
             bounds: objects.bounds.clone(),
             levels,
+            blended: blended(eye.as_ref(), &objects.bounds, &batches),
             batches,
             uploads,
         });
@@ -119,6 +120,31 @@ fn leave_hidden_out(depths: Option<&Depths>, bounds: &[Sphere], batches: &mut [B
         drawn += count;
     }
     drawn
+}
+
+/// What to draw over the rest because it is seen through, from the furthest to the closest: the place of its batch, and its instance.
+///
+/// # Arguments
+///
+/// * `eye` - Where the scene is seen from.
+/// * `bounds` - Around every instance.
+/// * `batches` - What the eye may see.
+fn blended(eye: Option<&Viewpoint>, bounds: &[Sphere], batches: &[Batch]) -> Vec<(usize, u32)> {
+    let Some(to_eye) = eye.map(Viewpoint::to_eye) else {
+        return Vec::new();
+    };
+    let found = batches.iter().enumerate().filter(|(_, it)| it.is_blended());
+    let found = found.flat_map(|(index, batch)| {
+        let instances = batch.shown.iter().cloned().flatten();
+        instances.map(move |instance| (index, instance))
+    });
+    let mut found: Vec<_> = found.collect();
+    let height = |(_, instance): &(usize, u32)| {
+        let center = bounds[*instance as usize].center;
+        to_eye.transform_point3(center).z
+    };
+    found.sort_by(|a, b| height(a).total_cmp(&height(b)));
+    found
 }
 
 /// Which version of its mesh each instance shows. The last ones are left out if they show the whole one.

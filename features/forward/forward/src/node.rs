@@ -102,9 +102,9 @@ impl RenderNode for ForwardNode {
         });
         if let Some((meshes, frame)) = scene {
             pass.set_bind_group(0, &frame, &[]);
-            gpu.pipelines
-                .meshes
-                .draw_all(&mut pass, meshes, context.counts);
+            let Pipelines { solid, blended, .. } = &gpu.pipelines;
+            solid.draw_solid(&mut pass, meshes, context.counts);
+            blended.draw_blended(&mut pass, meshes, context.counts);
         }
     }
 }

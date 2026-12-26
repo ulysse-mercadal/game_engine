@@ -563,8 +563,8 @@ An entity with the component `Model` gets the content of a file as children. Mes
 materials and images become assets, read again each time the game starts. Another path
 replaces the children, with the changes made to them. The `import`
 plugin does it, and each format is another plugin that fills its extension point.
-`gltf_import` reads `.gltf` and `.glb` files. Animations, transparency and spot lights
-are not supported yet, and are reported as warnings.
+`gltf_import` reads `.gltf` and `.glb` files. Spot lights are not supported yet, and are
+reported as warnings.
 
 To see a model with the default pipeline, without a window:
 

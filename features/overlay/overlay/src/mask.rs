@@ -66,6 +66,7 @@ impl RenderNode for MaskNode {
                 fragment: "fragment",
                 targets: &[Some(target)],
                 depth: None,
+                is_back_first: false,
             };
             MeshPipelines::new(device, &pass)
         };
