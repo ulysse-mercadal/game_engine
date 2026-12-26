@@ -91,6 +91,7 @@ fn several_planes_make_every_corner_follow() {
             z: true,
             ..across_x()
         },
+        ..PushAlongNormals::default()
     };
     let pushed = push.apply(&mesh).unwrap();
     let corner = pushed.positions().iter().map(|place| place.abs());

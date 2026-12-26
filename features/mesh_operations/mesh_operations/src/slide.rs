@@ -108,7 +108,11 @@ impl Operation for SlideVertices {
         let held = selection.elements(Domain::Vertex);
         let held = held.min_by(|a, b| away(a).total_cmp(&away(b)));
         let way = held.and_then(|vertex| next.edge(mesh, &topology, vertex));
-        let slide = way.map_or(0.0, |(_, way)| gesture.share_of(way).clamp(0.0, 1.0));
+        let slide = way.map_or(0.0, |(_, way)| gesture.share_of(way));
+        let slide = match self.stays_on_edge {
+            true => slide.clamp(0.0, 1.0),
+            false => slide,
+        };
         Self {
             slide: gesture.typed.unwrap_or(slide),
             ..next

@@ -146,6 +146,13 @@ fn vertices_slide_on_the_edge_that_is_chosen() {
         ..far
     };
     assert_eq!(past.apply(&mesh).unwrap().position(4).x, 4.0);
+    let gesture = Gesture {
+        start: mesh.position(4),
+        moved: Vec3::X * 2.5,
+        ..Gesture::default()
+    };
+    assert_eq!(slide.follow(&mesh, &gesture).slide, 1.0);
+    assert!((past.follow(&mesh, &gesture).slide - 2.5).abs() < 1e-5);
 }
 
 #[test]
