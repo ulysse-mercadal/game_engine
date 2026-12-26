@@ -1,7 +1,7 @@
 //! Sculpting through the levels of a mesh.
 
 use edit_mesh_types::{Domain, EditMesh, names};
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use mesh_levels_types::with_level_count;
 use mesh_testing::{cube, grid};
 use modeling_types::{Modifier, ModifierError, Places};
@@ -118,4 +118,38 @@ fn too_many_faces_are_refused() {
     let error = Multiresolution::new(0, 7).to_sculpt(&mesh).unwrap_err();
     assert_eq!(error, ModifierError::too_large());
     assert!(Multiresolution::new(0, 2).to_sculpt(&mesh).is_ok());
+}
+
+/// Everything becomes the same at a coarse level, where the points between the vertices were already there.
+#[test]
+fn what_is_painted_on_a_coarse_level_stays_between_nothing_and_all() {
+    for (level, goal) in [(0, 1.0), (1, 1.0), (0, 0.0), (1, 0.0)] {
+        let mesh = with_level_count(&cube(), 2);
+        let [coarse, fine] = [level, 2].map(|level| Multiresolution::new(0, level));
+        let below = coarse.to_sculpt(&mesh).unwrap().count(Domain::Vertex);
+        let mut painted = fine.to_sculpt(&mesh).unwrap();
+        let mask = (0..painted.count(Domain::Vertex)).map(|vertex| {
+            let is_below = vertex < below;
+            if is_below { 1.0 - goal } else { goal }
+        });
+        let mask: Vec<f32> = mask.collect();
+        let colors: Vec<_> = mask.iter().map(|cover| Vec4::splat(*cover)).collect();
+        let stored = painted.set_values(Domain::Vertex, names::COLOR, colors);
+        stored.unwrap();
+        let stored = painted.set_values(Domain::Vertex, names::MASK, mask);
+        stored.unwrap();
+        let mesh = fine.sculpted(&mesh, &painted).unwrap();
+        let mut painted = coarse.to_sculpt(&mesh).unwrap();
+        let mask = painted.values_mut::<f32>(Domain::Vertex, names::MASK);
+        mask.fill(goal);
+        let colors = painted.values_mut::<Vec4>(Domain::Vertex, names::COLOR);
+        colors.fill(Vec4::splat(goal));
+        let mesh = coarse.sculpted(&mesh, &painted).unwrap();
+        let shown = fine.to_sculpt(&mesh).unwrap();
+        let mask = shown.values::<f32>(Domain::Vertex, names::MASK).unwrap();
+        assert!(mask.iter().all(|it| *it == goal), "{level}: {mask:?}");
+        let colors = shown.values::<Vec4>(Domain::Vertex, names::COLOR);
+        let mut colors = colors.unwrap().iter();
+        assert!(colors.all(|it| *it == Vec4::splat(goal)), "{level}");
+    }
 }

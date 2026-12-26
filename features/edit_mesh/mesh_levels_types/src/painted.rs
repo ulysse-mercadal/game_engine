@@ -8,10 +8,23 @@ use std::ops::{Add, Mul, Sub};
 trait Smooth:
     AttributeValue + PartialEq + Add<Output = Self> + Sub<Output = Self> + Mul<f32, Output = Self>
 {
+    /// The closest value that something painted can have.
+    fn bounded(self) -> Self;
 }
 
-impl Smooth for f32 {}
-impl Smooth for Vec4 {}
+impl Smooth for f32 {
+    fn bounded(self) -> Self {
+        self.clamp(0.0, 1.0)
+    }
+}
+
+/// A color that is multiplied by how much it covers, which is then the most that it has of each light.
+impl Smooth for Vec4 {
+    fn bounded(self) -> Self {
+        let cover = self.w.clamp(0.0, 1.0);
+        self.clamp(Self::ZERO, Self::splat(cover))
+    }
+}
 
 /// Puts what is painted on details on the mesh of a level. A mesh without anything painted keeps what its faces have.
 ///
@@ -199,11 +212,25 @@ fn keep_points<T: Smooth>(
                 return true;
             }
             let change = stretched(&change, level, count);
-            old.iter().zip(change).map(|(old, it)| *old + it).collect()
+            changed(old, change)
         }
     };
     relief.paint(Domain::Vertex, name, Some(painted));
     true
+}
+
+/// Some numbers once they changed. What was already close to a limit stops there.
+///
+/// # Arguments
+///
+/// * `old` - The numbers.
+/// * `change` - What is added to each of them.
+fn changed<T: Smooth>(old: &[T], change: Vec<T>) -> Vec<T> {
+    let new = old
+        .iter()
+        .zip(change)
+        .map(|(old, it)| (*old + it).bounded());
+    new.collect()
 }
 
 /// Keeps what the faces of a level have. The small faces of those that changed all take the new value. Returns whether there
@@ -503,8 +530,8 @@ fn keep_base<T: Smooth>(relief: &mut Relief, meshes: [&EditMesh; 2], name: &str)
     let change = |vertex: u32| after[vertex as usize] - before[vertex as usize];
     let change: Vec<_> = first_points(meshes[0], change);
     let change = stretched(&change, 1, relief.level_count());
-    let painted = painted.iter().zip(change).map(|(old, it)| *old + it);
-    relief.paint(Domain::Vertex, name, Some(painted.collect()));
+    let painted = changed(painted, change);
+    relief.paint(Domain::Vertex, name, Some(painted));
 }
 
 /// The numbers of the points of the first level, between those of the vertices.
