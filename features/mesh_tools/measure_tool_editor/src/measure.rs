@@ -1,4 +1,4 @@
-use crate::ruler::{Part, Ruler, Rulers, length};
+use crate::ruler::{HeldPart, Part, Ruler, Rulers, length};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
@@ -39,7 +39,7 @@ impl MeshTool for MeasureTool {
     }
 }
 
-/// Moves what the user holds until they release the mouse.
+/// Moves what the user holds until they release the mouse. A click only chooses the ruler.
 ///
 /// # Arguments
 ///
@@ -48,22 +48,30 @@ impl MeshTool for MeasureTool {
 /// * `rulers` - The rulers.
 /// * `pointer` - Where the mouse is.
 fn follow(ui: &Ui, ctx: &MeshToolContext, rulers: &mut Rulers, pointer: Pos2) -> ToolStep {
-    let held = rulers.held.zip(rulers.chosen);
-    let ruler = held.and_then(|(part, index)| Some((part, rulers.all.get_mut(index)?)));
-    let Some((part, ruler)) = ruler else {
-        rulers.held = None;
+    const SHORTEST: f32 = 4.0;
+    let held = rulers.held.take().zip(rulers.chosen);
+    let ruler = held.and_then(|(held, index)| Some((held, rulers.all.get_mut(index)?)));
+    let Some((mut held, ruler)) = ruler else {
         return ToolStep::Done;
     };
-    if let Some(place) = aim(ui, ctx, pointer, ruler.place(part)) {
-        ruler.move_part(part, place);
+    held.pressed = held
+        .pressed
+        .filter(|pressed| pressed.distance(pointer) < SHORTEST);
+    if held.pressed.is_none()
+        && let Some(place) = aim(ui, ctx, pointer, ruler.place(held.part))
+    {
+        ruler.move_part(held.part, place);
     }
-    if ui.input(|input| input.pointer.primary_down()) {
+    let is_given_up =
+        ui.input(|input| input.key_pressed(Key::Escape) || input.pointer.secondary_pressed());
+    if !is_given_up && ui.input(|input| input.pointer.primary_down()) {
+        rulers.held = Some(held);
         return ToolStep::Busy;
     }
-    let is_empty = ruler.ends[0] == ruler.ends[1];
-    rulers.held = None;
-    if is_empty {
-        remove_chosen(rulers);
+    match held.before {
+        Some(before) if is_given_up => *ruler = before,
+        None if is_given_up || ruler.ends[0] == ruler.ends[1] => remove_chosen(rulers),
+        _ => {}
     }
     ToolStep::Done
 }
@@ -77,7 +85,7 @@ fn follow(ui: &Ui, ctx: &MeshToolContext, rulers: &mut Rulers, pointer: Pos2) ->
 /// * `ctx` - Where the user works.
 /// * `rulers` - The rulers.
 fn wait(ui: &Ui, ctx: &mut MeshToolContext, rulers: &mut Rulers) -> ToolStep {
-    if rulers.chosen.is_some() && ctx.tool.view.contains_pointer() && is_removed(ui, ctx) {
+    if rulers.chosen.is_some() && is_removed(ui, ctx) {
         remove_chosen(rulers);
         return ToolStep::Done;
     }
@@ -86,7 +94,11 @@ fn wait(ui: &Ui, ctx: &mut MeshToolContext, rulers: &mut Rulers) -> ToolStep {
     };
     if let Some((index, part)) = under(ctx.tool, rulers, pointer) {
         rulers.chosen = Some(index);
-        rulers.held = Some(part);
+        rulers.held = Some(HeldPart {
+            part,
+            pressed: Some(pointer),
+            before: rulers.all.get(index).copied(),
+        });
         return ToolStep::Busy;
     }
     let depth = ctx
@@ -101,7 +113,11 @@ fn wait(ui: &Ui, ctx: &mut MeshToolContext, rulers: &mut Rulers) -> ToolStep {
         bend: None,
     });
     rulers.chosen = Some(rulers.all.len() - 1);
-    rulers.held = Some(Part::End);
+    rulers.held = Some(HeldPart {
+        part: Part::End,
+        pressed: Some(pointer),
+        before: None,
+    });
     ToolStep::Busy
 }
 
@@ -113,11 +129,11 @@ fn wait(ui: &Ui, ctx: &mut MeshToolContext, rulers: &mut Rulers) -> ToolStep {
 /// * `ctx` - Where the user works.
 fn is_removed(ui: &Ui, ctx: &mut MeshToolContext) -> bool {
     let keys = [Key::Delete, Key::X];
-    for key in keys {
+    for key in keys.into_iter().filter(|_| ctx.has_keys) {
         let shortcut = KeyboardShortcut::new(Modifiers::NONE, key);
         ctx.tool.commands.hold_shortcut(shortcut);
     }
-    ui.input(|input| keys.into_iter().any(|key| input.key_pressed(key)))
+    keys.into_iter().any(|key| ctx.is_pressed(ui, key))
 }
 
 /// Removes the last ruler that the user touched.

@@ -1,9 +1,10 @@
-use crate::WorkOn;
+use crate::{Operate, WorkOn};
 use edit_mesh_types::{Domain, EditMesh};
-use editor_api::egui::{KeyboardShortcut, Pos2, Ui};
+use editor_api::ActionSettings;
+use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
 use editor_api::ui_kit::{Icon, Theme, is_pressed_on};
 use engine_api::ResourceMap;
-use engine_api::ecs::{Entity, Resource};
+use engine_api::ecs::{Entity, Resource, Value};
 use glam::{Affine3A, Vec3};
 use scene_editor_types::{ToolContext, view_hint};
 use std::sync::Arc;
@@ -29,7 +30,8 @@ pub trait MeshTool: Send + Sync {
     /// * `ctx` - What the tool can read and change.
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep;
 
-    /// Forgets what the user started, when they take another tool.
+    /// Forgets what the user started, when they take another tool. What they started before leaving the
+    /// workspace goes on when they come back.
     ///
     /// # Arguments
     ///
@@ -134,6 +136,8 @@ pub struct MeshToolContext<'a, 'b> {
     pub tool: &'a mut ToolContext<'b>,
     /// The mesh that the user changes. `None` if they work on whole objects.
     pub edited: Option<MeshInView<'a>>,
+    /// Whether the keys are for the view: the mouse is over it, and the user does not write.
+    pub has_keys: bool,
 }
 
 impl MeshToolContext<'_, '_> {
@@ -147,13 +151,23 @@ impl MeshToolContext<'_, '_> {
     pub fn press(&self, ui: &Ui, is_busy: bool) -> Option<Pos2> {
         let view = self.tool.view;
         let pressed = ui.input(|input| {
-            let is_pressed = input.pointer.primary_pressed() && !input.modifiers.alt;
+            let is_pressed = input.pointer.primary_pressed() && (is_busy || !input.modifiers.alt);
             input.pointer.interact_pos().filter(|_| is_pressed)
         });
         pressed.filter(|place| match is_busy {
             true => view.rect.contains(*place),
             false => is_pressed_on(ui, view, *place),
         })
+    }
+
+    /// Whether the user just pressed a key for the tool, without others.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `key` - The key.
+    pub fn is_pressed(&self, ui: &Ui, key: Key) -> bool {
+        self.has_keys && ui.input(|input| input.modifiers.is_none() && input.key_pressed(key))
     }
 
     /// Tells what the user can do, at the bottom of the view.
@@ -218,6 +232,21 @@ pub struct Aimed {
 impl MeshInView<'_> {
     /// How close to the mouse something has to be to hold it, in points of the screen.
     pub const REACH: f32 = 9.0;
+
+    /// What changes the mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The operation.
+    /// * `settings` - Its settings.
+    pub fn operate(&self, kind: &str, settings: Value) -> Operate {
+        Operate {
+            object: Some(self.object),
+            kind: kind.to_owned(),
+            settings: ActionSettings(settings),
+            ..Operate::default()
+        }
+    }
 
     /// Where a point of the mesh is on the screen. `None` if it is behind the eye.
     ///

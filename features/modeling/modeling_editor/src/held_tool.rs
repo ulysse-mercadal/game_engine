@@ -3,7 +3,7 @@
 use crate::keys;
 use crate::pick::Picker;
 use crate::state::{Edited, Modeling};
-use editor_api::egui::{Align, Frame, Key, Layout, Rect, Ui, UiBuilder, pos2};
+use editor_api::egui::{Align, Frame, Key, Layout, Rect, Ui, UiBuilder, pos2, vec2};
 use editor_api::ui_kit::{Theme, tool_toggle, tr};
 use engine_api::{Extensions, ResourceMap};
 use modeling_editor_types::{
@@ -13,6 +13,8 @@ use scene_editor_types::ToolContext;
 
 /// Between the buttons at the top of the view and those of the tools.
 const SPACE: f32 = 8.0;
+/// The height of what tells how to use a tool, at the bottom of the view.
+const HINT: f32 = 50.0;
 
 /// The tools for what the user changes, in order.
 ///
@@ -60,10 +62,16 @@ pub fn use_tools(
     if !looks.iter().any(|look| Some(look.id) == held.id) {
         held = HeldTool::default();
     }
+    if state.places_cursor && held.id == old.id {
+        held = HeldTool::default();
+    }
+    state.places_cursor &= held.id.is_none();
     if held.id != old.id {
         leave(ctx.extensions, ctx.session, old);
     }
-    let step = held.id.and_then(|id| run(ui, ctx, state, edited, id));
+    let step = held
+        .id
+        .and_then(|id| run(ui, ctx, state, edited, id, is_over));
     state.is_tool_busy = step == Some(ToolStep::Busy);
     let is_left = step == Some(ToolStep::Done) && held.is_for_once;
     let is_stopped =
@@ -98,6 +106,7 @@ fn choose(
 ) -> HeldTool {
     let mut place = ctx.view.rect;
     place.min = pos2(place.left() + 10.0, top);
+    place.max.y -= HINT;
     let clicked = buttons(ui, place, looks, held);
     if clicked.is_some() {
         return HeldTool {
@@ -122,7 +131,7 @@ fn choose(
     }
 }
 
-/// A column with a button for each tool. Returns the one that the user clicks.
+/// A column with a button for each tool, or several in a small view. Returns the one that the user clicks.
 ///
 /// # Arguments
 ///
@@ -136,12 +145,12 @@ fn buttons(
     looks: &[MeshToolLook],
     held: HeldTool,
 ) -> Option<&'static str> {
-    let layout = Layout::top_down(Align::Min);
+    let layout = Layout::top_down(Align::Min).with_main_wrap(true);
     let mut column = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
     let mut clicked = None;
     let frame = Frame::new().fill(Theme::of(ui).panel).corner_radius(8);
     frame.inner_margin(2).show(&mut column, |ui| {
-        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         for look in looks {
             let name = tr(look.label);
             let help = match keys::name(ui, &look.shortcuts) {
@@ -166,12 +175,14 @@ fn buttons(
 /// * `state` - What the user is doing.
 /// * `edited` - The mesh that they change, if they do.
 /// * `id` - The tool.
+/// * `has_keys` - Whether the keys are for the view.
 fn run(
     ui: &mut Ui,
     ctx: &mut ToolContext,
     state: &mut Modeling,
     edited: Option<&Edited>,
     id: &str,
+    has_keys: bool,
 ) -> Option<ToolStep> {
     let mut tools = ctx.extensions.get::<MeshTools>();
     let tool = tools.find(|tool| tool.call(|tool| tool.look().id == id) == Some(true))?;
@@ -186,7 +197,11 @@ fn run(
             place: edited.place,
             sight: picker,
         });
-    let mut ctx = MeshToolContext { tool: ctx, edited };
+    let mut ctx = MeshToolContext {
+        tool: ctx,
+        edited,
+        has_keys,
+    };
     tool.call(|tool| tool.ui(ui, &mut ctx))
 }
 

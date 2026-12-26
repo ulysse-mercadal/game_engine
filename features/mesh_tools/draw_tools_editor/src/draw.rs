@@ -1,17 +1,14 @@
 use crate::shape::Shape;
 use crate::work_plane::WorkPlane;
-use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, Pos2, Ui};
 use editor_api::ui_kit::tr;
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
-use glam::{Affine3A, EulerRot, Vec3};
-use modeling_editor_types::{
-    AddMesh, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolStep,
-};
+use glam::{Affine3A, EulerRot, Mat3, Vec3};
+use modeling_editor_types::{AddMesh, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep};
 use scene_editor_types::{ToolContext, ToolSettings};
 use scene_types::Transform;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// Draws a shape: the user drags its base, then moves the mouse for its height.
 pub struct DrawTool(pub &'static Shape);
@@ -120,16 +117,15 @@ impl DrawTool {
     /// * `ctx` - Where the user works.
     /// * `place` - From the box of one meter that the shape fills to the world.
     fn add(&self, ctx: &mut MeshToolContext, place: Affine3A) {
-        let kind = self.0.kind.to_owned();
         match &ctx.edited {
             Some(edited) => {
-                let action = add_to(edited, kind, place);
+                let action = edited.operate(self.0.kind, placement(&edited.place, place));
                 ctx.tool.commands.act(&action);
             }
             None => {
                 let (scale, rotation, translation) = place.to_scale_rotation_translation();
                 let action = AddMesh {
-                    kind,
+                    kind: self.0.kind.to_owned(),
                     transform: Transform {
                         translation,
                         rotation,
@@ -143,25 +139,21 @@ impl DrawTool {
     }
 }
 
-/// What adds a shape to a mesh.
+/// The settings that add a shape to a mesh, for it to be in the world as it was drawn.
 ///
 /// # Arguments
 ///
-/// * `edited` - The mesh.
-/// * `kind` - The operation that adds the shape.
+/// * `object` - Where the object of the mesh is.
 /// * `place` - From the box of one meter that the shape fills to the world.
-fn add_to(edited: &MeshInView, kind: String, place: Affine3A) -> Operate {
-    let place = edited.place.inverse() * place;
+fn placement(object: &Affine3A, place: Affine3A) -> Value {
     let (scale, turn, center) = place.to_scale_rotation_translation();
     let (z, y, x) = turn.to_euler(EulerRot::ZYX);
-    let turn = Vec3::new(x, y, z).map(f32::to_degrees);
-    let settings = json!({ "at": { "center": center, "turn": turn, "scale": scale } });
-    Operate {
-        object: Some(edited.object),
-        kind,
-        settings: ActionSettings(settings),
-        ..Operate::default()
-    }
+    json!({ "at": {
+        "center": object.inverse().transform_point3(center),
+        "turn": Vec3::new(x, y, z).map(f32::to_degrees),
+        "scale": scale,
+        "stretch": Mat3::from(object.matrix3),
+    } })
 }
 
 impl Drawn {

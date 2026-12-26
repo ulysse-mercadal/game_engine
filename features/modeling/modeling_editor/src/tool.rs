@@ -160,7 +160,9 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         let action = ObjectAction::Follow(Kind::Move);
         run_on_objects(ui, ctx, state, action, "Duplicate");
     }
-    cursor_tool::follow_mouse(ui, ctx, state);
+    if !state.is_tool_busy {
+        cursor_tool::follow_mouse(ui, ctx, state);
+    }
     let is_over = ctx.view.contains_pointer() && keys::are_free(ui);
     let main = ctx.selection.main();
     let edited = state.edited(ctx.world, main);

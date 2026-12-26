@@ -1,6 +1,5 @@
 use edit_mesh_types::{Domain, EditMesh};
-use editor_api::ActionSettings;
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton, Pos2, Ui, Vec2};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Ui, Vec2};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
@@ -53,8 +52,8 @@ impl MeshTool for KnifeTool {
         let end = drawn.follow_keys(ui);
         let pointer = ui.input(|input| input.pointer.latest_pos());
         let aimed = pointer.and_then(|pointer| drawn.aim(ui, ctx.tool, &edited, pointer));
-        if let Some(aimed) = aimed.filter(|_| ctx.press(ui, was_busy).is_some()) {
-            let is_closed = ui.input(|it| it.pointer.button_double_clicked(PointerButton::Primary));
+        if let Some((aimed, pressed)) = aimed.zip(ctx.press(ui, was_busy)) {
+            let is_closed = drawn.ends_at(ctx.tool, &edited, pressed);
             drawn.add(aimed.place, is_closed);
         }
         drawn.show(ui, ctx.tool, &edited, aimed);
@@ -88,9 +87,8 @@ enum End {
 /// The keys and the buttons that the user can use.
 fn help() -> &'static str {
     tr(
-        "Click to add points, twice to close the line. Enter cuts, Escape cancels, right click starts \
-         another line. Shift for the middles of the edges, Ctrl to go anywhere, C to keep angles, Z to \
-         cut through.",
+        "Click to add points, twice to close. Enter cuts, right click starts another line. Shift: middles, \
+         Ctrl: anywhere, C: angles, Z: through.",
     )
 }
 
@@ -123,8 +121,9 @@ impl Drawn {
             return None;
         }
         ui.input(|input| {
-            self.cuts_through ^= input.key_pressed(Key::Z);
-            self.keeps_angles ^= input.key_pressed(Key::C);
+            let is_pressed = |key| input.modifiers.is_none() && input.key_pressed(key);
+            self.cuts_through ^= is_pressed(Key::Z);
+            self.keeps_angles ^= is_pressed(Key::C);
             if input.pointer.secondary_pressed() || input.key_pressed(Key::E) {
                 self.lines.push(Vec::new());
             }
@@ -135,6 +134,20 @@ impl Drawn {
                 false => is_accepted.then_some(End::Accept),
             }
         })
+    }
+
+    /// Whether the last point of the line is at a place of the screen.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    /// * `edited` - The mesh.
+    /// * `pointer` - The place.
+    fn ends_at(&self, ctx: &ToolContext, edited: &MeshInView, pointer: Pos2) -> bool {
+        const CLOSE: f32 = 4.0;
+        let last = self.lines.last().and_then(|line| line.last());
+        let last = last.and_then(|last| edited.on_screen(ctx, *last));
+        last.is_some_and(|last| last.distance(pointer) <= CLOSE)
     }
 
     /// The point that the user means.
@@ -243,12 +256,7 @@ impl Drawn {
             "direction": to_mesh.transform_vector3(ctx.projection.forward()),
             "cuts_through": self.cuts_through,
         });
-        Operate {
-            object: Some(edited.object),
-            kind: "mesh.knife".to_owned(),
-            settings: ActionSettings(settings),
-            ..Operate::default()
-        }
+        edited.operate("mesh.knife", settings)
     }
 }
 

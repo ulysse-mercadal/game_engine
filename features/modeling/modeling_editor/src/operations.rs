@@ -8,7 +8,7 @@ use editor_api::egui::Pos2;
 use editor_api::ui_kit::tr;
 use engine_api::Extensions;
 use engine_api::ecs::{ComponentDescriptor, Value};
-use glam::{Affine3A, Mat3, Vec3};
+use glam::{Mat3, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
     CopiedNormal, Cursor, Given, KeptSettings, OperationEntry, OperationLook, OperationLooks,

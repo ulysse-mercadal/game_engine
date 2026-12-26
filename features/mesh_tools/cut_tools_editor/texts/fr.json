@@ -1,5 +1,5 @@
 {
-  "Click to add points, twice to close the line. Enter cuts, Escape cancels, right click starts another line. Shift for the middles of the edges, Ctrl to go anywhere, C to keep angles, Z to cut through.": "Cliquez pour ajouter des points, deux fois pour fermer la ligne. Entrée coupe, Échap annule, le clic droit commence une autre ligne. Maj pour les milieux des arêtes, Ctrl pour aller partout, C pour garder les angles, Z pour couper à travers.",
+  "Click to add points, twice to close. Enter cuts, right click starts another line. Shift: middles, Ctrl: anywhere, C: angles, Z: through.": "Cliquez pour ajouter des points, deux fois pour fermer. Entrée coupe, le clic droit commence une autre ligne. Maj : milieux, Ctrl : partout, C : angles, Z : à travers.",
   "Cut in two": "Couper en deux",
   "Cut through the mesh": "Couper à travers le maillage",
   "Drag a line over the selection. Escape cancels.": "Tracez une ligne sur la sélection. Échap annule.",
