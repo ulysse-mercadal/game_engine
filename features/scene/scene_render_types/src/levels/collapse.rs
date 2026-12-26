@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering as Memory};
 
 /// The lowest cosine between a triangle and the one of the mesh that it comes from.
 const LARGEST_TURN: f32 = 0.7;
-/// A place with more triangles stays: to look at each of its neighbors would be long.
+/// A place with more triangles stays, and no other one becomes it: to look at each of its neighbors would be long.
 const MOST_TRIANGLES: usize = 64;
 /// How much a normal that turns counts, next to a surface that moves by the length of the edge.
 const SHADING: f32 = 0.25;
@@ -224,7 +224,8 @@ impl<'a> Surface<'a> {
         let errors = errors.map(|index| self.triangles[*index as usize].error);
         let before = errors.fold(0.0, f32::max);
         let mut best: Option<Move> = None;
-        for (kept, _) in &neighbors {
+        let has_few = |place: u32| self.around[place as usize].len() <= MOST_TRIANGLES;
+        for (kept, _) in neighbors.iter().filter(|(place, _)| has_few(*place)) {
             let Some(vertices) = self.vertices_after(gone, *kept) else {
                 continue;
             };
