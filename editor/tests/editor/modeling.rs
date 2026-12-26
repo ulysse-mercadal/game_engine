@@ -14,6 +14,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Command, Task, Tasks};
 use glam::{Mat3, Quat, Vec3};
+use image::Rgba;
 use measure_tool_editor::Rulers;
 use mesh_tools_types::{Selection, active};
 use modeling_editor_types::{Cursor, HeldTool, KeptSettings, LastOperation};
@@ -1369,7 +1370,39 @@ fn a_line_cuts_a_mesh_in_two() {
     click(&mut window, "Couper en deux");
     drag(&mut window, CORNER + vec2(-250.0, 60.0), vec2(500.0, 0.0));
     let after = counts(&mut window);
+    assert_eq!(after, [before[0] + 3, before[1] + 5, before[2] + 2]);
+    undo(&mut window);
+    click_box(&mut window, "Couper à travers le maillage");
+    drag(&mut window, CORNER + vec2(-250.0, 60.0), vec2(500.0, 0.0));
+    let after = counts(&mut window);
     assert_eq!(after, [before[0] + 4, before[1] + 8, before[2] + 4]);
+}
+
+/// The outline of the selected object would hide the elements that are on the border.
+#[test]
+fn a_mesh_has_no_outline_while_it_is_edited() {
+    let _alone = crate::use_gpu_alone();
+    for gpu in render_testing::all() {
+        let mut window = crate::open_with_gpu(gpu);
+        open_workspace(&mut window, MODELING);
+        add_cube_to_edit(&mut window);
+        press(&mut window, Modifiers::ALT, Key::A);
+        let mut outline = || {
+            window.hover_at(pos2(330.0, 250.0));
+            window.run_steps(3);
+            let image = crate::picture(&mut window, gpu);
+            press(&mut window, Modifiers::NONE, Key::Tab);
+            let is_outline = |(x, y, pixel): &(u32, u32, &Rgba<u8>)| {
+                let [red, green, blue, _] = pixel.0;
+                let is_around = (300..820).contains(x) && (200..700).contains(y);
+                is_around && green > 180 && red.abs_diff(43) < 40 && blue.abs_diff(106) < 40
+            };
+            image.enumerate_pixels().filter(is_outline).count()
+        };
+        let [edited, whole] = [outline(), outline()];
+        assert!(whole > 300, "the object has {whole} pixels around it");
+        assert!(edited < 20, "the mesh has {edited} pixels around it");
+    }
 }
 
 /// Asks to draw a shape in the view.

@@ -228,6 +228,7 @@ fn a_line_goes_around_what_is_selected_and_its_children() {
         studio.renderer.settings.insert(Highlight {
             selected: vec![parent],
             hovered: Some(cube),
+            without: None,
         });
         let image = studio.render();
         let colors = image.towards_center();
@@ -238,8 +239,16 @@ fn a_line_goes_around_what_is_selected_and_its_children() {
         studio.renderer.settings.insert(Highlight {
             selected: Vec::new(),
             hovered: Some(cube),
+            without: None,
         });
         assert!(studio.render().towards_center().contains(&[255; 3]));
+
+        studio.renderer.settings.insert(Highlight {
+            selected: vec![parent],
+            hovered: Some(cube),
+            without: Some(cube),
+        });
+        assert_eq!(studio.render().towards_center(), [PLAIN]);
     }
 }
 
@@ -252,6 +261,7 @@ fn a_selected_object_is_seen_behind_another() {
         studio.renderer.settings.insert(Highlight {
             selected: vec![behind],
             hovered: None,
+            without: None,
         });
         let colors = studio.render().towards_center();
         assert!(colors.iter().any(|color| is_green(*color)), "{colors:?}");
@@ -292,6 +302,7 @@ fn an_object_with_holes_has_no_line_where_it_is_not_drawn() {
         studio.renderer.settings.insert(Highlight {
             selected: vec![cube],
             hovered: None,
+            without: None,
         });
         assert_eq!(studio.render().towards_center(), [PLAIN]);
     }
@@ -307,6 +318,7 @@ fn an_overlay_follows_the_size_of_the_image() {
         studio.renderer.settings.insert(Highlight {
             selected: vec![cube],
             hovered: None,
+            without: None,
         });
         let image = studio.render();
         assert_eq!(image.width, SIZE[0] / 2);

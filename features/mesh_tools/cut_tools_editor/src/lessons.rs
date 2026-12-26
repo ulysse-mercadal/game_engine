@@ -54,7 +54,7 @@ pub const BISECT: Lesson = Lesson {
         places: &[[-1.0, 0.25, 0.5], [1.1, 0.2, 0.5]],
         is_dragged: true,
     },
-    purpose: "Cuts straight through",
+    purpose: "Cuts in a straight line",
     keys: &[KeyHelp {
         keys: &[KeyPart::Key(Key::Escape)],
         effect: "Cancels",

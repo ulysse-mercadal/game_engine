@@ -40,9 +40,11 @@ fn bisect() -> OperationLook {
     OperationLook::new("mesh.bisect")
         .field(length("point", "Point"))
         .field(FieldLook::new("normal", "Direction of the plane").decimals(3))
+        .field(FieldLook::new("cuts_through", "Cut through the mesh"))
         .field(FieldLook::new("fills", "Fill the cut"))
         .field(FieldLook::new("clears_behind", "Take away what is behind"))
         .field(FieldLook::new("clears_front", "Take away what is in front"))
+        .field(FieldLook::new("seen_from", "Place of the eye").closed())
         .field(length("closer_than", "On the plane closer than").decimals(4))
         .group("Precision", &["closer_than"])
         .entry(
