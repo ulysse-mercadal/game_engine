@@ -1,7 +1,7 @@
 use crate::lessons;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use editor_api::egui::{Key, Pos2, Ui};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
@@ -77,9 +77,6 @@ impl MeshTool for BuildTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let help =
-            tr("Click to add a face to the border, drag a vertex to move it, Shift removes.");
-        ctx.hint(ui, tr("Build faces"), help);
         let pointer = ui.input(|input| input.pointer.latest_pos());
         let (Some(edited), Some(pointer)) = (ctx.edited.clone(), pointer) else {
             return ToolStep::Waits;

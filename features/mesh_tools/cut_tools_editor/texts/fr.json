@@ -1,17 +1,15 @@
 {
-  "A right click starts another line, and a double click ends on the first point.": "Un clic droit commence une autre ligne, et un double clic finit sur le premier point.",
-  "After the first point, C keeps regular angles, and Z cuts through the mesh.": "Après le premier point, C garde des angles réguliers, et Z coupe à travers le maillage.",
-  "Click from point to point to draw the cut. It holds to the edges and the vertices.": "Cliquez de point en point pour dessiner la coupe. Elle s'accroche aux arêtes et aux sommets.",
-  "Click to add points, twice to close. Enter cuts, right click starts another line. Shift: middles, Ctrl: anywhere, C: angles, Z: through.": "Cliquez pour ajouter des points, deux fois pour fermer. Entrée coupe, le clic droit commence une autre ligne. Maj : milieux, Ctrl : partout, C : angles, Z : à travers.",
+  "Cancels": "Annule",
   "Cut in two": "Couper en deux",
   "Cut through the mesh": "Couper à travers le maillage",
-  "Drag a line over the selection. Escape cancels.": "Tracez une ligne sur la sélection. Échap annule.",
-  "Drag a line over what is selected. Select it before you take the tool.": "Tirez une ligne sur la sélection. Faites-la avant de prendre l'outil.",
-  "Escape cancels.": "Échap annule.",
-  "Hold Shift for the middles of the edges, or Ctrl to go anywhere.": "Gardez Maj pour les milieux des arêtes, ou Ctrl pour aller n'importe où.",
+  "Cuts from point to point": "Coupe de point en point",
+  "Cuts straight through": "Coupe tout droit",
+  "Cuts through the mesh": "Traverse le maillage",
+  "Goes anywhere": "Va n'importe où",
   "Keep angles": "Garder les angles",
   "Knife": "Couteau",
-  "Press Enter to cut, and Escape to give up.": "Appuyez sur Entrée pour couper, et sur Échap pour abandonner.",
-  "The cut goes straight ahead, as you see it.": "La coupe va tout droit, telle que vous la voyez.",
-  "To remove a side or to fill the cut, use the settings of the tool.": "Pour enlever un côté ou remplir la coupe, utilisez les réglages de l'outil."
+  "Makes the cut": "Valide la coupe",
+  "Middle of the edges": "Milieu des arêtes",
+  "New line": "Nouvelle ligne",
+  "Regular angles": "Angles réguliers"
 }

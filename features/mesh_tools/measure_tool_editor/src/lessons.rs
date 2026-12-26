@@ -1,5 +1,7 @@
 //! The example that shows how to use the tool.
 
+use editor_api::egui::Key;
+use editor_api::ui_kit::{KeyHelp, KeyPart};
 use modeling_editor_types::{Grab, Lesson};
 
 pub const MEASURE: Lesson = Lesson {
@@ -8,13 +10,21 @@ pub const MEASURE: Lesson = Lesson {
         places: &[[-0.5, -0.5, 0.5], [0.5, 0.5, 0.5]],
         is_dragged: true,
     },
-    lines: &[
-        "Drag from a place to another to read the distance.",
-        "Drag the middle of a ruler to read an angle.",
-        "In a mesh that you edit, the ends hold to the vertices and the edges.",
-        "There, hold Shift for the middles of the edges, or Ctrl to go anywhere.",
-        "Delete removes the last ruler that you touched.",
-        "Rulers are still there the next time that you take the tool.",
+    purpose: "Reads a distance or an angle",
+    keys: &[
+        KeyHelp {
+            keys: &[KeyPart::Shift],
+            effect: "Middle of the edges",
+        },
+        KeyHelp {
+            keys: &[KeyPart::Command],
+            effect: "Goes anywhere",
+        },
+        KeyHelp {
+            keys: &[KeyPart::Key(Key::Delete)],
+            effect: "Removes the ruler",
+        },
+        Lesson::CANCEL,
     ],
     ..Lesson::PLAIN
 };
