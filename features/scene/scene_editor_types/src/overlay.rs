@@ -11,8 +11,6 @@ engine_api::extension_point! {
 pub struct ViewMode {
     /// What the user reads.
     pub label: &'static str,
-    /// What it shows, in a few words.
-    pub help: &'static str,
     pub usage: ViewModeUse,
     /// Selects it while the mouse is over the view.
     pub key: Option<Key>,

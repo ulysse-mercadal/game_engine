@@ -8,7 +8,6 @@
   "All layers": "Tous les calques",
   "An object cannot go below itself": "Un objet ne peut pas aller sous lui-même",
   "Angle": "Angle",
-  "As in the game": "Comme dans le jeu",
   "Axis": "Axe",
   "Camera": "Caméra",
   "Camera of the game": "Caméra du jeu",
@@ -33,7 +32,6 @@
   "Hide": "Masquer",
   "Hide or show": "Masquer ou afficher",
   "Hierarchy": "Hiérarchie",
-  "How the scene is drawn": "Comment la scène est dessinée",
   "Lit": "Éclairé",
   "Make a group": "Grouper",
   "Material": "Matériau",
@@ -71,11 +69,7 @@
   "The image is the last one that was drawn. The scene can still be changed and nothing is lost.": "L'image affichée est la dernière reçue. La scène reste modifiable et rien n'est perdu.",
   "The name is empty": "Le nom est vide",
   "The rendering stopped": "Le rendu s'est arrêté",
-  "To check": "Pour vérifier",
-  "To work": "Pour travailler",
   "Top": "Dessus",
   "Turn the view": "Tourner la vue",
-  "Visible layers": "Calques visibles",
-  "What is drawn over the scene": "Ce qui se dessine par-dessus",
-  "Where you look from": "D'où vous regardez"
+  "Visible layers": "Calques visibles"
 }

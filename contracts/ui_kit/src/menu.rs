@@ -187,7 +187,6 @@ pub struct Entry<'a> {
     is_checked: bool,
     /// Whether it is on, for one that the user turns on and off.
     is_on: Option<bool>,
-    help: &'a str,
     value: &'a str,
     opens_menu: bool,
     shortcut: String,
@@ -210,7 +209,6 @@ impl<'a> Entry<'a> {
             icon: None,
             is_checked: false,
             is_on: None,
-            help: "",
             value: "",
             opens_menu: false,
             shortcut: String::new(),
@@ -245,16 +243,6 @@ impl<'a> Entry<'a> {
     /// * `is_on` - Whether it is on.
     pub fn toggle(mut self, is_on: bool) -> Self {
         self.is_on = Some(is_on);
-        self
-    }
-
-    /// Writes what the entry is for, below the label.
-    ///
-    /// # Arguments
-    ///
-    /// * `help` - A few words.
-    pub fn help(mut self, help: &'a str) -> Self {
-        self.help = help;
         self
     }
 
@@ -331,17 +319,8 @@ impl<'a> Entry<'a> {
         };
         self.mark(ui, pos2(area.left() + 17.0, area.center().y));
         let label = area.with_min_x(area.left() + ICON_SPACE);
-        let (font, small) = (FontId::proportional(12.0), FontId::proportional(11.0));
-        let align = Align2::LEFT_CENTER;
-        if self.help.is_empty() {
-            line_text(ui, label, self.label, font, ink, align);
-        } else {
-            let (label, help) = label
-                .shrink2(vec2(0.0, 4.0))
-                .split_top_bottom_at_fraction(0.5);
-            line_text(ui, label, self.label, font, ink, align);
-            line_text(ui, help, self.help, small, faint, align);
-        }
+        let font = FontId::proportional(12.0);
+        line_text(ui, label, self.label, font, ink, Align2::LEFT_CENTER);
         let (right, font) = self.right();
         let place = area.with_max_x(area.right() - self.right_margin());
         line_text(ui, place, right, font, faint, Align2::RIGHT_CENTER);
@@ -355,19 +334,17 @@ impl<'a> Entry<'a> {
     /// * `ui` - Where to draw.
     fn space(&self, ui: &Ui) -> Vec2 {
         let label = text_width(ui, self.label, FontId::proportional(12.0));
-        let help = text_width(ui, self.help, FontId::proportional(11.0));
         let (right, font) = self.right();
         let right = match right.is_empty() {
             true => self.right_margin(),
             false => 24.0 + text_width(ui, right, font) + self.right_margin(),
         };
-        let content = ICON_SPACE + label.max(help) + right;
+        let content = ICON_SPACE + label + right;
         let width = match ui.is_sizing_pass() {
             true => content.max(140.0),
             false => ui.available_width().max(content),
         };
-        let help = if self.help.is_empty() { 0.0 } else { 12.0 };
-        vec2(width, size::MENU_ENTRY + help)
+        vec2(width, size::MENU_ENTRY)
     }
 
     /// What is written on the right, and how.
@@ -427,26 +404,6 @@ impl<'a> Entry<'a> {
             }
             (None, None) => {}
         }
-    }
-
-    /// Writes what a menu is for, or the title of a group of entries.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - Where to draw.
-    /// * `text` - A few words.
-    pub fn title(ui: &mut Ui, text: &str) {
-        let font = FontId::proportional(11.0);
-        let content = text_width(ui, text, font.clone()) + 2.0 * PADDING;
-        let width = match ui.is_sizing_pass() {
-            true => content,
-            false => ui.available_width().max(content),
-        };
-        let (area, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
-        let area = area.shrink2(vec2(PADDING, 0.0));
-        let ink = Theme::of(ui).muted;
-        line_text(ui, area, text, font, ink, Align2::LEFT_CENTER);
     }
 
     /// Draws a line between two groups of entries.
