@@ -4,6 +4,7 @@ mod add;
 mod align;
 mod bevel;
 mod bisect;
+mod bridge;
 mod build;
 mod clean;
 mod common;
@@ -50,6 +51,7 @@ pub use add::{
 pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
 pub use bevel::{BevelEdges, BevelVertices, BevelWidth};
 pub use bisect::{Bisect, SeenFrom};
+pub use bridge::Bridge;
 pub use build::{BuildFace, PlaceVertex, RemoveElement};
 pub use clean::{
     DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
@@ -68,7 +70,7 @@ pub use faces::{
     RotateEdge, RotateUvs, SolidifyFaces, SplitByEdges, TrianglesToQuads, Triangulate, Unsubdivide,
     WireframeFaces,
 };
-pub use fill::{Bridge, Fill};
+pub use fill::Fill;
 pub use hull::ConvexHull;
 pub use inset::Inset;
 pub use intersect::{CombineVolumes, Intersect};

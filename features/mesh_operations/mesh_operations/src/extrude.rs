@@ -97,7 +97,7 @@ fn out_of_faces(mesh: &EditMesh, gesture: &Gesture) -> Vec3 {
     gesture.offset(has_faces.then(|| selection.normal(mesh)))
 }
 
-/// How far a gesture goes where the selection looks.
+/// How far a gesture goes where the selection looks, whatever it is held to.
 ///
 /// # Arguments
 ///
@@ -105,7 +105,11 @@ fn out_of_faces(mesh: &EditMesh, gesture: &Gesture) -> Vec3 {
 /// * `gesture` - The gesture.
 pub(crate) fn along_normal(mesh: &EditMesh, gesture: &Gesture) -> f32 {
     let normal = Selection::of(mesh).normal(mesh);
-    let along = || gesture.offset(Some(normal)).dot(normal);
+    let free = Gesture {
+        limit: None,
+        ..*gesture
+    };
+    let along = || free.offset(Some(normal)).dot(normal);
     gesture.typed.unwrap_or_else(along)
 }
 

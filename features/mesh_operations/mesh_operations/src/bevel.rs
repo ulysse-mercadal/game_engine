@@ -42,12 +42,15 @@ impl BevelWidth {
     ///
     /// * `agreement` - The cosine of the angle between the normals of both faces.
     fn offset(self, agreement: f32) -> f32 {
-        /// Almost flat edges have no depth, and those that are folded back no width.
+        /// Edges that are folded back have no width.
         const LEAST: f32 = 0.05;
+        /// Flatter edges have no depth: they are not cut.
+        const FLAT: f32 = 0.999;
         let of_half = |cosine: f32| (cosine / 2.0).max(0.0).sqrt().max(LEAST);
         match self {
             Self::Offset => 1.0,
             Self::Width => 0.5 / of_half(1.0 + agreement),
+            Self::Depth if agreement > FLAT => 0.0,
             Self::Depth => 1.0 / of_half(1.0 - agreement),
         }
     }

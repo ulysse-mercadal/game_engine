@@ -2698,7 +2698,7 @@ fn a_bevel_is_for_edges_or_for_vertices() {
 #[test]
 fn a_key_changes_what_follows_the_mouse() {
     for (keys, in_front) in [(&[][..], 8), (&[Key::O], 4), (&[Key::O, Key::O], 8)] {
-        let mut window = hold_on_front("Boîte");
+        let mut window = hold_on_front("Extruder");
         window.hover_at(OVER);
         press(&mut window, Modifiers::NONE, Key::I);
         window.hover_at(OVER - vec2(60.0, -40.0));

@@ -32,6 +32,11 @@ const BEVEL_KEYS: &[Switch] = &[
     NO_OVERLAP,
 ];
 
+const LOOP_KEYS: &[Switch] = &[
+    Switch::new(&[KeyPart::Key(Key::E)], "is_even", "Follow the loop beside"),
+    Switch::new(&[KeyPart::Key(Key::F)], "flips", "On the other side"),
+];
+
 const INSET_KEYS: &[Switch] = &[
     Switch::new(&[KeyPart::Key(Key::I)], "each_face", "Each face alone"),
     Switch::new(&[KeyPart::Key(Key::O)], "goes_out", "Around the selection"),
@@ -356,10 +361,10 @@ fn bevel_edges() -> OperationLook {
         .held_as(tool)
         .handle(MotionHandle::Size)
         .by_mouse(&["width"]);
-    let measured = FieldLook::new("measured", "Width of").variants(&[
-        ("Offset", "Each side"),
-        ("Width", "The whole cut"),
-        ("Depth", "The depth"),
+    let measured = FieldLook::new("measured", "Measured width").variants(&[
+        ("Offset", "On each side"),
+        ("Width", "Across the cut"),
+        ("Depth", "As a depth"),
     ]);
     bevel_fields(OperationLook::new("mesh.bevel_edges"))
         .field(measured)
@@ -380,6 +385,7 @@ fn loop_cut() -> OperationLook {
         .held_as(tool)
         .handle(MotionHandle::AlongEdge)
         .by_mouse(&["slide"]);
+    let smoothness = FieldLook::new("smoothness", "Smoothness").limits(0.0, 1.0);
     OperationLook::new("mesh.loop_cut")
         .field(FieldLook::new("edge", "Edge"))
         .field(FieldLook::new("cuts", "Cuts").limits(1.0, 500.0))
@@ -388,7 +394,15 @@ fn loop_cut() -> OperationLook {
                 .limits(-1.0, 1.0)
                 .decimals(3),
         )
-        .entry(entry.target(Target::Edge("edge")).follows_mouse())
+        .field(FieldLook::new("is_even", "Follow the loop beside"))
+        .field(FieldLook::new("flips", "On the other side"))
+        .field(smoothness.decimals(3))
+        .entry(
+            entry
+                .switched_by(LOOP_KEYS)
+                .target(Target::Edge("edge"))
+                .follows_mouse(),
+        )
 }
 
 fn subdivide() -> OperationLook {
@@ -400,8 +414,14 @@ fn subdivide() -> OperationLook {
 }
 
 fn bridge() -> OperationLook {
+    let smoothness = FieldLook::new("smoothness", "Smoothness").limits(0.0, 1.0);
+    let place = FieldLook::new("merges_at", "Merge at").limits(0.0, 1.0);
     OperationLook::new("mesh.bridge")
+        .field(FieldLook::new("cuts", "Cuts").limits(0.0, 500.0))
+        .field(smoothness.decimals(3))
         .field(FieldLook::new("twist", "Twist"))
+        .field(FieldLook::new("merges", "Merge both lines"))
+        .field(place.decimals(2))
         .entry(edge("Bridge"))
 }
 
