@@ -1,18 +1,8 @@
 use crate::SculptSurface;
 use crate::surface::compute;
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::Domain;
 use glam::Vec3;
-use scene_types::{Mesh, VertexMove};
-
-/// A mesh that the renderer has for a part of the surface.
-#[derive(Clone, Copy, Debug)]
-pub struct DrawnPart<'a> {
-    pub mesh: &'a Mesh,
-    /// The vertex of the surface that each of its vertices comes from.
-    pub vertices: &'a [u32],
-    /// The face of the surface that each of its triangles comes from.
-    pub faces: &'a [u32],
-}
+use scene_types::VertexMove;
 
 /// Finds what to change in what is drawn when the surface moves.
 #[derive(Clone, Debug)]
@@ -42,21 +32,22 @@ impl DrawnSurface {
     /// # Arguments
     ///
     /// * `surface` - The surface, with the same faces as when these meshes were made.
-    /// * `parts` - The meshes, made with [`parts_to_move`](edit_mesh_types::EditMesh::parts_to_move).
-    pub fn new(surface: &SculptSurface, parts: &[DrawnPart]) -> Self {
+    /// * `parts` - For each mesh, the [corner](edit_mesh_types::MeshPart::corners) of each vertex.
+    pub fn new(surface: &SculptSurface, parts: &[&[u32]]) -> Self {
         let mesh = surface.mesh();
-        let mut found = Vec::new();
-        for (number, part) in (0..).zip(parts) {
-            let drawn = drawn_corners(mesh, part);
-            found.extend(drawn.into_iter().map(|(vertex, index, corner)| {
+        let found = (0..).zip(parts).flat_map(|(part, corners)| {
+            let corners = (0..).zip(*corners);
+            corners.map(move |(index, corner)| {
+                let corner = *corner;
                 let drawn = Drawn {
-                    part: number,
+                    part,
                     index,
                     corner,
                 };
-                (vertex, drawn)
-            }));
-        }
+                (mesh.corner_vertex(corner), drawn)
+            })
+        });
+        let mut found: Vec<_> = found.collect();
         let mut ends = vec![0; mesh.count(Domain::Vertex)];
         for (vertex, _) in &found {
             ends[*vertex as usize] += 1;
@@ -125,28 +116,4 @@ impl DrawnSurface {
             .corners_normal(corners)
             .normalize_or(surface.face_normal(face))
     }
-}
-
-/// Each vertex that a mesh draws, once: the vertex of the surface, its place in the mesh, and a corner of the
-/// surface that it is drawn for.
-///
-/// # Arguments
-///
-/// * `mesh` - The surface.
-/// * `part` - What is drawn.
-fn drawn_corners(mesh: &EditMesh, part: &DrawnPart) -> Vec<(u32, u32, u32)> {
-    let mut is_known = vec![false; part.vertices.len()];
-    let triangles = part.mesh.indices().as_chunks::<3>().0.iter();
-    let drawn = triangles
-        .zip(part.faces)
-        .flat_map(|(triangle, face)| triangle.iter().map(|index| (*index, *face)));
-    let new = drawn.filter(|(index, _)| !std::mem::replace(&mut is_known[*index as usize], true));
-    let corners = new.filter_map(|(index, face)| {
-        let vertex = part.vertices[index as usize];
-        let corners = mesh.face(face);
-        let mut corners = corners.indices().zip(corners.vertices());
-        let (corner, _) = corners.find(|(_, it)| *it == vertex)?;
-        Some((vertex, index, corner))
-    });
-    corners.collect()
 }

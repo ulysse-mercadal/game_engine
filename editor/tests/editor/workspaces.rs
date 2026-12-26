@@ -35,7 +35,7 @@ impl EditorPlugin for Paint {
                 .wide_panel("test.brushes", Place::Left, 400.0)
                 .with_own_tools(),
         );
-        registrar.workspace_panel("test.brushes", Brushes);
+        registrar.workspace_panel("test.brushes", Pens);
         registrar.provide::<SavedFiles>(Box::new(Painting));
         let mut look = ActionLook::new("Add");
         for (id, modifiers) in [("Paint", Modifiers::NONE), ("Fill", Modifiers::ALT)] {
@@ -96,11 +96,11 @@ impl SavesFiles for Painting {
     }
 }
 
-struct Brushes;
+struct Pens;
 
-impl Panel for Brushes {
+impl Panel for Pens {
     fn title(&self) -> &str {
-        "Brushes"
+        "Pens"
     }
 
     fn icon(&self) -> Icon {
@@ -144,13 +144,13 @@ fn has_tab(window: &Window, title: &str) -> bool {
 #[test]
 fn a_workspace_only_shows_the_panels_that_it_names() {
     let mut window = open_with_paint();
-    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
+    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Pens"));
     open_tab(&mut window, PAINT);
-    assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Brushes"));
+    assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Pens"));
     let view = window.get_by_role_and_label(Role::Tab, "Scène");
     assert!(view.rect().left() > 400.0);
     click(&mut window, "test.paint");
-    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
+    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Pens"));
 }
 
 #[test]
@@ -158,15 +158,15 @@ fn each_workspace_keeps_its_own_arrangement() {
     let mut window = open_with_paint();
     open_tab(&mut window, PAINT);
     choose(&mut window, "Panneaux", "Hiérarchie");
-    choose(&mut window, "Panneaux", "Brushes");
-    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
+    choose(&mut window, "Panneaux", "Pens");
+    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Pens"));
     open_tab(&mut window, SCENE);
     choose(&mut window, "Panneaux", "Hiérarchie");
     assert!(!has_tab(&window, "Hiérarchie"));
     open_tab(&mut window, PAINT);
-    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Brushes"));
+    assert!(has_tab(&window, "Hiérarchie") && !has_tab(&window, "Pens"));
     choose(&mut window, "Panneaux", "Rétablir la disposition");
-    assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Brushes"));
+    assert!(!has_tab(&window, "Hiérarchie") && has_tab(&window, "Pens"));
     open_tab(&mut window, SCENE);
     assert!(!has_tab(&window, "Hiérarchie"));
     press(&mut window, Modifiers::COMMAND, Key::PageDown);

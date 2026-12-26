@@ -131,6 +131,8 @@
     "animation_editor",
     "material_editor",
     "brushes_editor",
+    "sculpt_brushes_editor",
+    "sculpt_editor",
     "paint_editor",
     "uv_editor"
   ],

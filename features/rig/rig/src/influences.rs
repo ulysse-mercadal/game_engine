@@ -38,7 +38,8 @@ pub fn access() -> Access {
 }
 
 impl Known {
-    /// Tells how bones pull the meshes that changed, and forgets those that are gone.
+    /// Tells how bones pull the meshes that changed, and forgets those that are gone. Bones do not pull a mesh that
+    /// the user sculpts, so that a vertex is drawn where it is.
     ///
     /// # Arguments
     ///
@@ -53,7 +54,8 @@ impl Known {
         };
         let mut sources: HashMap<&str, Source> = HashMap::new();
         for (object, skin, binding) in ctx.query::<(Entity, &Skin, Option<&Binding>)>().iter() {
-            let Some(modified) = modified.0.get(&object) else {
+            let modified = modified.0.get(&object);
+            let Some(modified) = modified.filter(|it| it.corners.is_empty()) else {
                 continue;
             };
             let bones = bones(&assets, skin, binding);
