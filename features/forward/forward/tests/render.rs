@@ -1146,10 +1146,10 @@ fn a_straight_edge_stays_sharp() {
         };
         studio.object("cube", "white", wall);
         let lamp = PointLight {
-            intensity: PointLight::lumens(3.0),
+            intensity: PointLight::lumens(8.0),
             ..PointLight::default()
         };
-        let place = Transform::at(Vec3::new(-2.0, 0.0, 1.5));
+        let place = Transform::at(Vec3::new(-2.0, 0.0, 2.5));
         studio.engine.world_mut().spawn((lamp, place)).unwrap();
         let smooth = studio.render();
         let values = [("smooth_edges", Value::Bool(false))];
@@ -1158,7 +1158,7 @@ fn a_straight_edge_stays_sharp() {
         let sharp = studio.render();
         let parts = smooth.as_flattened().iter().zip(sharp.as_flattened());
         let most = parts.map(|(a, b)| a.abs_diff(*b)).max();
-        assert!(most.is_some_and(|most| most < 20), "{most:?}");
+        assert!(most.is_some_and(|most| most < 10), "{most:?}");
     });
 }
 
