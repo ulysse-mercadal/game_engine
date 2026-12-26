@@ -1,14 +1,15 @@
 //! What builds a surface element by element.
 
-use crate::common::{Elements, agreeing, is_hidden, with_selection, without_selection};
+use crate::common::{Elements, agreeing, with_selection, without_selection};
 use crate::patchwork::{Around, Patchwork};
 use crate::{Delete, Removed};
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, Mix, Topology};
+use edit_mesh_types::{Domain, EditMesh, Mix, Topology, names};
 use engine_api::ecs::Component;
 use glam::Vec3;
 use mesh_tools_types::Selection;
 use modeling_types::{Operation, OperationError};
+use std::slice;
 
 /// Adds a triangle between an edge of the border and a point.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -59,6 +60,11 @@ impl Operation for BuildFace {
                 let around = [a, b, point].map(|vertex| (vertex, Mix::nothing()));
                 patchwork.add(around.to_vec(), Mix::nothing());
             }
+            [corner] if is_around(mesh, topology.corner_face(*corner), known) => {
+                return Err(OperationError::new(
+                    "the face of the edge goes there already",
+                ));
+            }
             [corner] => self.go_on(&mut patchwork, mesh, &topology, *corner, point),
             _ => return Err(OperationError::new("the edge has two faces already")),
         }
@@ -92,7 +98,7 @@ impl BuildFace {
         let new = (point, Mix::between(corner, topology.next(corner), 0.5));
         let is_there = around.iter().any(|(vertex, _)| *vertex == point);
         if self.joins_triangles && around.len() == 3 && !is_there {
-            let joined = [&around[..1], &[new.clone()], &around[1..]].concat();
+            let joined = [&around[..1], slice::from_ref(&new), &around[1..]].concat();
             if self.has_no_hollow(mesh, &joined, point) {
                 patchwork.remove_edge([around[0].0, around[1].0]);
                 patchwork.replace(face, vec![joined]);
@@ -125,6 +131,18 @@ impl BuildFace {
     }
 }
 
+/// Whether a face has a vertex.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `face` - The face.
+/// * `vertex` - The vertex, if there is one.
+fn is_around(mesh: &EditMesh, face: u32, vertex: Option<u32>) -> bool {
+    let face = mesh.face(face);
+    vertex.is_some_and(|vertex| face.vertices().any(|it| it == vertex))
+}
+
 /// The visible vertex that is at a place, if there is one.
 ///
 /// # Arguments
@@ -133,7 +151,7 @@ impl BuildFace {
 /// * `place` - The place.
 fn vertex_at(mesh: &EditMesh, place: Vec3) -> Option<u32> {
     const CLOSE: f32 = 1e-5;
-    let hidden = mesh.values::<bool>(Domain::Vertex, edit_mesh_types::names::HIDDEN);
+    let hidden = mesh.values::<bool>(Domain::Vertex, names::HIDDEN);
     let is_seen = |vertex: u32| hidden.is_none_or(|hidden| !hidden[vertex as usize]);
     let mut vertices = (0..).zip(mesh.positions());
     let found = vertices.find(|(vertex, it)| it.distance(place) < CLOSE && is_seen(*vertex));
@@ -178,9 +196,9 @@ pub struct RemoveElement {
 impl Operation for RemoveElement {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let domain = self.what.domain();
-        if self.element as usize >= mesh.count(domain)
-            || domain == Domain::Face && is_hidden(mesh, self.element)
-        {
+        let hidden = mesh.values::<bool>(domain, names::HIDDEN);
+        let is_seen = hidden.is_none_or(|hidden| hidden.get(self.element as usize) == Some(&false));
+        if self.element as usize >= mesh.count(domain) || !is_seen {
             return Err(OperationError::new("the mesh does not have this element"));
         }
         let is_it = |element: u32| element == self.element;

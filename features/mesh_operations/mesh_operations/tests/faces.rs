@@ -1,7 +1,7 @@
 //! Operations on faces and on the edges between them.
 
 use edit_mesh_types::{Domain, EditMesh, names};
-use glam::{EulerRot, Quat, Vec2, Vec3};
+use glam::{EulerRot, Mat3, Quat, Vec2, Vec3};
 use mesh_operations::*;
 use mesh_testing::{
     all, assert_ball, assert_closed, ball, counts, cube, edge, grid, mesh, select, sides, volume,
@@ -347,6 +347,26 @@ fn a_face_turns_into_a_ring() {
     let ring = turn.apply(&square).unwrap();
     assert_closed(&ring);
     assert_eq!(counts(&ring), [48, 96, 48]);
+}
+
+/// The object makes the mesh three times wider. What turns in it stays round in the world.
+#[test]
+fn a_spin_is_round_in_a_stretched_object() {
+    let line = all(mesh(&[[1.0, 0.0, 0.0], [1.0, 1.0, 0.0]], &[], &[[0, 1]]));
+    let stretch = Mat3::from_diagonal(Vec3::new(3.0, 1.0, 1.0));
+    let spin = Spin {
+        angle: TAU,
+        stretch: Some(stretch),
+        ..Spin::default()
+    };
+    let tube = spin.apply(&line).unwrap();
+    for place in tube.positions() {
+        let seen = stretch * *place;
+        assert!(
+            (Vec2::new(seen.x, seen.z).length() - 3.0).abs() < 1e-4,
+            "{seen}"
+        );
+    }
 }
 
 #[test]
@@ -709,6 +729,8 @@ fn a_surface_is_built_point_by_point() {
     assert!(build(border, Vec3::ONE).apply(&triangle).is_err());
     assert!(build(99, Vec3::ONE).apply(&triangle).is_err());
     assert!(build(side, Vec3::X).apply(&triangle).is_err());
+    let other_corner = Vec3::new(1.0, 0.0, 1.0);
+    assert!(build(side, other_corner).apply(&triangle).is_err());
 }
 
 #[test]
@@ -776,4 +798,14 @@ fn an_element_is_moved_or_removed_whatever_is_selected() {
     assert_eq!(after(Elements::Edges), [8, 11, 4]);
     assert_eq!(after(Elements::Faces), [8, 12, 5]);
     assert!(remove(Elements::Faces, 6).apply(&mesh).is_err());
+    let mut hidden = mesh.clone();
+    for (domain, what) in [
+        (Domain::Vertex, Elements::Vertices),
+        (Domain::Edge, Elements::Edges),
+        (Domain::Face, Elements::Faces),
+    ] {
+        hidden.values_mut::<bool>(domain, names::HIDDEN)[0] = true;
+        assert!(remove(what, 0).apply(&hidden).is_err());
+        assert!(remove(what, 1).apply(&hidden).is_ok());
+    }
 }
