@@ -7,6 +7,8 @@ pub struct Cut<'a> {
     above: &'a [f32],
     /// Whether each vertex stays.
     is_kept: Vec<bool>,
+    /// Whether what is left of a face stays in one piece.
+    joins_pieces: bool,
     builder: MeshBuilder<'a>,
     /// The new vertex of each one that stays, or that is on the line.
     vertices: Vec<Option<u32>>,
@@ -32,9 +34,21 @@ impl<'a> Cut<'a> {
             above,
             vertices: vertices.collect(),
             is_kept,
+            joins_pieces: false,
             builder,
             middles: HashMap::new(),
         }
+    }
+
+    /// Leaves each face in one piece, even if corners that stay are between others that go. The other
+    /// side of a cut in pieces needs it, to have everything that they do not.
+    ///
+    /// # Arguments
+    ///
+    /// * `joins_pieces` - Whether to do it.
+    pub fn in_one_piece(mut self, joins_pieces: bool) -> Self {
+        self.joins_pieces = joins_pieces;
+        self
     }
 
     /// The mesh that is left.
@@ -106,7 +120,8 @@ impl<'a> Cut<'a> {
         )
     }
 
-    /// What is left of a face: a piece for each group of corners that stay and follow each other.
+    /// What is left of a face: a piece for each group of corners that stay and follow each other,
+    /// or a single one.
     ///
     /// # Arguments
     ///
@@ -145,6 +160,9 @@ impl<'a> Cut<'a> {
                 .into_iter()
                 .for_each(|piece: &mut Vec<_>| piece.push(next.clone()));
         }
-        pieces
+        match self.joins_pieces {
+            true => vec![pieces.concat()],
+            false => pieces,
+        }
     }
 }

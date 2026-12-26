@@ -197,3 +197,14 @@ fn faces_that_look_the_wrong_way_still_make_a_volume() {
     let made = apply(&with(Shape::Blocks, 0.5), &turned);
     assert!((volume(&made) - 8.0).abs() < 1e-3);
 }
+
+#[test]
+fn a_face_can_be_a_single_point() {
+    let mut pinched = cube();
+    for vertex in [2, 3, 7] {
+        pinched.positions_mut()[vertex] = Vec3::ONE;
+    }
+    for shape in [Shape::Blocks, Shape::Smooth, Shape::Sharp] {
+        apply(&with(shape, 1.0), &pinched);
+    }
+}
