@@ -8,7 +8,9 @@ use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering as Memory};
 
 /// The lowest cosine between a triangle and the one of the mesh that it comes from.
-const LARGEST_TURN: f32 = 0.5;
+const LARGEST_TURN: f32 = 0.7;
+/// A place with more triangles stays: to look at each of its neighbors would be long.
+const MOST_TRIANGLES: usize = 64;
 /// How much a normal that turns counts, next to a surface that moves by the length of the edge.
 const SHADING: f32 = 0.25;
 /// Prefers short edges where nothing changes, so that triangles do not become thin.
@@ -201,7 +203,8 @@ impl<'a> Surface<'a> {
     ///
     /// * `gone` - The place.
     fn add_candidate(&mut self, gone: u32) {
-        if self.is_candidate[gone as usize] || self.around[gone as usize].is_empty() {
+        let count = self.around[gone as usize].len();
+        if self.is_candidate[gone as usize] || count == 0 || count > MOST_TRIANGLES {
             return;
         }
         self.is_candidate[gone as usize] = true;
@@ -225,14 +228,14 @@ impl<'a> Surface<'a> {
             let Some(vertices) = self.vertices_after(gone, *kept) else {
                 continue;
             };
-            let change = self.change(gone, *kept, &vertices);
-            let error = before.hypot(change);
-            let length = self.position(gone).distance(self.position(*kept));
-            let cost = error + LENGTH * length;
-            if !cost.is_finite() || best.as_ref().is_some_and(|best| cost >= best.cost) {
+            if !self.keeps_its_sides(gone, *kept) || !self.stays_a_surface(&neighbors, *kept) {
                 continue;
             }
-            if self.keeps_its_sides(gone, *kept) && self.stays_a_surface(&neighbors, *kept) {
+            let most = best.as_ref().map_or(f32::INFINITY, |best| best.cost);
+            let error = before.hypot(self.change(gone, *kept, &vertices, most));
+            let length = self.position(gone).distance(self.position(*kept));
+            let cost = error + LENGTH * length;
+            if cost.is_finite() && best.as_ref().is_none_or(|best| cost < best.cost) {
                 best = Some(Move {
                     cost,
                     error,
@@ -329,39 +332,72 @@ impl<'a> Surface<'a> {
         })
     }
 
-    /// How far what is at a place goes once it becomes another one: the surface, its texture and its shading. Each
-    /// side of a cut is apart.
+    /// How far what is at a place goes once it becomes another one: the surface, its texture and its shading. The
+    /// edges around it count too, since the surface can fold along others. Each side of a cut is apart.
     ///
     /// # Arguments
     ///
     /// * `gone` - The place that leaves.
     /// * `kept` - The one that it becomes.
     /// * `moves` - The vertex that each of its vertices becomes.
-    fn change(&self, gone: u32, kept: u32, moves: &[[u32; 2]]) -> f32 {
-        let position = self.position(gone);
-        let length = position.distance(self.position(kept));
-        let changes = moves.iter().map(|[from, to]| {
-            let around = self.around[gone as usize].iter();
-            let around = around.map(|index| self.triangles[*index as usize].vertices);
-            let around = around.filter(|vertices| vertices.contains(from));
-            let after = around.clone().filter_map(|vertices| {
-                let stays = vertices
-                    .iter()
-                    .all(|it| self.place_of[*it as usize] != kept);
-                stays.then(|| vertices.map(|it| if it == *from { *to } else { it }))
-            });
-            let corners = |vertices: [u32; 3]| vertices.map(|it| self.vertices[it as usize]);
-            let nearest = closest(position, after.map(corners).map(Triangle));
-            let Some((distance, there)) = nearest else {
+    /// * `most` - Over this, how large the change is does not matter.
+    fn change(&self, gone: u32, kept: u32, moves: &[[u32; 2]], most: f32) -> f32 {
+        let length = self.position(gone).distance(self.position(kept));
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        let mut largest: f32 = 0.0;
+        for [from, to] in moves {
+            self.cut(kept, [*from, *to], &mut before, &mut after);
+            if after.is_empty() {
                 return length;
+            }
+            let texture = length_of_texture(&before);
+            let gone = [self.vertices[*from as usize]].into_iter();
+            for point in gone.chain(before.iter().map(Triangle::middle_of_side)) {
+                let Some((distance, there)) = closest(point.position.into(), &after) else {
+                    return length;
+                };
+                let slide = (Vec2::from(point.uv) - Vec2::from(there.uv)) * texture;
+                let turn = Vec3::from(point.normal).distance(there.normal.into());
+                let change = distance.max(slide.length()).max(turn * length * SHADING);
+                largest = largest.max(change);
+                if largest >= most {
+                    return largest;
+                }
+            }
+        }
+        largest
+    }
+
+    /// The triangles around a vertex, before and after it becomes another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `kept` - The place of the other one.
+    /// * `vertices` - The vertex, then the other one.
+    /// * `before` - Gets the triangles of now. Each one starts with the vertex.
+    /// * `after` - Gets those that are left.
+    fn cut(
+        &self,
+        kept: u32,
+        vertices: [u32; 2],
+        before: &mut Vec<Triangle>,
+        after: &mut Vec<Triangle>,
+    ) {
+        before.clear();
+        after.clear();
+        let [from, to] = vertices.map(|vertex| self.vertices[vertex as usize]);
+        for index in &self.around[self.place_of[vertices[0] as usize] as usize] {
+            let mut corners = self.triangles[*index as usize].vertices;
+            let Some(first) = corners.iter().position(|it| *it == vertices[0]) else {
+                continue;
             };
-            let vertex = self.vertices[*from as usize];
-            let slide = Vec2::from(vertex.uv).distance(there.uv.into());
-            let slide = slide * length_of_texture(around.map(corners));
-            let turn = Vec3::from(vertex.normal).distance(there.normal.into());
-            distance.max(slide).max(turn * length * SHADING)
-        });
-        changes.fold(0.0, f32::max)
+            corners.rotate_left(first);
+            let [_, b, c] = corners.map(|corner| self.vertices[corner as usize]);
+            before.push(Triangle([from, b, c]));
+            if self.vertex_at(*index, kept).is_none() {
+                after.push(Triangle([to, b, c]));
+            }
+        }
     }
 
     /// Replaces a place by another one, and looks again at what is around.
@@ -407,20 +443,23 @@ fn normal(corners: [Vec3; 3]) -> Vec3 {
     (b - a).cross(c - a).normalize_or_zero().as_vec3()
 }
 
-/// How long a texture that has a size of 1 is on some triangles. Zero if it does not change on them.
+/// How long a texture that has a size of 1 is on some triangles, along each of its axes. Zero along one that does not
+/// change on them.
 ///
 /// # Arguments
 ///
-/// * `triangles` - The corners of each triangle.
-fn length_of_texture(triangles: impl Iterator<Item = [Vertex; 3]>) -> f32 {
-    let (mut length, mut size) = (0.0, 0.0);
-    for [a, b, c] in triangles {
+/// * `triangles` - The triangles.
+fn length_of_texture(triangles: &[Triangle]) -> Vec2 {
+    let (mut length, mut size) = (0.0, Vec2::ZERO);
+    for Triangle([a, b, c]) in triangles {
         for [a, b] in [[a, b], [b, c], [c, a]] {
             length += Vec3::from(a.position).distance(b.position.into());
-            size += Vec2::from(a.uv).distance(b.uv.into());
+            size += (Vec2::from(a.uv) - Vec2::from(b.uv)).abs();
         }
     }
-    if size > 0.0 { length / size } else { 0.0 }
+    size.to_array()
+        .map(|size| if size > 0.0 { length / size } else { 0.0 })
+        .into()
 }
 
 /// For each item, the first one that is the same.

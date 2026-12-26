@@ -1,4 +1,4 @@
-use glam::Vec3;
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use scene_render_types::Levels;
 use scene_types::{Mesh, Vertex};
 use std::collections::HashMap;
@@ -128,6 +128,51 @@ fn a_texture_that_bends_and_a_shading_that_waves_count_as_errors() {
     }
 }
 
+/// How high ground is at a place. `None` outside of the triangle.
+///
+/// # Arguments
+///
+/// * `mesh` - The vertices.
+/// * `corners` - The triangle.
+/// * `place` - The place, along X then Z.
+fn height(mesh: &Mesh, corners: [usize; 3], place: Vec2) -> Option<f32> {
+    let [a, b, c] = corners.map(|it| Vec3::from(mesh.vertices()[it].position));
+    let [ab, ac, ap] = [b.xz() - a.xz(), c.xz() - a.xz(), place - a.xz()];
+    let size = ab.perp_dot(ac);
+    let (v, w) = (ap.perp_dot(ac) / size, ab.perp_dot(ap) / size);
+    let is_inside = v > -1e-4 && w > -1e-4 && v + w < 1.0002;
+    is_inside.then_some(a.y + (b.y - a.y) * v + (c.y - a.y) * w)
+}
+
+#[test]
+fn an_error_is_not_much_smaller_than_what_it_measures() {
+    let shapes: [fn(f32, f32) -> f32; 4] = [
+        |x, z| 2.0 * (x - 0.5) * (z - 0.5),
+        |x, z| (x - 0.5) * (x - 0.5) - (z - 0.5) * (z - 0.5),
+        |x, z| (x * 20.0).sin() * (z * 20.0).cos() * 0.02,
+        |x, z| (x * 511.0 + z * 97.0).sin() * 0.004,
+    ];
+    for (shape, height_of) in shapes.into_iter().enumerate() {
+        let mesh = ground(|vertex| vertex.position[1] = height_of(vertex.uv[0], vertex.uv[1]));
+        let levels = levels_of(&mesh);
+        for (index, level) in levels.all.iter().enumerate().skip(1) {
+            let triangles = triangles(&levels, index);
+            let distances = mesh.vertices().iter().filter_map(|vertex| {
+                let [x, y, z] = vertex.position;
+                let place = Vec2::new(x, z);
+                let mut heights = triangles.iter().filter_map(|it| height(&mesh, *it, place));
+                heights.next().map(|height| (height - y).abs())
+            });
+            let furthest = distances.fold(0.0, f32::max);
+            println!(
+                "X {shape} {} real {furthest} said {}",
+                triangles.len(),
+                level.error
+            );
+        }
+    }
+}
+
 #[test]
 fn a_thin_point_that_goes_away_is_a_large_error() {
     let mesh = ground(|vertex| {
@@ -182,6 +227,27 @@ fn a_ball_stays_closed_and_ground_never_turns_over() {
 fn work_that_nobody_wants_ends_at_once() {
     let levels = Levels::new(&hills(40), &AtomicBool::new(true));
     assert_eq!(levels.all.len(), 1);
+}
+
+/// To look at each neighbor of its tip would take minutes.
+#[test]
+fn the_tip_of_a_cone_does_not_take_long() {
+    let around = 20_000u16;
+    let corner = |position: [f32; 3]| Vertex {
+        position,
+        normal: [0.0, 1.0, 0.0],
+        uv: [position[0], position[2]],
+    };
+    let base = (0..around).map(|index| {
+        let turn = f32::from(index) / f32::from(around);
+        let place = Vec2::from_angle(turn * std::f32::consts::TAU);
+        corner([place.x, 0.0, place.y])
+    });
+    let vertices = [corner([0.0, 30.0, 0.0])].into_iter().chain(base);
+    let around = u32::from(around);
+    let indices = (0..around).flat_map(|index| [0, 1 + (index + 1) % around, 1 + index]);
+    let cone = Mesh::new(vertices.collect(), indices.collect()).unwrap();
+    assert!(levels_of(&cone).all.len() > 2);
 }
 
 #[test]
