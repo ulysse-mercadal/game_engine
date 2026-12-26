@@ -1,8 +1,10 @@
 //! What is drawn for a mesh: a list for each kind of element, as the shader reads them.
 
 use bytemuck::{Pod, Zeroable};
-use edit_mesh_types::{Domain, EditMesh, names};
+use edit_mesh_types::{Domain, EditMesh, Topology, names};
+use glam::Vec3;
 use mesh_tools_types::{Selection, active};
+use modeling_types::MeshDetails;
 
 /// A vertex, or the middle of a face.
 #[repr(C)]
@@ -17,6 +19,12 @@ pub const SELECTED: u32 = 1;
 pub const SEAM: u32 = 2;
 pub const SHARP: u32 = 4;
 pub const ACTIVE: u32 = 8;
+pub const CREASE: u32 = 16;
+pub const BEVEL_WEIGHT: u32 = 32;
+/// The end of the line is the normal of a vertex, of a face or of a corner.
+pub const VERTEX_NORMAL: u32 = 64;
+pub const FACE_NORMAL: u32 = 128;
+pub const CORNER_NORMAL: u32 = 256;
 
 /// Tells which elements are hidden.
 ///
@@ -54,20 +62,21 @@ pub fn fills(mesh: &EditMesh, selection: &Selection) -> Vec<[[f32; 3]; 3]> {
 /// * `mesh` - The mesh.
 /// * `selection` - What is selected in it.
 /// * `selects` - The kind of the elements that the user selects.
-pub fn lines(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<[Point; 2]> {
+/// * `details` - The marks that they see.
+pub fn lines(
+    mesh: &EditMesh,
+    selection: &Selection,
+    selects: Domain,
+    details: &MeshDetails,
+) -> Vec<[Point; 2]> {
     let is_hidden = hidden(mesh, Domain::Edge);
-    let marks = [(names::SEAM, SEAM), (names::SHARP, SHARP)];
-    let marks = marks.map(|(name, flag)| (mesh.values::<bool>(Domain::Edge, name), flag));
+    let marks = marks(mesh, details);
     let active = active(mesh, Domain::Edge).filter(|_| selects == Domain::Edge);
     let edges = (0..).zip(mesh.edges());
     let lines = edges.filter(|(edge, _)| !is_hidden(*edge));
     let lines = lines.map(|(edge, ends)| {
-        let marks = marks.iter().filter_map(|(marked, flag)| {
-            let is_marked = marked.is_some_and(|marked| marked[edge as usize]);
-            is_marked.then_some(*flag)
-        });
         let is_active = active == Some(edge);
-        let marks = marks.sum::<u32>() | if is_active { ACTIVE } else { 0 };
+        let marks = marks(edge) | if is_active { ACTIVE } else { 0 };
         ends.map(|end| {
             let is_selected = match selects {
                 Domain::Vertex => selection.vertices[end as usize],
@@ -80,6 +89,100 @@ pub fn lines(mesh: &EditMesh, selection: &Selection, selects: Domain) -> Vec<[Po
         })
     });
     lines.collect()
+}
+
+/// Gives the marks of an edge.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `details` - The marks that the user sees.
+fn marks(mesh: &EditMesh, details: &MeshDetails) -> impl Fn(u32) -> u32 {
+    let flags = [
+        (names::SEAM, SEAM, details.seams),
+        (names::SHARP, SHARP, details.sharp_edges),
+    ];
+    let flags = flags.map(|(name, flag, is_shown)| {
+        let marked = mesh.values::<bool>(Domain::Edge, name);
+        (marked.filter(|_| is_shown), flag)
+    });
+    let weights = [
+        (names::CREASE, CREASE, details.creases),
+        (names::BEVEL_WEIGHT, BEVEL_WEIGHT, details.bevel_weights),
+    ];
+    let weights = weights.map(|(name, flag, is_shown)| {
+        let weights = mesh.values::<f32>(Domain::Edge, name);
+        (weights.filter(|_| is_shown), flag)
+    });
+    move |edge| {
+        let edge = edge as usize;
+        let flags = flags.iter();
+        let flags = flags.filter(|(marked, _)| marked.is_some_and(|marked| marked[edge]));
+        let weights = weights.iter();
+        let weights = weights.filter(|(all, _)| all.is_some_and(|all| all[edge] > 0.0));
+        let flags = flags.map(|(_, flag)| flag);
+        flags.chain(weights.map(|(_, flag)| flag)).sum()
+    }
+}
+
+/// Where a vertex looks: the mix of its faces, each as much as its angle there. Zero without any face.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - Its topology.
+/// * `vertex` - The vertex.
+fn vertex_normal(mesh: &EditMesh, topology: &Topology, vertex: u32) -> Vec3 {
+    let corners = topology.vertex_corners(vertex).iter();
+    let normals = corners.map(|corner| {
+        let normal = mesh.face_normal(topology.corner_face(*corner));
+        normal * mesh.corner_angle(topology, *corner)
+    });
+    normals.sum::<Vec3>().normalize_or_zero()
+}
+
+/// The normals that the user sees, each from its start to its direction.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `details` - Tells which ones.
+pub fn normals(mesh: &EditMesh, details: &MeshDetails) -> Vec<[Point; 2]> {
+    let mut lines = Vec::new();
+    let mut add = |flags, start: Vec3, normal: Vec3| {
+        let ends = [start, normal].map(|end| end.to_array());
+        lines.push(ends.map(|position| Point { position, flags }));
+    };
+    if details.face_normals {
+        let is_hidden = hidden(mesh, Domain::Face);
+        let faces = (0..mesh.count(Domain::Face) as u32).filter(|face| !is_hidden(*face));
+        faces.for_each(|face| add(FACE_NORMAL, mesh.face_center(face), mesh.face_normal(face)));
+    }
+    if !details.vertex_normals && !details.corner_normals {
+        return lines;
+    }
+    let topology = Topology::new(mesh);
+    if details.vertex_normals {
+        let is_hidden = hidden(mesh, Domain::Vertex);
+        let vertices = (0..mesh.count(Domain::Vertex) as u32).filter(|it| !is_hidden(*it));
+        vertices.for_each(|vertex| {
+            let normal = vertex_normal(mesh, &topology, vertex);
+            add(VERTEX_NORMAL, mesh.position(vertex), normal);
+        });
+    }
+    if details.corner_normals {
+        let is_hidden = hidden(mesh, Domain::Face);
+        let normals = (0..).zip(mesh.corner_normals(&topology));
+        let normals = normals.filter(|(corner, _)| !is_hidden(topology.corner_face(*corner)));
+        normals.for_each(|(corner, normal)| {
+            add(
+                CORNER_NORMAL,
+                mesh.position(mesh.corner_vertex(corner)),
+                normal,
+            );
+        });
+    }
+    lines
 }
 
 /// The vertices, or the middle of the faces, if the user selects them.
@@ -131,9 +234,19 @@ mod tests {
         let flags = |lines: Vec<[Point; 2]>| -> Vec<_> {
             lines.iter().map(|ends| ends.map(|end| end.flags)).collect()
         };
-        let by_vertex = flags(lines(&mesh, &selection, Domain::Vertex));
+        let by_vertex = flags(lines(
+            &mesh,
+            &selection,
+            Domain::Vertex,
+            &MeshDetails::default(),
+        ));
         assert_eq!(by_vertex, [[1, 1], [1, 0], [SEAM, SEAM], [1, 0]]);
-        let by_edge = flags(lines(&mesh, &selection, Domain::Edge));
+        let by_edge = flags(lines(
+            &mesh,
+            &selection,
+            Domain::Edge,
+            &MeshDetails::default(),
+        ));
         assert_eq!(by_edge, [[1, 1], [0, 0], [SEAM, SEAM], [0, 0]]);
         assert_eq!(points(&mesh, &selection, Domain::Vertex).len(), 4);
         assert_eq!(points(&mesh, &selection, Domain::Edge).len(), 0);
@@ -154,9 +267,55 @@ mod tests {
         let points = points(&mesh, &selection, Domain::Vertex);
         let flags: Vec<_> = points.iter().map(|point| point.flags).collect();
         assert_eq!(flags, [SELECTED, SELECTED | ACTIVE, SELECTED, SELECTED]);
-        let line = |selects| lines(&mesh, &selection, selects)[3][0].flags;
+        let line = |selects| lines(&mesh, &selection, selects, &MeshDetails::default())[3][0].flags;
         assert_eq!(line(Domain::Edge), SELECTED | ACTIVE);
         assert_eq!(line(Domain::Vertex), SELECTED);
+    }
+
+    #[test]
+    fn only_the_marks_that_the_user_asks_for_are_drawn() {
+        let mut mesh = square();
+        mesh.values_mut::<bool>(Domain::Edge, names::SHARP)[0] = true;
+        mesh.values_mut::<f32>(Domain::Edge, names::CREASE)[1] = 0.5;
+        mesh.values_mut::<f32>(Domain::Edge, names::BEVEL_WEIGHT)[2] = 1.0;
+        let flags = |details: &MeshDetails| {
+            let selection = Selection::of_vertices(&mesh, |_| false);
+            let lines = lines(&mesh, &selection, Domain::Edge, details).into_iter();
+            lines.map(|[start, _]| start.flags).collect::<Vec<_>>()
+        };
+        let all = MeshDetails::default();
+        assert_eq!(flags(&all), [SHARP, CREASE, BEVEL_WEIGHT, 0]);
+        let creases = MeshDetails {
+            sharp_edges: false,
+            bevel_weights: false,
+            ..all
+        };
+        assert_eq!(flags(&creases), [0, CREASE, 0, 0]);
+    }
+
+    #[test]
+    fn normals_are_drawn_from_what_they_belong_to() {
+        let mut mesh = square();
+        let details = MeshDetails {
+            vertex_normals: true,
+            corner_normals: true,
+            face_normals: true,
+            ..MeshDetails::default()
+        };
+        assert!(normals(&mesh, &MeshDetails::default()).is_empty());
+        let all = normals(&mesh, &details);
+        let count = |flag| all.iter().filter(|[start, _]| start.flags == flag).count();
+        assert_eq!(
+            [FACE_NORMAL, VERTEX_NORMAL, CORNER_NORMAL].map(count),
+            [1, 4, 4]
+        );
+        assert_eq!(all[0][0].position, [0.5, 0.0, 0.5]);
+        assert!(
+            all.iter()
+                .all(|[_, normal]| normal.position == [0.0, 1.0, 0.0])
+        );
+        mesh.values_mut::<bool>(Domain::Face, names::HIDDEN)[0] = true;
+        assert_eq!(normals(&mesh, &details).len(), 4);
     }
 
     #[test]
@@ -166,7 +325,10 @@ mod tests {
             mesh.values_mut::<bool>(domain, names::HIDDEN)[0] = true;
         }
         let selection = Selection::of_vertices(&mesh, |_| true);
-        assert_eq!(lines(&mesh, &selection, Domain::Face).len(), 3);
+        assert_eq!(
+            lines(&mesh, &selection, Domain::Face, &MeshDetails::default()).len(),
+            3
+        );
         assert_eq!(points(&mesh, &selection, Domain::Vertex).len(), 3);
         assert_eq!(points(&mesh, &selection, Domain::Face).len(), 0);
         assert!(fills(&mesh, &selection).is_empty());

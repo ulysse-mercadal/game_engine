@@ -4,6 +4,8 @@ struct Cage {
     scale: f32,
     /// How much of what is behind the surface is shown.
     behind: f32,
+    /// In meters.
+    normal_length: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -14,6 +16,11 @@ const SELECTED: u32 = 1u;
 const SEAM: u32 = 2u;
 const SHARP: u32 = 4u;
 const ACTIVE: u32 = 8u;
+const CREASE: u32 = 16u;
+const BEVEL_WEIGHT: u32 = 32u;
+const VERTEX_NORMAL: u32 = 64u;
+const FACE_NORMAL: u32 = 128u;
+const CORNER_NORMAL: u32 = 256u;
 
 /// #2BD96A, as the linear color that the image takes.
 const SELECTED_COLOR: vec3f = vec3f(0.0242, 0.6939, 0.1441);
@@ -23,11 +30,21 @@ const ACTIVE_COLOR: vec3f = vec3f(1.0);
 const SEAM_COLOR: vec3f = vec3f(1.0, 0.1022, 0.0742);
 /// #4DC3FF, as the linear color that the image takes.
 const SHARP_COLOR: vec3f = vec3f(0.0742, 0.5457, 1.0);
+/// #C77DFF, as the linear color that the image takes.
+const CREASE_COLOR: vec3f = vec3f(0.5711, 0.2051, 1.0);
+/// #FFB842, as the linear color that the image takes.
+const BEVEL_WEIGHT_COLOR: vec3f = vec3f(1.0, 0.4793, 0.0545);
+/// #4F8CFF, as the linear color that the image takes.
+const VERTEX_NORMAL_COLOR: vec3f = vec3f(0.0782, 0.2623, 1.0);
+/// #3FE0D0, as the linear color that the image takes.
+const FACE_NORMAL_COLOR: vec3f = vec3f(0.0497, 0.7454, 0.6308);
+/// #F07BE0, as the linear color that the image takes.
+const CORNER_NORMAL_COLOR: vec3f = vec3f(0.8714, 0.1981, 0.7454);
 const EDGE_COLOR: vec3f = vec3f(0.004);
 
 /// In points of the screen.
 const LINE_WIDTH: f32 = 1.2;
-/// In points of the screen, for a seam or a sharp edge.
+/// In points of the screen, for an edge with a mark.
 const MARK_WIDTH: f32 = 2.4;
 /// In points of the screen.
 const POINT_SIZE: f32 = 5.5;
@@ -142,8 +159,60 @@ fn selected_color(flags: u32) -> vec3f {
 ///
 /// * `flags` - What the edge is.
 fn half_width(flags: u32) -> f32 {
-    let is_marked = (flags & (SEAM | SHARP)) != 0u;
+    let is_marked = (flags & (SEAM | SHARP | CREASE | BEVEL_WEIGHT)) != 0u;
     return select(LINE_WIDTH, MARK_WIDTH, is_marked) * cage.scale / 2.0;
+}
+
+/// The end of a normal, that stays at a right angle from the surface however the object is
+/// stretched. Its length is the same everywhere.
+///
+/// # Arguments
+///
+/// * `start` - Where the normal starts, in the object.
+/// * `normal` - Where it goes, in the object.
+fn end_of_normal(start: vec3f, normal: vec3f) -> vec4f {
+    let place = mat3x3f(cage.place[0].xyz, cage.place[1].xyz, cage.place[2].xyz);
+    let sides = mat3x3f(
+        cross(place[1], place[2]),
+        cross(place[2], place[0]),
+        cross(place[0], place[1]),
+    );
+    let seen = sides * normal * sign(determinant(place));
+    let length = max(length(seen), 1e-20);
+    let end = cage.place * vec4f(start, 1.0) + vec4f(seen / length * cage.normal_length, 0.0);
+    return view.projection * end;
+}
+
+/// The color of the marks of an edge, or of a normal.
+///
+/// # Arguments
+///
+/// * `flags` - What the line is.
+fn line_color(flags: u32) -> vec3f {
+    var colors = array(
+        SEAM_COLOR,
+        SHARP_COLOR,
+        CREASE_COLOR,
+        BEVEL_WEIGHT_COLOR,
+        VERTEX_NORMAL_COLOR,
+        FACE_NORMAL_COLOR,
+        CORNER_NORMAL_COLOR,
+    );
+    var all = array(
+        SEAM,
+        SHARP,
+        CREASE,
+        BEVEL_WEIGHT,
+        VERTEX_NORMAL,
+        FACE_NORMAL,
+        CORNER_NORMAL,
+    );
+    for (var index = 0; index < 7; index++) {
+        if (flags & all[index]) != 0u {
+            return colors[index];
+        }
+    }
+    return EDGE_COLOR;
 }
 
 /// A corner of the rectangle that an edge is drawn in. Only the part in front of the eye is
@@ -158,6 +227,9 @@ fn line_vertex(
 ) -> Line {
     var a = to_clip(start);
     var b = to_clip(end);
+    if (start_flags & (VERTEX_NORMAL | FACE_NORMAL | CORNER_NORMAL)) != 0u {
+        b = end_of_normal(start, end);
+    }
     let in_front = vec2f(a.w - a.z, b.w - b.z);
     if in_front.x < 0.0 && in_front.y < 0.0 {
         return Line(vec4f(0.0, 0.0, 0.0, 0.0), 0.0, 0.0, vec2f(0.0), 0u);
@@ -194,13 +266,7 @@ fn line_vertex(
 /// selected end.
 @fragment
 fn line(in: Line) -> @location(0) vec4f {
-    var color = EDGE_COLOR;
-    if (in.flags & SEAM) != 0u {
-        color = SEAM_COLOR;
-    } else if (in.flags & SHARP) != 0u {
-        color = SHARP_COLOR;
-    }
-    color = mix(color, selected_color(in.flags), in.selected);
+    let color = mix(line_color(in.flags), selected_color(in.flags), in.selected);
     let covered = saturate(half_width(in.flags) + 0.5 - abs(in.from_middle));
     let middle = in.clip.xy - in.across * in.from_middle;
     return vec4f(color, covered * shown(middle, in.clip.z));
