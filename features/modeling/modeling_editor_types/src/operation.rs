@@ -1,4 +1,4 @@
-use crate::{KeptSettings, MeshToolLook, WorkOn};
+use crate::{KeptSettings, MeshToolLook, Switch, WorkOn};
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton};
 use editor_api::ui_kit::Icon;
@@ -65,9 +65,14 @@ pub struct OperationEntry {
     pub again: &'static [&'static str],
     /// The tool that starts the operation where the user drags the mouse, if there is one.
     pub tool: Option<MeshToolLook>,
+    /// The id of a tool that can also do this operation: the user finds its label in the panel of the tool,
+    /// among the ways to use it.
+    pub way_of: Option<&'static str>,
     /// The names of the settings that the mouse gives, once the user holds the operation as a tool or draws
     /// the shape. They are not in the panel of the tool.
     pub by_mouse: &'static [&'static str],
+    /// Keys that change a setting while the mouse moves.
+    pub switches: &'static [Switch],
     /// What the user can hold in the view to start it, once it is their tool. `None` for nothing: they drag
     /// anywhere.
     pub handle: Option<MotionHandle>,
@@ -81,6 +86,8 @@ pub enum MotionHandle {
     Move,
     /// The same, with an arrow out of the selected faces if no axis goes there. The middle also follows it.
     Pull,
+    /// Only an arrow out of the selection, for a distance that goes where the surface looks.
+    Out,
     /// The circle that resizes, to pull out or to push in.
     Size,
     /// The point in the middle that goes anywhere.
@@ -331,7 +338,9 @@ impl OperationEntry {
             result: None,
             again: &[],
             tool: None,
+            way_of: None,
             by_mouse: &[],
+            switches: &[],
             handle: None,
         }
     }
@@ -477,6 +486,17 @@ impl OperationEntry {
         self
     }
 
+    /// See [`way_of`](Self::way_of).
+    ///
+    /// # Arguments
+    ///
+    /// * `tool` - The id of the tool.
+    #[must_use]
+    pub fn way_of(mut self, tool: &'static str) -> Self {
+        self.way_of = Some(tool);
+        self
+    }
+
     /// See [`by_mouse`](Self::by_mouse).
     ///
     /// # Arguments
@@ -485,6 +505,17 @@ impl OperationEntry {
     #[must_use]
     pub fn by_mouse(mut self, names: &'static [&'static str]) -> Self {
         self.by_mouse = names;
+        self
+    }
+
+    /// See [`switches`](Self::switches).
+    ///
+    /// # Arguments
+    ///
+    /// * `switches` - The keys, with their settings.
+    #[must_use]
+    pub fn switched_by(mut self, switches: &'static [Switch]) -> Self {
+        self.switches = switches;
         self
     }
 
@@ -601,7 +632,9 @@ pub mod menus {
     pub const MARKS: OperationMenu =
         OperationMenu::new("modeling.marks", "Marks and creases", 20).inside(&EDGE);
     pub const EXTRUDE: OperationMenu =
-        OperationMenu::new("modeling.extrude", "Extrude in other ways", 10).inside(&FACE);
+        OperationMenu::new("modeling.extrude", "Extrude in other ways", 12)
+            .opened_with(&[key(Modifiers::ALT, Key::E)])
+            .inside(&MESH);
     /// What few users need. It comes last, for the list to stay short.
     pub const OBJECT_MORE: OperationMenu =
         OperationMenu::new("modeling.object_more", "Other tools", 90).inside(&OBJECT);

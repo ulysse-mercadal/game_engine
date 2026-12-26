@@ -156,6 +156,11 @@ pub fn handles(seen: Seen, kind: MotionHandle, place: &Affine3A, anchor: &Anchor
             handles.extend(out.and_then(|out| gizmo.arrow(out, None)));
             handles
         }
+        MotionHandle::Out => {
+            let out = place.transform_vector3(anchor.normal).try_normalize();
+            let arrow = out.and_then(|out| gizmo.arrow(out, None));
+            vec![arrow.unwrap_or_else(|| gizmo.middle())]
+        }
         MotionHandle::Size => {
             let mut circle = gizmo.circle();
             circle.motion.is_straight = true;

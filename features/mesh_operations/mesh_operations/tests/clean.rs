@@ -193,6 +193,7 @@ fn lines_of_thin_faces_leave_a_closed_mesh() {
         edge: 20,
         cuts: 1,
         slide: 0.99999,
+        ..LoopCut::default()
     };
     let mesh = all(cut.apply(&mesh).unwrap());
     let clean = DissolveDegenerate { distance: 0.001 }.apply(&mesh).unwrap();

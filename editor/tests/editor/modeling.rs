@@ -2653,6 +2653,108 @@ fn hold_on_front(name: &str) -> Window {
     window
 }
 
+/// The panel of the tool lets the user choose what it does with the selection, and gives the settings of this.
+#[test]
+fn a_tool_has_several_ways_to_work() {
+    let ways = [
+        ("Extruder", [12, 20, 10], 1),
+        ("Extruder chaque face", [12, 20, 10], 1),
+        ("Extruder le long des normales", [12, 20, 10], 1),
+        ("Extruder sans arêtes en trop", [8, 12, 6], 1),
+        ("Extruder seulement les arêtes", [12, 20, 10], 0),
+        ("Extruder seulement les sommets", [12, 16, 6], 0),
+        ("Répéter l'extrusion", [20, 36, 18], 1),
+    ];
+    for (way, expected, faces) in ways {
+        let mut window = hold_on_front("Extruder");
+        if way != "Extruder" {
+            choose_in(&mut window, "Méthode", way);
+        }
+        drag(&mut window, OVER, vec2(-60.0, 60.0));
+        wait(&mut window);
+        assert_eq!(counts(&mut window), expected, "{way}");
+        assert_eq!(selected(&mut window, Domain::Face), faces, "{way}");
+        no_message(&window);
+    }
+}
+
+#[test]
+fn an_extrusion_can_keep_its_faces() {
+    let mut window = hold_on_front("Extruder");
+    click_box(&mut window, "Garder les faces d'origine");
+    drag(&mut window, OVER, vec2(-60.0, 60.0));
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [12, 20, 11]);
+}
+
+/// The method that is chosen for faces is not there for vertices: the tool does the usual one meanwhile.
+#[test]
+fn a_way_of_faces_waits_until_they_are_selected() {
+    let mut window = hold_on_front("Extruder");
+    choose_in(&mut window, "Méthode", "Extruder sans arêtes en trop");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Num1);
+    window.run_steps(2);
+    let shown = |window: &Window| {
+        let field = window.get_by_role_and_label(Role::ComboBox, "Méthode");
+        field.value().unwrap_or_default()
+    };
+    assert_eq!(shown(&window), "Extruder");
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    window.run_steps(2);
+    assert_eq!(shown(&window), "Extruder sans arêtes en trop");
+}
+
+/// The keys open the list for any element, and the usual tool stays as it was.
+#[test]
+fn the_ways_to_extrude_have_their_keys() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    click_at(&mut window, CORNER);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::ALT, Key::E);
+    assert!(!is_shown(&window, "Extruder chaque face"));
+    click(&mut window, "Extruder seulement les sommets");
+    window.hover_at(OVER + vec2(40.0, 0.0));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [9, 13, 6]);
+}
+
+#[test]
+fn a_bevel_is_for_edges_or_for_vertices() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    click_at(&mut window, CORNER);
+    click(&mut window, "Biseauter");
+    choose_in(&mut window, "Méthode", "Biseauter les sommets");
+    drag(&mut window, OVER, vec2(-40.0, 40.0));
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [10, 15, 7]);
+}
+
+/// With O, the band goes on the sides of the cube instead of the front.
+#[test]
+fn a_key_changes_what_follows_the_mouse() {
+    for (keys, in_front) in [(&[][..], 8), (&[Key::O], 4), (&[Key::O, Key::O], 8)] {
+        let mut window = hold_on_front("Extruder");
+        window.hover_at(OVER);
+        press(&mut window, Modifiers::NONE, Key::I);
+        window.hover_at(OVER - vec2(60.0, -40.0));
+        window.run_steps(2);
+        for key in keys {
+            press(&mut window, Modifiers::NONE, *key);
+        }
+        press(&mut window, Modifiers::NONE, Key::Enter);
+        wait(&mut window);
+        assert_eq!(counts(&mut window), [12, 20, 10]);
+        let mesh = mesh(&mut window);
+        let is_in_front = |place: &&Vec3| (place.z - 0.5).abs() < 1e-5;
+        let front = mesh.positions().iter().filter(is_in_front).count();
+        assert_eq!(front, in_front, "{keys:?}");
+    }
+}
+
 /// Each arrow pulls the face along its own direction only.
 #[test]
 fn the_arrows_of_an_extrusion_hold_it_to_an_axis() {

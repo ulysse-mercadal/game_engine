@@ -1,7 +1,7 @@
 //! Other ways to extrude what is selected.
 
 use crate::common::{selected_faces, with_selection};
-use crate::extrude::pull;
+use crate::extrude::{along_normal, pull};
 use crate::slide::finite;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
@@ -99,10 +99,8 @@ pub struct ExtrudeAlongNormals {
 
 impl Operation for ExtrudeAlongNormals {
     fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
-        let normal = Selection::of(mesh).normal(mesh);
-        let offset = gesture.offset(Some(normal)).dot(normal);
         Self {
-            distance: gesture.typed.unwrap_or(offset),
+            distance: along_normal(mesh, gesture),
             ..*self
         }
     }

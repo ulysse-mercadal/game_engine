@@ -8,12 +8,12 @@ use crate::state::Edited;
 use crate::targets::{Sight, Targets};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
-use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
+use editor_api::egui::{Event, InputState, Key, KeyboardShortcut, Pos2, Ui};
 use engine_api::ecs::Value;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
-    Cursor, KeptSettings, Operate, Pivot, ReadyOperation, StartMotion, Target, active_place,
+    Cursor, KeptSettings, Operate, Pivot, ReadyOperation, StartMotion, Switch, Target, active_place,
 };
 use modeling_types::Gesture;
 use scene_editor_types::{Projection, ToolContext};
@@ -193,6 +193,7 @@ impl Drag {
         };
         self.edited.place = current.place;
         let mut end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
+        let is_switched = ui.input(|input| self.switch(input));
         let gives_up = end == Some(End::Cancel);
         if matches!(self.aim, Aim::Choosing { .. }) {
             end = self.choose_edge(ctx, cage, sees_through, end);
@@ -209,7 +210,7 @@ impl Drag {
                     self.stopped(ctx, gesture, stops, sees_through)
                 }
             };
-            self.update(ctx, gesture, false);
+            self.update(ctx, gesture, is_switched);
         }
         match end {
             None => Followed::GoesOn(self),
@@ -231,6 +232,32 @@ impl Drag {
                 Followed::Ended
             }
         }
+    }
+
+    /// Changes the settings whose keys are pressed. Returns whether there is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `input` - What the user did.
+    fn switch(&mut self, input: &InputState) -> bool {
+        let keys = input.events.iter().filter_map(|event| match event {
+            Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } if !modifiers.any() => Some(*key),
+            _ => None,
+        });
+        let keys: Vec<_> = keys.collect();
+        let is_pressed = |switch: &&Switch| switch.key().is_some_and(|key| keys.contains(&key));
+        let pressed = self.choice.entry.switches.iter().filter(is_pressed);
+        let pressed: Vec<_> = pressed.collect();
+        for switch in &pressed {
+            switch.turn(&mut self.start, &self.choice.look.settings.fields);
+        }
+        !pressed.is_empty()
     }
 
     /// The same gesture, which ends on what is under the mouse if the magnet finds something.

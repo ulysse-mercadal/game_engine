@@ -6,7 +6,7 @@ use mesh_operations::*;
 use mesh_testing::{assert_ball, assert_closed, counts, cube, grid, volume};
 use mesh_tools_types::Selection;
 use modeling_types::{Gesture, Limit, Operation};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_1_SQRT_2, PI, SQRT_2, TAU};
 
 /// The mesh with only these vertices selected.
 ///
@@ -99,14 +99,173 @@ fn close(a: f32, b: f32) {
     assert!((a - b).abs() < 1e-3 * b.abs().max(1.0), "{a} is not {b}");
 }
 
+/// The farthest vertex of the selection from an axis that goes up through the middle.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn reach(mesh: &EditMesh) -> f32 {
+    let selection = Selection::of(mesh);
+    let places = selection.elements(Domain::Vertex);
+    let places = places.map(|vertex| mesh.position(vertex).xz().abs().max_element());
+    places.fold(0.0, f32::max)
+}
+
+/// The top of a cube of 2 meters is a square, whose sides are cut in different ways.
+#[test]
+fn a_band_goes_around_the_selection() {
+    let top = face_towards(&cube(), Vec3::Y);
+    let mesh = select_faces(cube(), &[top]);
+    let out = Inset {
+        thickness: 0.5,
+        goes_out: true,
+        ..Inset::default()
+    };
+    let banded = out.apply(&mesh).unwrap();
+    assert_ball(&banded);
+    assert_eq!(counts(&banded), [12, 20, 10]);
+    assert_eq!(selected(&banded), [4, 4, 1]);
+    close(volume(&banded), 8.0);
+    let low = banded.positions().iter().filter(|it| it.y == 0.5).count();
+    assert_eq!(low, 4);
+    let lifted = Inset { depth: 1.0, ..out };
+    let highest = lifted.apply(&mesh).unwrap();
+    let highest = highest.positions().iter().map(|it| it.y);
+    close(highest.fold(f32::MIN, f32::max), 2.0);
+}
+
+/// Two faces at a corner of a sheet: the band is only where the other faces are.
+#[test]
+fn a_band_can_leave_the_border_of_a_sheet() {
+    let mesh = select_faces(grid(2), &[0]);
+    let inset = Inset {
+        thickness: 0.25,
+        follows_borders: false,
+        ..Inset::default()
+    };
+    let banded = inset.apply(&mesh).unwrap();
+    assert_eq!(counts(&banded), [9 + 3, 12 + 5, 4 + 2]);
+    let size = |mesh: &EditMesh| {
+        let selection = Selection::of(mesh);
+        let places = selection.elements(Domain::Vertex);
+        let places: Vec<_> = places.map(|it| mesh.position(it)).collect();
+        let high = places.iter().copied().reduce(Vec3::max).unwrap();
+        high - places.into_iter().reduce(Vec3::min).unwrap()
+    };
+    let before = size(&mesh);
+    let after = size(&banded);
+    assert!((before - after - Vec3::new(0.25, 0.0, 0.25)).length() < 1e-5);
+    assert!(inset.apply(&select_all(grid(2))).is_ok());
+}
+
+/// Without it, a corner goes as far as the sides instead of far enough for the width.
+#[test]
+fn a_band_that_is_not_even_is_thinner_at_corners() {
+    let top = face_towards(&cube(), Vec3::Y);
+    let mesh = select_faces(cube(), &[top]);
+    for each_face in [false, true] {
+        let inset = |is_even| {
+            let inset = Inset {
+                thickness: 0.5,
+                each_face,
+                is_even,
+                ..Inset::default()
+            };
+            reach(&inset.apply(&mesh).unwrap())
+        };
+        close(inset(true), 0.5);
+        close(inset(false), 1.0 - 0.5 * FRAC_1_SQRT_2);
+    }
+}
+
+/// An edge between two faces with a right angle.
+#[test]
+fn the_width_of_a_bevel_is_measured_in_several_ways() {
+    let mesh = cube();
+    let ridge = edge_between(&mesh, Vec3::ONE, Vec3::new(1.0, 1.0, -1.0));
+    let mesh = select_edges(mesh, &[ridge]);
+    let ways = [
+        (BevelWidth::Offset, 0.2),
+        (BevelWidth::Width, 0.2 * FRAC_1_SQRT_2),
+        (BevelWidth::Depth, 0.2 * SQRT_2),
+    ];
+    for (measured, expected) in ways {
+        let bevel = BevelEdges {
+            width: 0.2,
+            measured,
+            ..BevelEdges::default()
+        };
+        let cut = bevel.apply(&mesh).unwrap();
+        close(volume(&cut), 8.0 - expected * expected);
+    }
+}
+
+#[test]
+fn vertices_are_smoothed_along_some_axes() {
+    let mesh = select_all(cube());
+    let smooth = SmoothVertices {
+        y: false,
+        ..SmoothVertices::default()
+    };
+    let flat = smooth.apply(&mesh).unwrap();
+    let places = flat.positions().iter().zip(mesh.positions());
+    assert!(places.clone().all(|(new, old)| new.y == old.y));
+    assert!(places.into_iter().all(|(new, old)| new.x != old.x));
+}
+
+/// What extrudes the selection this far.
+///
+/// # Arguments
+///
+/// * `offset` - How far it goes, in meters.
+fn pull(offset: Vec3) -> Extrude {
+    Extrude {
+        offset,
+        ..Extrude::default()
+    }
+}
+
+/// The top of the shape is seen from both sides of the box that is on it.
+#[test]
+fn a_face_can_also_stay() {
+    let top = face_towards(&cube(), Vec3::Y);
+    let extrude = Extrude {
+        keeps_faces: true,
+        ..pull(Vec3::Y * 2.0)
+    };
+    let mesh = extrude.apply(&select_faces(cube(), &[top])).unwrap();
+    assert_eq!(counts(&mesh), [12, 20, 11]);
+    assert_eq!(selected(&mesh), [4, 4, 1]);
+    let is_up = |face: &u32| mesh.face_normal(*face) == Vec3::Y;
+    assert_eq!((0..11).filter(is_up).count(), 2);
+    let flat = extrude.apply(&select_all(grid(1))).unwrap();
+    assert_ball(&flat);
+}
+
+/// Four sides without a top, then four lines.
+#[test]
+fn only_the_edges_or_the_vertices_of_a_face_are_extruded() {
+    let top = face_towards(&cube(), Vec3::Y);
+    let mesh = select_faces(cube(), &[top]);
+    let edges = ExtrudeEdges { offset: Vec3::Y };
+    let sides = edges.apply(&mesh).unwrap();
+    assert_eq!(counts(&sides), [12, 20, 10]);
+    assert_eq!(selected(&sides), [4, 4, 0]);
+    let vertices = ExtrudeVertices { offset: Vec3::Y };
+    let lines = vertices.apply(&mesh).unwrap();
+    assert_eq!(counts(&lines), [12, 16, 6]);
+    assert_eq!(selected(&lines), [4, 0, 0]);
+    let alone = select_vertices(cube(), &[0]);
+    assert!(edges.apply(&alone).is_err());
+    assert!(vertices.apply(&cube()).is_err());
+}
+
 #[test]
 fn a_face_is_extruded() {
     let mesh = cube();
     let top = face_towards(&mesh, Vec3::Y);
     let offset = Vec3::Y * 2.0;
-    let extruded = Extrude { offset }
-        .apply(&select_faces(mesh, &[top]))
-        .unwrap();
+    let extruded = pull(offset).apply(&select_faces(mesh, &[top])).unwrap();
     assert_ball(&extruded);
     close(volume(&extruded), 16.0);
     assert_eq!(selected(&extruded), [4, 4, 1]);
@@ -116,7 +275,7 @@ fn a_face_is_extruded() {
 #[test]
 fn faces_that_touch_are_extruded_together() {
     let mesh = select_faces(grid(3), &[4, 5]);
-    let extruded = Extrude { offset: Vec3::Y }.apply(&mesh).unwrap();
+    let extruded = pull(Vec3::Y).apply(&mesh).unwrap();
     assert_eq!(extruded.count(Domain::Face), 9 + 6);
     assert_eq!(extruded.count(Domain::Vertex), 16 + 6);
 }
@@ -125,7 +284,7 @@ fn faces_that_touch_are_extruded_together() {
 fn a_flat_face_alone_becomes_a_box() {
     let mesh = select_all(grid(1));
     for offset in [Vec3::Y, Vec3::NEG_Y] {
-        let extruded = Extrude { offset }.apply(&mesh).unwrap();
+        let extruded = pull(offset).apply(&mesh).unwrap();
         assert_ball(&extruded);
         close(volume(&extruded), offset.y);
     }
@@ -135,7 +294,7 @@ fn a_flat_face_alone_becomes_a_box() {
 fn edges_and_vertices_are_extruded() {
     let mesh = grid(1);
     let border = edge_between(&mesh, Vec3::X, Vec3::new(1.0, 0.0, 1.0));
-    let extrude = Extrude { offset: Vec3::X };
+    let extrude = pull(Vec3::X);
     let wider = extrude
         .apply(&select_edges(mesh.clone(), &[border]))
         .unwrap();
@@ -171,6 +330,7 @@ fn a_region_is_inset() {
         thickness: 0.25,
         depth: 0.5,
         each_face: false,
+        ..Inset::default()
     };
     let inset = inset.apply(&mesh).unwrap();
     assert_eq!(inset.count(Domain::Face), 16 + 8);
@@ -225,6 +385,7 @@ fn a_loop_goes_around() {
         edge,
         cuts: 2,
         slide: 0.0,
+        ..LoopCut::default()
     };
     let cut = cut.apply(&mesh).unwrap();
     assert_ball(&cut);
@@ -342,6 +503,7 @@ fn cuts_keep_texture_coordinates() {
         edge: 0,
         cuts: 3,
         slide: 0.5,
+        ..LoopCut::default()
     };
     for mesh in [all, some, ring.apply(&mesh).unwrap()] {
         let uv = mesh.values::<Vec2>(Domain::Corner, names::UV).unwrap();
@@ -450,6 +612,145 @@ fn two_holes_are_bridged() {
     let tunnel = Bridge::default().apply(&select_faces(two, &faces)).unwrap();
     assert_ball(&tunnel);
     close(volume(&tunnel), 4.0 * 7.0);
+}
+
+/// Two sheets side by side, with the line of the first one that is next to the other.
+fn two_sheets() -> EditMesh {
+    let sheet = grid(2);
+    let mut positions = sheet.positions().to_vec();
+    positions.extend(sheet.positions().iter().map(|it| *it + Vec3::X * 4.0));
+    let faces = [0, 9].map(|first| {
+        let faces = sheet.faces();
+        faces
+            .map(move |face| face.vertices().map(|it| it + first).collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    });
+    EditMesh::new(positions, &faces.concat(), &[]).unwrap()
+}
+
+/// The new faces look up as those of the sheets, and the cuts are lines between them.
+#[test]
+fn open_lines_are_linked() {
+    let mesh = two_sheets();
+    let place = |vertex: u32| mesh.position(vertex).x;
+    let is_beside = |edge: u32| {
+        let ends = mesh.edges()[edge as usize].map(place);
+        ends == [2.0; 2] || ends == [4.0; 2]
+    };
+    let edges: Vec<_> = (0..mesh.count(Domain::Edge) as u32)
+        .filter(|it| is_beside(*it))
+        .collect();
+    let selected = select_edges(mesh.clone(), &edges);
+    let bridge = Bridge {
+        cuts: 1,
+        ..Bridge::default()
+    };
+    let linked = bridge.apply(&selected).unwrap();
+    assert_eq!(linked.count(Domain::Face), 8 + 4);
+    assert_eq!(linked.count(Domain::Vertex), 18 + 3);
+    let faces = 0..linked.count(Domain::Face) as u32;
+    assert!(
+        faces
+            .into_iter()
+            .all(|face| linked.face_normal(face).y > 0.99)
+    );
+    let merged = Bridge {
+        merges: true,
+        merges_at: 0.25,
+        ..Bridge::default()
+    };
+    let merged = merged.apply(&selected).unwrap();
+    assert_eq!(counts(&merged), [15, 22, 8]);
+    assert_eq!(
+        merged.positions().iter().filter(|it| it.x == 2.5).count(),
+        3
+    );
+    assert!(bridge.apply(&select_edges(mesh, &edges[..1])).is_err());
+}
+
+/// The sides of the tunnel leave a small end and a large one straight out.
+#[test]
+fn a_tunnel_can_be_cut_and_curved() {
+    let ring = |size: f32, y: f32| {
+        [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]]
+            .map(|[x, z]| Vec3::new(x * size, y, z * size))
+    };
+    let positions = [ring(1.0, 0.0), ring(2.0, 4.0)].concat();
+    let wires: Vec<_> = (0..8).map(|it| [it, it / 4 * 4 + (it + 1) % 4]).collect();
+    let mesh = select_all(EditMesh::new(positions, &[], &wires).unwrap());
+    let sizes = |smoothness| {
+        let bridge = Bridge {
+            cuts: 3,
+            smoothness,
+            ..Bridge::default()
+        };
+        let tunnel = bridge.apply(&mesh).unwrap();
+        assert_eq!(counts(&tunnel), [20, 36, 16]);
+        [8, 12, 16].map(|vertex| tunnel.position(vertex).x.abs())
+    };
+    assert_eq!(sizes(0.0), [1.25, 1.5, 1.75]);
+    let [low, middle, high] = sizes(1.0);
+    assert!(low < 1.2 && high > 1.8, "{low} {high}");
+    close(middle, 1.5);
+}
+
+/// The end that is the closest goes with the closest one, even when the lines turn away from each other.
+#[test]
+fn lines_that_turn_away_are_not_crossed() {
+    let positions = [[-1.0, 0.0], [-2.0, 0.0], [0.5, 0.87], [1.0, 1.73]];
+    let positions = positions.map(|[x, z]| Vec3::new(x, 0.0, z));
+    let mesh = EditMesh::new(positions.to_vec(), &[], &[[0, 1], [2, 3]]).unwrap();
+    let mesh = select_all(mesh);
+    let linked = Bridge::default().apply(&mesh).unwrap();
+    let has_edge = |ends: [u32; 2]| linked.edges().contains(&ends);
+    assert!(has_edge([0, 2]) && has_edge([1, 3]));
+    let again = Bridge::default().apply(&select_edges(linked, &[0, 1]));
+    assert!(again.is_err());
+    let turned = Bridge {
+        twist: 1,
+        ..Bridge::default()
+    };
+    let turned = turned.apply(&mesh).unwrap();
+    assert!(turned.edges().contains(&[0, 3]));
+}
+
+/// The top of a sheet with two holes: the tunnel leaves them upwards.
+#[test]
+fn a_handle_goes_over_a_surface() {
+    let mesh = select_faces(grid(5), &[11, 13]);
+    let handle = Bridge {
+        cuts: 3,
+        smoothness: 1.0,
+        ..Bridge::default()
+    };
+    let handle = handle.apply(&mesh).unwrap();
+    let new = &handle.positions()[36..];
+    assert_eq!(new.len(), 12);
+    assert!(new.iter().all(|place| place.y > 0.1), "{new:?}");
+}
+
+/// The front of the top is twice as wide as its back: an even line has the distance of the front everywhere.
+#[test]
+fn a_loop_follows_the_one_beside_it() {
+    let corners = [[0.0, 0.0], [4.0, 0.0], [2.0, -1.0], [0.0, -1.0]];
+    let corners = corners.map(|[x, z]| Vec3::new(x, 0.0, z));
+    let mesh = EditMesh::new(corners.to_vec(), &[(0..4).collect()], &[]).unwrap();
+    let edge = edge_between(&mesh, corners[0], corners[1]);
+    let places = |is_even, flips| {
+        let cut = LoopCut {
+            edge,
+            slide: -0.5,
+            is_even,
+            flips,
+            ..LoopCut::default()
+        };
+        let mesh = cut.apply(&mesh).unwrap();
+        [4, 5].map(|vertex| mesh.position(vertex).x)
+    };
+    assert_eq!(places(false, false), [1.0, 0.5]);
+    assert_eq!(places(true, false), [1.0, 1.0]);
+    let [near, far] = places(true, true);
+    assert!(near == 1.0 && far < 0.01, "{near} {far}");
 }
 
 #[test]
@@ -724,7 +1025,7 @@ fn a_bevel_stays_inside_a_hollow_face() {
     let corners = corners.map(|[x, z]| Vec3::new(x as f32, 0.0, -z as f32));
     let flat = EditMesh::new(corners.to_vec(), &[(0..6).collect()], &[]).unwrap();
     let offset = Vec3::Y;
-    let extrude = Extrude { offset };
+    let extrude = pull(offset);
     let solid = extrude.apply(&select_all(flat)).unwrap();
     let before = volume(&solid).abs();
     let bevel = BevelEdges {
@@ -817,7 +1118,7 @@ fn what_was_welded_can_be_extruded() {
     let selection = Selection::of(&mesh);
     assert_eq!(selection, Selection::of_faces(&mesh, |face| face == 1));
     let offset = Vec3::Y;
-    assert!(Extrude { offset }.apply(&mesh).is_ok());
+    assert!(pull(offset).apply(&mesh).is_ok());
 }
 
 #[test]
