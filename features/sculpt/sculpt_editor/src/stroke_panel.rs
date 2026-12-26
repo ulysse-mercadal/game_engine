@@ -5,7 +5,7 @@ use crate::trail::{Method, TrailSettings};
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Fold, Number, Property, SEPARATOR, choice, segments, tr};
 use paint_editor_types::RADIUS;
-use sculpt_editor_types::SculptBrushKind;
+use sculpt_editor_types::{DetailUse, SculptBrushKind};
 use sculpt_types::{Footprint, PenUse, Reach};
 
 /// What the user reads for each of them.
@@ -124,6 +124,9 @@ fn pen_values<'a>(
     method: Method,
     pen: &'a mut PenUse,
 ) -> Vec<(&'static str, &'a mut bool)> {
+    if kind.detail == DetailUse::Only {
+        return vec![("Radius", &mut pen.radius)];
+    }
     let mut values = vec![("Strength", &mut pen.strength)];
     if method != Method::Anchored {
         values.push(("Radius", &mut pen.radius));
@@ -169,9 +172,10 @@ pub fn trail_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings
     let has_method = kind.reach == Reach::Below;
     if has_method {
         let label = tr("Method");
+        let has_single = !kind.needs_motion && kind.detail != DetailUse::Only;
         let methods = METHODS
             .iter()
-            .filter(|(it, _)| !(kind.needs_motion && it.is_single()));
+            .filter(|(it, _)| has_single || !it.is_single());
         let methods: Vec<_> = methods.collect();
         let names: Vec<_> = methods.iter().map(|(_, name)| tr(name)).collect();
         let current = method_name(own.trail.method);

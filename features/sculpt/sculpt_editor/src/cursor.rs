@@ -1,9 +1,9 @@
+use crate::sculptor::Clay;
 use crate::size::BrushSize;
 use crate::target::Space;
 use editor_api::egui::{Color32, Painter, Pos2, Shape, Stroke};
 use glam::{Quat, Vec3};
 use scene_editor_types::Projection;
-use sculpt_types::SculptSurface;
 use std::f32::consts::TAU;
 
 /// How many sides the circles have.
@@ -25,13 +25,13 @@ impl Cursor {
     ///
     /// # Arguments
     ///
-    /// * `surface` - What the user sculpts.
+    /// * `clay` - What the user sculpts.
     /// * `space` - Where it is.
     /// * `projection` - Where points are on the screen.
     /// * `place` - The place.
     /// * `size` - The one of the brush.
     pub fn find(
-        surface: &SculptSurface,
+        clay: &Clay,
         space: &Space,
         projection: &Projection,
         place: Pos2,
@@ -39,7 +39,7 @@ impl Cursor {
     ) -> Option<Self> {
         let ray = projection.ray(place);
         let distances = ray.start..f32::INFINITY;
-        let hit = surface.hit(space.ray(ray.origin, ray.direction), distances)?;
+        let hit = clay.hit(space.ray(ray.origin, ray.direction), distances)?;
         let center = ray.origin + ray.direction * hit.distance;
         let turn = space.to_world.matrix3.inverse().transpose();
         Some(Self {

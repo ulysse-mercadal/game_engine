@@ -54,6 +54,8 @@ pub struct SculptBrushKind {
     pub can_build_up: bool,
     /// Whether it only does something while it moves.
     pub needs_motion: bool,
+    /// Whether the faces below it get another size.
+    pub detail: DetailUse,
     /// What it needs of the plane, for the user to only see the settings that count.
     pub plane_use: PlaneUse,
     /// The names of what it does and of the opposite, if it can do both.
@@ -74,6 +76,18 @@ pub struct BrushFamily {
     pub label: &'static str,
     /// The one with the smallest number comes first.
     pub order: i32,
+}
+
+/// Whether the faces below a brush get another size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DetailUse {
+    /// Never, as it would undo what the user made with the others.
+    Never,
+    /// If the user wants it.
+    #[default]
+    Chosen,
+    /// Always, and it does nothing else.
+    Only,
 }
 
 /// What a brush needs of the plane below it, see [`SculptPlane`].
@@ -157,12 +171,25 @@ impl SculptBrushKind {
             reads_relief: false,
             can_build_up: false,
             needs_motion: false,
+            detail: DetailUse::Chosen,
             plane_use: PlaneUse::Plane,
             ways: None,
             own: &[],
             defaults: SculptDefaults::USUAL,
             with_shift: "sculpt.smooth",
         }
+    }
+}
+
+impl SculptBrushKind {
+    /// Whether the faces below it can get another size during a stroke. Not for one that needs to know the surface of the
+    /// start, or something that each face has.
+    pub fn can_refine(&self) -> bool {
+        let needs_same_faces = self.mark.is_some()
+            || self.reads_start
+            || self.reads_groups
+            || self.reach == Reach::Start;
+        self.detail != DetailUse::Never && !needs_same_faces
     }
 }
 

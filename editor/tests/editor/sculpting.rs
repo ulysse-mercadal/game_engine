@@ -135,7 +135,7 @@ pub fn volume(mesh: &EditMesh) -> f32 {
 ///
 /// * `window` - The window of the editor.
 /// * `object` - What has the mesh.
-fn assert_drawn(window: &Window, object: Entity) {
+pub fn assert_drawn(window: &Window, object: Entity) {
     let expected = mesh(window, object).parts_to_move(|_| true).remove(0);
     let world = window.state().world();
     let drawn = world.get::<DrawnMeshes>(object).unwrap();

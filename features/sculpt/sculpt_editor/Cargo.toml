@@ -21,6 +21,7 @@ gizmo_editor_types.workspace = true
 glam.workspace = true
 import_types.workspace = true
 inspector_editor_types.workspace = true
+mesh_detail_types.workspace = true
 mesh_tools_types.workspace = true
 modeling_editor_types.workspace = true
 modeling_types.workspace = true

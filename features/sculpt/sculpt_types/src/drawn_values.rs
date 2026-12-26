@@ -45,6 +45,24 @@ impl<T: Copy> DrawnValues<T> {
         }
     }
 
+    /// Adds values at the end.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The new ones.
+    pub fn extend(&mut self, values: &[T]) {
+        let last = self.pages.pop();
+        let mut all = last.map_or_else(Vec::new, |page| page.values.clone());
+        all.extend(values);
+        self.edits = next_edit();
+        let edits = self.edits;
+        let page = |values: &[T]| {
+            let values = values.to_vec();
+            Arc::new(Page { values, edits })
+        };
+        self.pages.extend(all.chunks(PAGE).map(page));
+    }
+
     /// Changes some of the values.
     ///
     /// # Arguments

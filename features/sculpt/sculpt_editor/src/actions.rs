@@ -1,6 +1,7 @@
 //! What the user and AIs can do to sculpt.
 
 use crate::cursor::Cursor;
+use crate::detail::StrokeDetail;
 use crate::guards::{GuardInUse, guards_of};
 use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings};
@@ -17,11 +18,12 @@ use editor_api::{
 use engine_api::ecs::{Component, Entity, Resource};
 use engine_api::{ResourceMap, Task};
 use glam::Vec3;
+use mesh_detail_types::Detail;
 use paint_editor_types::falloffs;
-use sculpt_editor_types::{SculptBrushKind, sculpt_brushes, sculpt_guards};
+use sculpt_editor_types::{DetailUse, SculptBrushKind, sculpt_brushes, sculpt_guards};
 use sculpt_types::{
-    DabPlace, Guard, Pattern, PenUse, SculptBrush, SculptPlane, SculptStroke, SculptSurface,
-    SculptSymmetry, SculptTexture, TextureLook, is_same_sculpture,
+    DabPlace, FineSurface, Footprint, Guard, Pattern, PenUse, SculptBrush, SculptPlane,
+    SculptStroke, SculptSurface, SculptSymmetry, SculptTexture, TextureLook, is_same_sculpture,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -114,6 +116,10 @@ pub struct Sculpt {
     pub symmetry: SculptSymmetry,
     /// What the brush leaves as it is. Without it, only the mask protects.
     pub guards: Vec<GuardInUse>,
+    /// The size that the faces below the brush get, for it to have enough of them. Without it, the faces stay as they are.
+    /// `sculpt.density` needs it, and does nothing else. Brushes that smooth, protect, or bring the surface back to how it
+    /// was cannot have it.
+    pub detail: Option<StrokeDetail>,
 }
 
 /// What an action sculpts with.
@@ -154,6 +160,7 @@ impl Default for Sculpt {
             turn: 0.0,
             symmetry: SculptSymmetry::NONE,
             guards: Vec::new(),
+            detail: None,
         }
     }
 }
@@ -238,6 +245,16 @@ impl Sculpt {
         }
     }
 
+    /// How large the triangles have to be at one of the points, in the space of the mesh. `None` if they stay as they are.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Which one.
+    /// * `space` - Where the mesh is.
+    pub fn detail_at(&self, index: usize, space: &Space) -> Option<Detail> {
+        Some(self.detail.as_ref()?.at(index, space))
+    }
+
     /// What the user chose for a brush.
     ///
     /// # Arguments
@@ -278,7 +295,7 @@ impl Sculpt {
     ///
     /// # Errors
     ///
-    /// If the image of the brush does not exist.
+    /// If the image of the brush does not exist, or if nobody looks and the brush needs it.
     fn held(
         &self,
         ctx: &ActionContext,
@@ -301,11 +318,18 @@ impl Sculpt {
             *own = *given;
         }
         let texture = self.texture.as_ref().unwrap_or(&settings.texture);
+        let mut brush = settings.held(kind, ctx.extensions, space, self.symmetry);
+        if self.detail.is_some() && brush.footprint == Footprint::Circle && self.eye.is_none() {
+            return Err(ActionError::new(tr(
+                "A circle needs `eye` to change the size of the faces",
+            )));
+        }
+        brush.builds_up |= self.detail.is_some();
         Ok(InHand {
             file: texture.file(ctx.world)?,
             look: texture.look(kind),
             guards: guards_of(&sculpt_guards(ctx.extensions), &self.guards),
-            brush: settings.held(kind, ctx.extensions, space, self.symmetry),
+            brush,
         })
     }
 
@@ -325,9 +349,21 @@ impl Sculpt {
         let mut stroke = SculptStroke::new(hand.brush).with_texture(texture);
         stroke = stroke.with_guards(hand.guards);
         let mut surface = SculptSurface::new(&target.mesh);
-        for index in 0..self.points.len() {
-            stroke.touch(&mut surface, target.space.dab(self.dab(index)));
+        let places = (0..self.points.len()).map(|index| target.space.dab(self.dab(index)));
+        if self.detail.is_some() {
+            let mut fine = FineSurface::new(&surface);
+            let sizes = (0..self.points.len()).map(|index| self.detail_at(index, &target.space));
+            let mut last = None;
+            for (place, detail) in places.zip(sizes.flatten()) {
+                stroke.touch_fine(&surface, &mut fine, place, &detail);
+                last = Some(detail);
+            }
+            if let Some(detail) = last {
+                stroke.end_fine(&surface, &mut fine, &detail);
+            }
+            return Ok(fine.mesh());
         }
+        places.for_each(|place| _ = stroke.touch(&mut surface, place));
         stroke.end(&mut surface);
         Ok(surface.mesh().clone())
     }
@@ -357,6 +393,15 @@ impl Sculpt {
         let is_out = |(own, [lowest, highest]): (&f32, [f32; 2])| !(lowest..=highest).contains(own);
         if self.own.len() > kind.own.len() || self.own.iter().zip(limits).any(is_out) {
             return Err(wrong_own(kind));
+        }
+        let is_wrong = match &self.detail {
+            Some(detail) => !kind.can_refine() || !detail.is_valid(),
+            None => kind.detail == DetailUse::Only,
+        };
+        if is_wrong {
+            return Err(ActionError::new(tr(
+                "This brush cannot give that size to the faces",
+            )));
         }
         let shapes = falloffs(ctx.extensions);
         let shapes: Vec<_> = shapes.iter().map(|shape| shape.id).collect();

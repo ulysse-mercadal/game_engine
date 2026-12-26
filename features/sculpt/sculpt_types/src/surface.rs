@@ -470,8 +470,13 @@ impl SculptSurface {
         })
     }
 
+    /// The piece of each face. `None` for those that are hidden.
+    pub(crate) fn piece_of_face(&self) -> &Arc<[Option<u32>]> {
+        &self.piece_of_face
+    }
+
     /// The lowest and the highest corner of a box around the visible faces.
-    pub(crate) fn limits(&self) -> [Vec3; 2] {
+    pub fn limits(&self) -> [Vec3; 2] {
         Bounds::around(self.bounds.iter().flat_map(Bounds::corners)).corners()
     }
 
