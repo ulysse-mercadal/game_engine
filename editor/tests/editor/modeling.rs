@@ -3,10 +3,10 @@
 use crate::scenes::Copy;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Topology};
-use editor_api::egui::accesskit::Role;
+use editor_api::egui::accesskit::{Role, Toggled};
 use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::Node;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Command, Tasks};
 use glam::{Mat3, Quat, Vec3};
@@ -2230,5 +2230,63 @@ fn the_curve_of_the_spread_is_chosen_in_its_window() {
     let spread = &kept.0["spread"];
     assert_eq!(spread["fade"], "Linear");
     assert_eq!(spread["radius"], 3.0);
+    no_message(&window);
+}
+
+/// Opens the options of what is seen, and clicks on a box to check.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What is next to the box.
+fn show(window: &mut Window, name: &str) {
+    window
+        .get_by_role_and_label(Role::ComboBox, "Affichage")
+        .click();
+    window.run_steps(3);
+    window.get_by_role_and_label(Role::CheckBox, name).click();
+    window.run_steps(2);
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+}
+
+#[test]
+fn the_elements_are_counted_in_the_view() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::ALT, Key::A);
+    let none = "Sommets 0 / 8   Arêtes 0 / 12   Faces 0 / 6   Triangles 12";
+    assert!(window.query_by_label(none).is_some());
+    click_at(&mut window, CORNER);
+    let one = "Sommets 1 / 8   Arêtes 0 / 12   Faces 0 / 6   Triangles 12";
+    assert!(window.query_by_label(one).is_some());
+    show(&mut window, "Compteurs");
+    assert!(window.query_by_label(one).is_none());
+    show(&mut window, "Compteurs");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    wait(&mut window);
+    let object = "Objets 1   Sommets 8   Triangles 12";
+    assert!(window.query_by_label(object).is_some());
+}
+
+/// It is only a way to look: nothing changes in the mesh.
+#[test]
+fn the_window_of_what_is_seen_keeps_the_choices() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    show(&mut window, "Des faces");
+    show(&mut window, "Coutures");
+    window
+        .get_by_role_and_label(Role::ComboBox, "Affichage")
+        .click();
+    window.run_steps(3);
+    let is_checked = |name| {
+        let check = window.get_by_role_and_label(Role::CheckBox, name);
+        check.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    let shown = ["Des faces", "Coutures", "Plis", "Longueurs"].map(is_checked);
+    assert_eq!(shown, [true, false, true, false]);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
     no_message(&window);
 }
