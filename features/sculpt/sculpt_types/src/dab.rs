@@ -1,8 +1,6 @@
 use crate::SculptSurface;
+use crate::plane::SculptPlane;
 use glam::Vec3;
-
-/// The part of a brush, from its center, that says where the surface looks below it.
-const NORMAL_SHARE: f32 = 0.5;
 
 /// Where a brush touches the surface, in the space of the mesh.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -13,7 +11,9 @@ pub struct DabPlace {
     pub motion: Vec3,
     /// How far it went since the start of the stroke.
     pub drag: Vec3,
-    /// Toward the eye of the user. Zero if nobody looks.
+    /// How far it turned around where it started, in radians, counterclockwise for who looks at the surface.
+    pub turn: f32,
+    /// Toward the eye of the user, with a length of 1. Zero if nobody looks.
     pub view: Vec3,
 }
 
@@ -29,6 +29,7 @@ impl DabPlace {
             radius: self.radius,
             motion: self.motion * side,
             drag: self.drag * side,
+            turn: self.turn * side.element_product(),
             view: self.view * side,
         }
     }
@@ -38,19 +39,77 @@ impl DabPlace {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dab {
     pub place: DabPlace,
-    /// Where the surface looks below the brush, with a length of 1. Zero if that is nowhere.
+    /// Where the surface looks below the brush, with a length of 1. Zero if that is nowhere. See [`SculptPlane`].
     pub normal: Vec3,
+    /// Where the brush goes along the surface, with a length of 1. Any direction there while it does not move.
+    pub ahead: Vec3,
     /// The middle of what is below the center of the brush.
     pub middle: Vec3,
     /// What the user chose, from 0 to 1. Below zero for the opposite effect.
     pub strength: f32,
     /// The part of what a whole stroke does that is for this time, as a brush touches each place several times.
     pub share: f32,
+    /// What only this brush has, in the order that it chose.
+    pub own: [f32; 2],
+}
+
+impl Dab {
+    /// How far a point is above the plane of the brush. Below zero if it is below it.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    pub fn height(&self, point: Vec3) -> f32 {
+        (point - self.middle).dot(self.normal)
+    }
+
+    /// The part of a direction that goes along the surface.
+    ///
+    /// # Arguments
+    ///
+    /// * `direction` - The direction.
+    pub fn along(&self, direction: Vec3) -> Vec3 {
+        direction - self.normal * direction.dot(self.normal)
+    }
+
+    /// What is on the left of the way of the brush, along the surface, with a length of 1.
+    pub fn left(&self) -> Vec3 {
+        self.normal.cross(self.ahead)
+    }
+}
+
+/// Where a brush goes along the surface, with a length of 1. The other direction while it does not move, and zero if the
+/// surface looks nowhere.
+///
+/// # Arguments
+///
+/// * `motion` - How far it just went.
+/// * `normal` - Where the surface looks.
+/// * `other` - Any direction.
+pub(crate) fn way_along(motion: Vec3, normal: Vec3, other: Vec3) -> Vec3 {
+    let along = |direction: Vec3| {
+        let along = direction - normal * direction.dot(normal);
+        along.normalize_or_zero()
+    };
+    let ways = [motion, other, normal.any_orthogonal_vector()].map(along);
+    let known = ways.into_iter().find(|way| *way != Vec3::ZERO);
+    known.filter(|_| normal != Vec3::ZERO).unwrap_or_default()
 }
 
 /// A vertex below a brush.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SculptSample {
+    pub now: VertexShape,
+    /// What it was at the start of the stroke. The same as now for a brush that does not ask for it.
+    pub first: VertexShape,
+    /// How strong the brush is there, from 0 to 1. What an effect gives is already made weaker by this, so it is only
+    /// for those that are not in proportion.
+    pub weight: f32,
+}
+
+/// The surface at a vertex.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VertexShape {
     pub position: Vec3,
     /// Where the surface looks there.
     pub normal: Vec3,
@@ -64,22 +123,26 @@ pub struct SculptSample {
 ///
 /// * `surface` - What is below the brush.
 /// * `place` - Where the brush is.
-/// * `vertices` - Those below the brush.
-pub(crate) fn plane_of(surface: &SculptSurface, place: &DabPlace, vertices: &[u32]) -> [Vec3; 2] {
-    let reach = place.radius * NORMAL_SHARE;
-    let is_near = |vertex: &&u32| surface.position(**vertex).distance(place.center) <= reach;
+/// * `plane` - How to look at it.
+pub(crate) fn plane_of(
+    surface: &SculptSurface,
+    place: &DabPlace,
+    plane: &SculptPlane,
+) -> [Vec3; 2] {
+    let vertices = surface.within(place.center, place.radius);
     let is_seen = |vertex: &&u32| surface.normal(**vertex).dot(place.view) >= 0.0;
-    let sum = |vertices: &mut dyn Iterator<Item = &u32>| {
-        vertices.fold(([Vec3::ZERO; 2], 0.0), |([normal, middle], count), it| {
-            let normal = normal + surface.normal(*it);
-            let middle = middle + surface.position(*it);
-            ([normal, middle], count + 1.0)
-        })
+    let sum = |share: f32, value: &dyn Fn(u32) -> Vec3| {
+        let reach = place.radius * share;
+        let is_near = |vertex: &&u32| surface.position(**vertex).distance(place.center) <= reach;
+        let near = vertices.iter().filter(is_near).filter(is_seen);
+        let add = |(sum, count): (Vec3, f32), vertex: &u32| (sum + value(*vertex), count + 1.0);
+        let near = near.fold((Vec3::ZERO, 0.0), add);
+        match near.1 > 0.0 {
+            true => near,
+            false => vertices.iter().fold((Vec3::ZERO, 0.0), add),
+        }
     };
-    let near = sum(&mut vertices.iter().filter(is_near).filter(is_seen));
-    let ([normal, middle], count) = match near.1 > 0.0 {
-        true => near,
-        false => sum(&mut vertices.iter()),
-    };
-    [normal.normalize_or_zero(), middle / f32::max(count, 1.0)]
+    let (normal, _) = sum(plane.normal_share, &|vertex| surface.normal(vertex));
+    let (middle, count) = sum(plane.middle_share, &|vertex| surface.position(vertex));
+    [normal.normalize_or_zero(), middle / count.max(1.0)]
 }
