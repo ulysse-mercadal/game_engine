@@ -19,7 +19,6 @@ pub const ALL: [SculptBrushKind; 1] = [SculptBrushKind {
     effect: |_, dab| dab.place.drag * dab.strength,
     reach: Reach::Start,
     passes: 1,
-    settles: false,
     ways: None,
     defaults: SculptDefaults {
         strength: 1.0,

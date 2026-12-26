@@ -8,7 +8,6 @@ const RAISE: SculptBrush = SculptBrush {
     effect: |_, dab| dab.normal * dab.place.radius * dab.strength * dab.share,
     reach: Reach::Below,
     passes: 1,
-    settles: false,
     falloff: |distance| 1.0 - distance,
     strength: 1.0,
     share: 1.0,
@@ -25,7 +24,6 @@ const GRAB: SculptBrush = SculptBrush {
 /// Removes bumps.
 const SMOOTH: SculptBrush = SculptBrush {
     effect: |sample, dab| (sample.around - sample.position) * dab.strength,
-    settles: true,
     falloff: |_| 1.0,
     ..RAISE
 };
@@ -132,19 +130,51 @@ fn a_vertex_does_not_go_past_its_neighbors_when_two_sides_meet() {
     assert!(sculpted.position(middle as u32).length() < 1e-6);
 }
 
+/// Both sides touch what is on the axis, that moves as without a symmetry.
+#[test]
+fn what_is_between_two_sides_moves_once() {
+    let mut mesh = grid(8);
+    for position in mesh.positions_mut() {
+        *position -= Vec3::new(4.0, 0.0, 4.0);
+    }
+    let place = DabPlace {
+        drag: Vec3::Y,
+        ..at(Vec3::ZERO, 2.5)
+    };
+    for brush in [RAISE, GRAB] {
+        let alone = sculpt(&mesh, brush, &[place]);
+        for symmetry in [[true, false, false], [true, false, true]] {
+            let both = sculpt(&mesh, SculptBrush { symmetry, ..brush }, &[place]);
+            for (one, other) in alone.positions().iter().zip(both.positions()) {
+                assert!(one.distance(*other) < 1e-5, "{one} {other}");
+            }
+        }
+    }
+}
+
 #[test]
 fn smoothing_does_not_shrink_a_border() {
     let mesh = grid(4);
     let sculpted = sculpt(&mesh, SMOOTH, &[at(Vec3::ZERO, 99.0)]);
-    let corners = [Vec3::X, Vec3::Z].map(|side| side * 2.0);
-    for place in corners {
-        assert!(
-            sculpted
-                .positions()
-                .iter()
-                .any(|it| it.distance(place) < 1e-6)
-        );
+    for (before, after) in mesh.positions().iter().zip(sculpted.positions()) {
+        assert!(before.distance(*after) < 1e-6, "{before} {after}");
     }
+}
+
+#[test]
+fn an_edge_without_a_face_does_not_attract_the_surface() {
+    let grid = grid(4);
+    let middle = Vec3::new(2.0, 0.0, 2.0);
+    let vertex = grid.positions().iter().position(|it| *it == middle);
+    let mut positions = grid.positions().to_vec();
+    let end = positions.len() as u32;
+    positions.push(Vec3::Y * 10.0);
+    let faces = 0..grid.count(Domain::Face) as u32;
+    let faces: Vec<Vec<u32>> = faces.map(|it| grid.face(it).vertices().collect()).collect();
+    let wire = [vertex.unwrap() as u32, end];
+    let mesh = EditMesh::new(positions, &faces, &[wire]).unwrap();
+    let sculpted = sculpt(&mesh, SMOOTH, &[at(middle, 0.5)]);
+    assert!(sculpted.position(wire[0]).distance(middle) < 1e-6);
 }
 
 #[test]

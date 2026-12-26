@@ -94,7 +94,6 @@ impl BrushSettings {
             effect: kind.effect,
             reach: kind.reach,
             passes: kind.passes,
-            settles: kind.settles,
             falloff: falloff.map_or(|distance| 1.0 - distance, |shape| shape.falloff),
             strength: match is_opposite && kind.ways.is_some() {
                 true => -self.strength,
