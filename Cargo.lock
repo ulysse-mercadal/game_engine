@@ -2757,9 +2757,18 @@ version = "0.1.0"
 dependencies = [
  "editor_api",
  "engine_api",
- "glam",
+ "gizmo_editor_types",
  "scene_editor_types",
  "scene_types",
+]
+
+[[package]]
+name = "gizmo_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "glam",
+ "scene_editor_types",
 ]
 
 [[package]]
@@ -5802,6 +5811,7 @@ dependencies = [
  "edit_mesh_types",
  "editor_api",
  "engine_api",
+ "gizmo_editor_types",
  "glam",
  "import_types",
  "mesh_tools_types",
