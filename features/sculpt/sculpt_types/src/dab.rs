@@ -117,7 +117,7 @@ pub struct VertexShape {
     pub around: Vec3,
 }
 
-/// What is around the center of a brush: where it looks, then its middle.
+/// What is around the center of a brush: where it looks, then its middle. `None` if nothing is there.
 ///
 /// # Arguments
 ///
@@ -128,21 +128,26 @@ pub(crate) fn plane_of(
     surface: &SculptSurface,
     place: &DabPlace,
     plane: &SculptPlane,
-) -> [Vec3; 2] {
+) -> Option<[Vec3; 2]> {
     let vertices = surface.within(place.center, place.radius);
-    let is_seen = |vertex: &&u32| surface.normal(**vertex).dot(place.view) >= 0.0;
-    let sum = |share: f32, value: &dyn Fn(u32) -> Vec3| {
-        let reach = place.radius * share;
-        let is_near = |vertex: &&u32| surface.position(**vertex).distance(place.center) <= reach;
-        let near = vertices.iter().filter(is_near).filter(is_seen);
-        let add = |(sum, count): (Vec3, f32), vertex: &u32| (sum + value(*vertex), count + 1.0);
-        let near = near.fold((Vec3::ZERO, 0.0), add);
-        match near.1 > 0.0 {
-            true => near,
-            false => vertices.iter().fold((Vec3::ZERO, 0.0), add),
+    let is_seen = |vertex: &u32| surface.normal(*vertex).dot(place.view) >= 0.0;
+    let seen: Vec<_> = vertices.iter().copied().filter(is_seen).collect();
+    let vertices = if seen.is_empty() { vertices } else { seen };
+    let distance = |vertex: &u32| surface.position(*vertex).distance_squared(place.center);
+    let nearest = vertices.iter().map(|it| (distance(it), *it));
+    let (_, nearest) = nearest.min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let mean = |share: f32, value: &dyn Fn(u32) -> Vec3| {
+        let reach = (place.radius * share).powi(2);
+        let near = vertices.iter().filter(|vertex| distance(vertex) <= reach);
+        let nothing = (Vec3::ZERO, 0.0);
+        let (sum, count) = near.fold(nothing, |(sum, count), it| (sum + value(*it), count + 1.0));
+        if count > 0.0 {
+            sum / count
+        } else {
+            value(nearest)
         }
     };
-    let (normal, _) = sum(plane.normal_share, &|vertex| surface.normal(vertex));
-    let (middle, count) = sum(plane.middle_share, &|vertex| surface.position(vertex));
-    [normal.normalize_or_zero(), middle / count.max(1.0)]
+    let normal = mean(plane.normal_share, &|vertex| surface.normal(vertex));
+    let middle = mean(plane.middle_share, &|vertex| surface.position(vertex));
+    Some([normal.normalize_or_zero(), middle])
 }
