@@ -10,10 +10,10 @@ use crate::state::Modeling;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::epaint::RectShape;
 use editor_api::egui::{
-    Align, Color32, Label, Layout, Popup, Pos2, Rect, Response, RichText, Role, Sense, Shape,
-    Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align, Color32, Label, Layout, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, Ui,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use editor_api::ui_kit::{Icon, Theme, icon_button, semibold, size, tr, window_below};
+use editor_api::ui_kit::{Icon, Theme, icon_button, round_toggle, semibold, size, tr};
 use editor_api::{PanelContext, ViewRequest};
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, ResourceMap};
@@ -66,6 +66,8 @@ impl ViewBox for LessonBox {
         ui.horizontal(|ui| {
             let title = RichText::new(tr(choice.entry.label)).font(semibold(12.0));
             ui.add(Label::new(title.color(theme.text)).selectable(false));
+            let keys = RichText::new(keys::name(ui, &choice.entry.shortcuts)).size(12.0);
+            ui.add(Label::new(keys.color(theme.muted)).selectable(false));
             let close = tr("Hide the example");
             let space = vec2(ui.available_width(), ui.available_height());
             let layout = Layout::right_to_left(Align::Center);
@@ -76,7 +78,11 @@ impl ViewBox for LessonBox {
             }
         });
         let picture = self.play(ui, ctx, &choice, lesson);
-        bulb(ui, &picture, &choice, lesson);
+        if bulb(ui, &picture) {
+            for line in lesson.lines {
+                ui.label(RichText::new(tr(line)).size(12.0).color(theme.secondary));
+            }
+        }
         if ui.ui_contains_pointer() {
             hold_shortcuts(ctx);
         }
@@ -143,40 +149,27 @@ impl LessonBox {
     }
 }
 
-/// A button in the corner of the picture while the mouse is over it, that opens all there is to know about the
-/// tool.
+/// A button in the corner of the picture while the mouse is over it, that shows or hides what there is to know
+/// about the tool. Returns whether it is shown.
 ///
 /// # Arguments
 ///
 /// * `ui` - The box.
 /// * `picture` - Where the picture is.
-/// * `choice` - The operation of the tool.
-/// * `lesson` - What to know about it.
-fn bulb(ui: &mut Ui, picture: &Response, choice: &Choice, lesson: Lesson) {
+fn bulb(ui: &mut Ui, picture: &Response) -> bool {
     const MARGIN: f32 = 4.0;
-    const WIDTH: f32 = 290.0;
     let corner = picture.rect.right_bottom() - Vec2::splat(MARGIN);
     let place = Rect::from_min_max(corner - Vec2::splat(size::ROW), corner);
     let id = ui.scope_id().with("bulb");
-    let was_open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
-    let is_seen = was_open || ui.rect_contains_pointer(picture.rect);
+    let is_open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
+    let is_seen = is_open || ui.rect_contains_pointer(picture.rect);
     let mut corner = ui.new_child(UiBuilder::new().max_rect(place));
     corner.set_opacity(if is_seen { 1.0 } else { 0.0 });
-    let button = icon_button(&mut corner, Icon::PointLight, tr("How to use this tool"));
-    window_below(&button, |ui| {
-        ui.set_width(WIDTH);
-        let theme = Theme::of(ui);
-        let keys = keys::name(ui, &choice.entry.shortcuts);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr(choice.entry.label)).font(semibold(12.0)));
-            ui.label(RichText::new(keys).size(12.0).color(theme.muted));
-        });
-        for line in lesson.lines {
-            ui.label(RichText::new(tr(line)).size(12.0).color(theme.secondary));
-        }
-    });
-    let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&button));
+    let name = tr("How to use this tool");
+    let is_clicked = round_toggle(&mut corner, Icon::PointLight, name, is_open).clicked();
+    let is_open = is_open != is_clicked;
     ui.data_mut(|data| data.insert_temp(id, is_open));
+    is_open
 }
 
 /// The operation that the user holds as a tool, and what shows how to use it. `None` if there is nothing to show.
