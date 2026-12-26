@@ -4,7 +4,8 @@ use crate::scenes::Copy;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Topology};
 use editor_api::egui::accesskit::{Role, Toggled};
-use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use editor_api::egui::util::IdTypeMap;
+use editor_api::egui::{Event, Id, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::Node;
 use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{ChildOf, Entity};
@@ -44,13 +45,24 @@ fn open_modeling() -> Window {
 /// around what is drawn.
 fn edit_cube() -> Window {
     let mut window = open_modeling();
-    press(&mut window, Modifiers::SHIFT, Key::A);
-    click(&mut window, "Cube");
-    wait(&mut window);
-    window.hover_at(OVER);
-    press(&mut window, Modifiers::NONE, Key::Period);
-    press(&mut window, Modifiers::NONE, Key::Tab);
+    add_cube_to_edit(&mut window);
     window
+}
+
+/// The same in a window that is open.
+///
+/// # Arguments
+///
+/// * `window` - The window, with the workspace of modeling.
+fn add_cube_to_edit(window: &mut Window) {
+    window.hover_at(OVER);
+    window.run_steps(2);
+    press(window, Modifiers::SHIFT, Key::A);
+    click(window, "Cube");
+    wait(window);
+    window.hover_at(OVER);
+    press(window, Modifiers::NONE, Key::Period);
+    press(window, Modifiers::NONE, Key::Tab);
 }
 
 /// The last selected object.
@@ -2431,7 +2443,13 @@ fn a_key_over_the_box_does_not_reach_the_object() {
 /// A point of the front of the cube that [`edit_cube`] adds, away from the handles of this face.
 const FRONT: Pos2 = pos2(480.0, 450.0);
 
-/// Selects the front of a cube, and holds a tool.
+/// The button that closes the example of a tool.
+const HIDE_EXAMPLE: &str = "Masquer l'exemple";
+
+/// The button that opens all there is to know about a tool.
+const HOW_TO_USE: &str = "Comment utiliser cet outil";
+
+/// Selects the front of a cube, and holds a tool without its example, which may be over the handles.
 ///
 /// # Arguments
 ///
@@ -2443,6 +2461,9 @@ fn hold_on_front(name: &str) -> Window {
     click_at(&mut window, FRONT);
     assert_eq!(selected(&mut window, Domain::Face), 1);
     click(&mut window, name);
+    if is_shown(&window, HIDE_EXAMPLE) {
+        click(&mut window, HIDE_EXAMPLE);
+    }
     window.run_steps(1);
     window
 }
@@ -2493,4 +2514,86 @@ fn a_click_on_a_handle_selects_as_beside_it() {
     assert_eq!(counts(&mut window), [8, 12, 6]);
     assert_eq!(selected(&mut window, Domain::Face), 1);
     no_message(&window);
+}
+
+/// What the user chose stays when they open the editor again.
+#[test]
+fn the_example_of_a_tool_is_closed_and_comes_back() {
+    let is_there = |window: &Window| is_shown(window, HOW_TO_USE);
+    let is_kept = |window: &Window| {
+        let kept = |data: &mut IdTypeMap| data.get_persisted(Id::unique("modeling.lessons"));
+        window.ctx.data_mut(kept)
+    };
+    let mut window = hold_on_front("Extruder");
+    assert!(!is_there(&window));
+    assert_eq!(is_kept(&window), Some(false));
+    click(&mut window, "Exemple de l'outil");
+    window.run_steps(1);
+    assert!(is_there(&window));
+    assert_eq!(is_kept(&window), Some(true));
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    click(&mut window, "Incruster");
+    window.run_steps(1);
+    assert!(!is_there(&window));
+    no_message(&window);
+}
+
+#[test]
+fn a_bulb_tells_how_to_use_a_tool() {
+    const LINE: &str = "Tirez à côté des flèches pour aller n'importe où.";
+    let mut window = hold_on_front("Extruder");
+    click(&mut window, "Exemple de l'outil");
+    assert!(window.query_by_label(LINE).is_none());
+    click(&mut window, HOW_TO_USE);
+    window.run_steps(2);
+    assert!(window.query_by_label(LINE).is_some());
+    assert!(window.query_all_by_label("E").next().is_some());
+    let object = main_object(&mut window);
+    window.hover_at(pos2(350.0, 700.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert!(window.state().world().is_alive(object));
+    click(&mut window, HOW_TO_USE);
+    window.run_steps(2);
+    assert!(window.query_by_label(LINE).is_none());
+}
+
+/// The picture is drawn by the engine: the top of the cube, which is selected, goes up.
+#[test]
+fn the_example_of_a_tool_moves() {
+    /// Enough for the whole example.
+    const FRAMES: usize = 20;
+    let _alone = crate::use_gpu_alone();
+    for gpu in render_testing::all() {
+        let mut window = crate::open_with_gpu(gpu);
+        open_workspace(&mut window, MODELING);
+        add_cube_to_edit(&mut window);
+        click(&mut window, "Extruder");
+        let highest = |window: &mut Window| {
+            let area = window.get_by_role_and_label(Role::Image, "Exemple de l'outil");
+            let area = area.rect();
+            let image = crate::picture(window, gpu);
+            let is_selected = |x: f32, y: f32| {
+                let [red, green, blue, _] = image.get_pixel(x as u32, y as u32).0;
+                green > 180 && green > red.saturating_add(40) && green > blue.saturating_add(40)
+            };
+            let rows = (area.top() as u32..area.bottom() as u32).map(|y| y as f32);
+            let columns = area.left() as u32..area.right() as u32;
+            let mut rows = rows.filter(|y| columns.clone().any(|x| is_selected(x as f32, *y)));
+            rows.next().expect("the selection is drawn")
+        };
+        let rows = (0..FRAMES).map(|_| {
+            window.run_steps(4);
+            highest(&mut window)
+        });
+        let rows: Vec<_> = rows.collect();
+        let (first, last) = (
+            rows.iter().copied().reduce(f32::min),
+            rows.iter().copied().reduce(f32::max),
+        );
+        let moved = last.unwrap() - first.unwrap();
+        assert!(moved > 15.0, "it only moved by {moved}");
+        no_message(&window);
+    }
 }

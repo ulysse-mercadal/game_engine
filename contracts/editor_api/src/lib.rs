@@ -56,7 +56,7 @@ pub use stats::{CountLabel, CountLabels, Stats, ViewStats};
 pub use thumbnails::{Drawing, Thumbnail, Thumbnails};
 pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;
-pub use view::{PlayerView, View, ViewRequest};
+pub use view::{PlayerView, PrepareStage, StageRequest, View, ViewRequest};
 pub use workspace::{PlacedPanel, Size, Workspace, WorkspaceGroup};
 pub use world::WorldView;
 
