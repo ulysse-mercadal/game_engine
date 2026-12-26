@@ -3,15 +3,14 @@
 use crate::state::Modeling;
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
-use edit_mesh_types::Domain;
 use editor_api::ui_kit::{Icon, tr};
 use editor_api::{
     Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, WorldView,
 };
 use engine_api::ecs::{Component, Entity};
 use glam::{Affine3A, Vec3};
-use mesh_tools_types::{Selection, active};
-use modeling_editor_types::{Cursor, MenuAction, MenuActions, WorkOn, menus};
+use mesh_tools_types::Selection;
+use modeling_editor_types::{Cursor, MenuAction, MenuActions, WorkOn, active_place, menus};
 use scene_editor_types::{ToolSettings, ancestors, place_objects};
 use scene_types::{GlobalTransform, Transform};
 use serde_json::json;
@@ -133,14 +132,7 @@ fn place_of(ctx: &ActionContext, to: CursorPlace) -> Result<Vec3, ActionError> {
     let mesh = &edited.mesh;
     let selection = Selection::of(mesh);
     let place = match to {
-        CursorPlace::Active => active(mesh, state.selects).map(|element| match state.selects {
-            Domain::Vertex => mesh.position(element),
-            Domain::Edge => {
-                let [a, b] = mesh.edges()[element as usize].map(|end| mesh.position(end));
-                a.midpoint(b)
-            }
-            Domain::Face | Domain::Corner => mesh.face_center(element),
-        }),
+        CursorPlace::Active => active_place(mesh, state.selects),
         _ => (!selection.is_empty()).then(|| selection.center(mesh)),
     };
     let place = place.ok_or_else(|| ActionError::new(tr("Select something in the mesh first")))?;

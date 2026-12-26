@@ -272,6 +272,7 @@ impl Motion {
             typed: self.typed.parse().ok(),
             scrolled: self.scrolled as i32,
             object: Mat3::IDENTITY,
+            is_exact: false,
         };
         match steps {
             Some(steps) => snapped(gesture, steps),

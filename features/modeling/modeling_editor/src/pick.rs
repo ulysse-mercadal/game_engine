@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 /// How far from the mouse something can be, in points.
-const REACH: f32 = 24.0;
+pub const REACH: f32 = 24.0;
 /// What is this close to the surface is not behind it, as a part of the distance.
 const ON_SURFACE: f32 = 1e-3;
 
@@ -447,6 +447,32 @@ impl<'a> Picker<'a> {
         let distance = (place - ray.origin).dot(ray.direction);
         let before: Range<f32> = ray.start * length..distance * (1.0 - ON_SURFACE);
         self.rays().hit(ray.origin, ray.direction, before).is_none()
+    }
+}
+
+impl Picker<'_> {
+    /// The point of an element that the user means, in the world. `None` if nothing is near the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - The kind of the element.
+    /// * `pointer` - Where the mouse is.
+    pub fn point_at(&self, domain: Domain, pointer: Pos2) -> Option<Vec3> {
+        let point = match domain {
+            Domain::Vertex => self.mesh.position(self.at(domain, pointer)?),
+            Domain::Edge => self.on_edge(self.at(domain, pointer)?, pointer),
+            Domain::Face | Domain::Corner => self.on_surface(pointer)?,
+        };
+        Some(self.place.transform_point3(point))
+    }
+
+    /// Whether the mesh does not hide a point of the world.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    pub fn shows(&self, point: Vec3) -> bool {
+        self.is_seen(self.to_mesh.transform_point3(point))
     }
 }
 

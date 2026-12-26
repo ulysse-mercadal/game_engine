@@ -1,18 +1,22 @@
 //! An operation whose settings follow the mouse until the user accepts them.
 
+use crate::magnet::{Magnet, Stops};
 use crate::motion::{End, Motion, in_mesh};
 use crate::operations::{Choice, apply, follow, replace, set};
 use crate::pick::{Cage, Picker};
 use crate::state::Edited;
+use crate::targets::{Sight, Targets};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{KeyboardShortcut, Pos2, Ui};
 use engine_api::ecs::Value;
-use glam::Affine3A;
+use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
-use modeling_editor_types::{KeptSettings, Operate, ReadyOperation, StartMotion, Target};
+use modeling_editor_types::{
+    Cursor, KeptSettings, Operate, Pivot, ReadyOperation, StartMotion, Target, active_place,
+};
 use modeling_types::Gesture;
-use scene_editor_types::{Projection, Snap, ToolContext};
+use scene_editor_types::{Projection, ToolContext};
 use std::sync::Arc;
 
 pub struct Drag {
@@ -28,6 +32,10 @@ pub struct Drag {
     error: Option<String>,
     motion: Motion,
     aim: Aim,
+    /// The last selected element, in the world.
+    active: Option<Vec3>,
+    /// What the movement can stop on, once it is looked for.
+    targets: Option<Targets>,
 }
 
 /// For an operation that needs an edge.
@@ -53,14 +61,26 @@ impl Drag {
     /// * `edited` - The mesh to change.
     /// * `settings` - The settings that the operation starts with.
     /// * `pointer` - Where the mouse is.
+    /// * `selects` - The kind of the elements that the user selects.
     pub fn start(
         ctx: &mut ToolContext,
         choice: Choice,
         edited: Edited,
         settings: Value,
         pointer: Pos2,
+        selects: Domain,
     ) -> Option<Self> {
-        let center = Selection::of(&edited.mesh).center(&edited.mesh);
+        let center = match settings.get("center").is_some() {
+            true => {
+                let cursor = ctx.session.get_or_default::<Cursor>().0;
+                let cursor = edited.place.inverse().transform_point3(cursor);
+                let pivot = *ctx.session.get_or_default::<Pivot>();
+                pivot.in_mesh(&edited.mesh, selects, cursor)
+            }
+            false => Selection::of(&edited.mesh).center(&edited.mesh),
+        };
+        let active = active_place(&edited.mesh, selects);
+        let active = active.map(|active| edited.place.transform_point3(active));
         let center = edited.place.transform_point3(center);
         let aim = match choice.entry.target {
             Some(Target::Edge(setting)) => Aim::Choosing {
@@ -78,6 +98,8 @@ impl Drag {
             error: None,
             motion: Motion::new(center, pointer),
             aim,
+            active,
+            targets: None,
         };
         if aim == Aim::None {
             drag.update(ctx, drag.motion.still_gesture(ctx.projection), true);
@@ -149,7 +171,7 @@ impl Drag {
     /// * `ctx` - What the tool can read and change.
     /// * `cage` - What finds the edges under the mouse.
     /// * `sees_through` - Whether what is behind the mesh can be chosen.
-    /// * `steps` - The steps to follow. `None` to move freely.
+    /// * `stops` - What to stop on. `None` to move freely.
     /// * `is_local` - Whether the first axis that the user holds to is one of the object.
     pub fn follow(
         mut self,
@@ -157,7 +179,7 @@ impl Drag {
         ctx: &mut ToolContext,
         cage: &mut Cage,
         sees_through: bool,
-        steps: Option<Snap>,
+        stops: Option<Stops>,
         is_local: bool,
     ) -> Followed {
         let current = Edited::of(ctx.world, self.edited.object);
@@ -176,9 +198,12 @@ impl Drag {
                     end = Some(End::Accept);
                     self.motion.still_gesture(ctx.projection)
                 }
-                _ => self
-                    .motion
-                    .gesture(ctx.projection, &self.edited.place, steps),
+                _ => {
+                    let steps = stops.map(|stops| stops.steps);
+                    let place = &self.edited.place;
+                    let gesture = self.motion.gesture(ctx.projection, place, steps);
+                    self.stopped(ctx, gesture, stops, sees_through)
+                }
             };
             self.update(ctx, gesture, false);
         }
@@ -196,6 +221,42 @@ impl Drag {
                 Followed::Ended
             }
         }
+    }
+
+    /// The same gesture, which ends on what is under the mouse if the magnet finds something.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    /// * `gesture` - The gesture, in the world.
+    /// * `stops` - What to stop on.
+    /// * `sees_through` - Whether what is behind a mesh can be found.
+    fn stopped(
+        &mut self,
+        ctx: &ToolContext,
+        gesture: Gesture,
+        stops: Option<Stops>,
+        sees_through: bool,
+    ) -> Gesture {
+        let magnet = stops.map(|stops| stops.magnet);
+        let Some(magnet) = magnet.filter(Magnet::finds_meshes) else {
+            self.targets = None;
+            return gesture;
+        };
+        let targets = self
+            .targets
+            .get_or_insert_with(|| Targets::of_mesh(ctx.world, &self.edited, self.active));
+        let sight = Sight {
+            projection: ctx.projection,
+            sees_through,
+            pointer: self.motion.pointer(),
+        };
+        targets.stop(gesture, &magnet, sight)
+    }
+
+    /// What the movement stops on, in the world. `None` if it follows the mouse.
+    pub fn target(&self) -> Option<Vec3> {
+        self.targets.as_ref()?.found()
     }
 
     /// Shows the operation on the edge that is under the mouse, until the user clicks it. Then the
