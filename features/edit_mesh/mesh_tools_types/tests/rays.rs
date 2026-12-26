@@ -1,6 +1,6 @@
 use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
-use mesh_testing::cube;
+use mesh_testing::{ball, cube, mesh};
 use mesh_tools_types::MeshRays;
 
 /// A sheet of squares of one meter, in the plane of X and Z, that goes up and down.
@@ -53,4 +53,51 @@ fn the_closest_face_hides_the_others() {
 fn an_empty_mesh_stops_nothing() {
     let rays = MeshRays::new(&EditMesh::default());
     assert_eq!(rays.hit(Vec3::ZERO, Vec3::X, 0.0..f32::INFINITY), None);
+}
+
+/// A cube from -1 to 1, seen from places inside, on a side and past a corner.
+#[test]
+fn the_closest_place_is_on_the_surface() {
+    let rays = MeshRays::new(&cube());
+    let cases = [
+        ([0.2, 3.0, -0.4], [0.2, 1.0, -0.4]),
+        ([0.1, 0.0, 0.8], [0.1, 0.0, 1.0]),
+        ([2.0, 0.3, 5.0], [1.0, 0.3, 1.0]),
+        ([-4.0, -4.0, -4.0], [-1.0, -1.0, -1.0]),
+    ];
+    for (from, expected) in cases {
+        let point = rays.nearest(from.into(), 100.0).unwrap();
+        assert!(point.place.distance(expected.into()) < 1e-5, "{point:?}");
+        assert!(point.mix(cube().positions()).distance(point.place) < 1e-5);
+    }
+    assert_eq!(rays.nearest(Vec3::splat(9.0), 1.0), None);
+    let nothing = MeshRays::new(&EditMesh::default());
+    assert_eq!(nothing.nearest(Vec3::ZERO, 1.0), None);
+}
+
+#[test]
+fn the_closest_place_is_the_same_as_without_boxes() {
+    let ball = ball(24);
+    let rays = MeshRays::new(&ball);
+    for step in 0..200 {
+        let angle = step as f32 * 0.7;
+        let from = Vec3::new(angle.cos(), angle.sin(), (angle * 1.7).cos()) * (0.5 + angle % 1.3);
+        let point = rays.nearest(from, 100.0).unwrap();
+        let faces = 0..ball.count(Domain::Face) as u32;
+        let alone = faces.map(|face| {
+            let face = ball.face(face);
+            let points: Vec<_> = face
+                .vertices()
+                .map(|it| ball.position(it).to_array())
+                .collect();
+            let numbers: Vec<_> = (0..points.len() as u32).collect();
+            let face = MeshRays::new(&mesh(&points, &[&numbers], &[]));
+            face.nearest(from, 100.0).unwrap().place.distance(from)
+        });
+        let shortest = alone.fold(f32::MAX, f32::min);
+        assert!(
+            (point.place.distance(from) - shortest).abs() < 1e-5,
+            "step {step}"
+        );
+    }
 }

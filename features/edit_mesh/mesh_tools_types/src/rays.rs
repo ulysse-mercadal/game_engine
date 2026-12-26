@@ -5,8 +5,7 @@ use std::ops::Range;
 /// Triangles in a box that is not cut again.
 const SMALLEST: usize = 4;
 
-/// Finds fast where rays meet a mesh. It is only right until the mesh changes, and leaves out
-/// the faces that are hidden.
+/// Finds fast where rays meet a mesh, and its closest place. It is only right until the mesh changes.
 #[derive(Clone, Debug, Default)]
 pub struct MeshRays {
     /// Boxes in boxes. The first half of what a box holds comes right after it.
@@ -31,6 +30,7 @@ enum Inside {
 #[derive(Clone, Copy, Debug)]
 struct Triangle {
     corners: [Vec3; 3],
+    vertices: [u32; 3],
     face: u32,
 }
 
@@ -40,6 +40,31 @@ pub struct RayHit {
     pub face: u32,
     /// For a direction of length 1.
     pub distance: f32,
+}
+
+/// A place on a triangle of a mesh.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SurfacePoint {
+    pub face: u32,
+    pub place: Vec3,
+    /// The vertices of the triangle.
+    pub vertices: [u32; 3],
+    /// How close the place is to each of them. Their sum is 1.
+    pub shares: [f32; 3],
+}
+
+impl SurfacePoint {
+    /// What is there of something that each vertex has.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - The value of each vertex.
+    pub fn mix(&self, values: &[Vec3]) -> Vec3 {
+        let vertices = self.vertices.iter().zip(self.shares);
+        vertices
+            .map(|(vertex, share)| values[*vertex as usize] * share)
+            .sum()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -57,14 +82,35 @@ impl MeshRays {
     /// * `mesh` - The mesh.
     pub fn new(mesh: &EditMesh) -> Self {
         let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
-        let is_hidden = |face: u32| hidden.is_some_and(|hidden| hidden[face as usize]);
-        let faces = (0..mesh.count(Domain::Face) as u32).filter(|face| !is_hidden(*face));
+        Self::of_faces(mesh, |face| {
+            hidden.is_none_or(|hidden| !hidden[face as usize])
+        })
+    }
+
+    /// The same with all the faces: what the user hides to edit a mesh is still there for the others.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    pub fn whole(mesh: &EditMesh) -> Self {
+        Self::of_faces(mesh, |_| true)
+    }
+
+    /// Sorts the triangles of some faces in boxes.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `is_there` - Whether to take a face.
+    fn of_faces(mesh: &EditMesh, is_there: impl Fn(u32) -> bool) -> Self {
+        let faces = (0..mesh.count(Domain::Face) as u32).filter(|face| is_there(*face));
         let triangles = faces.flat_map(|face| {
-            let vertices = mesh.face(face);
-            let points: Vec<_> = vertices.vertices().map(|it| mesh.position(it)).collect();
+            let vertices: Vec<_> = mesh.face(face).vertices().collect();
+            let points: Vec<_> = vertices.iter().map(|it| mesh.position(*it)).collect();
             let triangles = mesh.face_triangles(face).into_iter();
             let triangles = triangles.map(|corners| Triangle {
                 corners: corners.map(|corner| points[corner]),
+                vertices: corners.map(|corner| vertices[corner]),
                 face,
             });
             triangles.collect::<Vec<_>>()
@@ -142,6 +188,50 @@ impl MeshRays {
         nearest
     }
 
+    /// The closest place of the surface. `None` if nothing is near enough.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where to look from.
+    /// * `longest` - How far to look.
+    pub fn nearest(&self, place: Vec3, longest: f32) -> Option<SurfacePoint> {
+        let mut nearest = None;
+        let mut closest = longest * longest;
+        let distance = |index: usize| {
+            let bounds = &self.boxes[index];
+            place.distance_squared(place.clamp(bounds.low, bounds.high))
+        };
+        let mut waiting: Vec<_> = (0..self.boxes.len().min(1))
+            .map(|index| (index, distance(index)))
+            .collect();
+        while let Some((index, far)) = waiting.pop() {
+            if far > closest {
+                continue;
+            }
+            match &self.boxes[index].inside {
+                Inside::Halves(second) => {
+                    let mut halves = [index + 1, *second].map(|half| (half, distance(half)));
+                    halves.sort_by(|one, other| other.1.total_cmp(&one.1));
+                    waiting.extend(halves);
+                }
+                Inside::Triangles(range) => {
+                    let points = self.triangles[range.clone()].iter();
+                    let points = points.map(|triangle| {
+                        let point = triangle.nearest(place);
+                        (point.place.distance_squared(place), point)
+                    });
+                    let found = points.min_by(|one, other| one.0.total_cmp(&other.0));
+                    let is_closer = |far: f32| far < closest || nearest.is_none() && far <= closest;
+                    if let Some((far, point)) = found.filter(|(far, _)| is_closer(*far)) {
+                        closest = far;
+                        nearest = Some(point);
+                    }
+                }
+            }
+        }
+        nearest
+    }
+
     /// The first triangle that a ray meets among those of a box.
     ///
     /// # Arguments
@@ -164,6 +254,55 @@ impl MeshRays {
 impl Triangle {
     fn center(&self) -> Vec3 {
         self.corners.iter().sum::<Vec3>() / 3.0
+    }
+
+    /// The closest place of the triangle.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where to look from.
+    fn nearest(&self, place: Vec3) -> SurfacePoint {
+        let [a, b, c] = self.corners;
+        let normal = (b - a).cross(c - a);
+        let double_area = normal.length_squared();
+        let shares = [[b, c], [c, a], [a, b]];
+        let shares =
+            shares.map(|[from, to]| (to - from).cross(place - from).dot(normal) / double_area);
+        let is_inside = double_area > 0.0 && shares.iter().all(|share| *share >= 0.0);
+        let shares = match is_inside {
+            true => shares,
+            false => self.nearest_on_sides(place),
+        };
+        let corners = self.corners.iter().zip(shares);
+        SurfacePoint {
+            face: self.face,
+            place: corners.map(|(corner, share)| *corner * share).sum(),
+            vertices: self.vertices,
+            shares,
+        }
+    }
+
+    /// The closest place of the three sides, as how close it is to each corner.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where to look from.
+    fn nearest_on_sides(&self, place: Vec3) -> [f32; 3] {
+        let sides = [0, 1, 2].map(|start: usize| {
+            let end = (start + 1) % 3;
+            let [from, to] = [self.corners[start], self.corners[end]];
+            let along = to - from;
+            let share = (place - from).dot(along) / along.length_squared().max(f32::MIN_POSITIVE);
+            let share = share.clamp(0.0, 1.0);
+            let mut shares = [0.0; 3];
+            shares[start] = 1.0 - share;
+            shares[end] = share;
+            (from.lerp(to, share).distance_squared(place), shares)
+        });
+        let nearest = sides
+            .into_iter()
+            .min_by(|one, other| one.0.total_cmp(&other.0));
+        nearest.map_or([1.0, 0.0, 0.0], |(_, shares)| shares)
     }
 }
 

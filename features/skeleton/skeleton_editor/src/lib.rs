@@ -9,10 +9,10 @@ use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Previewers, WorldView,
     export_editor_plugin,
 };
-use engine_api::ecs::{ChildOf, Entity, Value};
+use engine_api::ecs::Value;
 use engine_api::{Assets, Manifest};
 use scene_editor_types::{MeshShapes, ViewMarks};
-use skeleton_types::{Bone, Clip, Links, Skeleton};
+use skeleton_types::{Bone, Clip, Skeleton};
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -126,23 +126,6 @@ fn choices(names: Option<Vec<&str>>) -> Vec<(String, String)> {
         (name.to_owned(), label.unwrap_or_else(|| name.to_owned()))
     });
     choices.collect()
-}
-
-/// To find bones from a panel.
-struct View<'a>(WorldView<'a>);
-
-impl Links for View<'_> {
-    fn parent(&self, entity: Entity) -> Option<Entity> {
-        self.0.get::<ChildOf>(entity).map(|link| link.0)
-    }
-
-    fn children(&self, entity: Entity) -> &[Entity] {
-        self.0.sources::<ChildOf>(entity)
-    }
-
-    fn bone<R>(&self, entity: Entity, read: impl FnOnce(&str) -> R) -> Option<R> {
-        self.0.get::<Bone>(entity).map(|bone| read(&bone.name))
-    }
 }
 
 #[cfg(test)]

@@ -84,6 +84,8 @@ pub struct FieldLook {
     pub variants: &'static [(&'static str, &'static str)],
     /// Whether a structure or a list starts closed, with a summary of its values.
     pub is_closed: bool,
+    /// Whether the user does not see it, because only the editor fills it.
+    pub is_hidden: bool,
 }
 
 /// What the numbers of a field mean.
@@ -232,6 +234,18 @@ impl ComponentLook {
 }
 
 impl FieldLook {
+    /// A field that the user does not see, because only the editor fills it.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Its name in the component.
+    pub fn hidden(name: &'static str) -> Self {
+        Self {
+            is_hidden: true,
+            ..Self::new(name, "")
+        }
+    }
+
     /// A field that shows its value as it is.
     ///
     /// # Arguments
@@ -252,6 +266,7 @@ impl FieldLook {
             choices: None,
             variants: &[],
             is_closed: false,
+            is_hidden: false,
         }
     }
 

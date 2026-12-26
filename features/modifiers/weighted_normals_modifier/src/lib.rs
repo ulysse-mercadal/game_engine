@@ -4,7 +4,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
-use mesh_tools_types::{FaceWeight, WeightedNormals};
+use mesh_tools_types::{FaceWeight, WeightedNormals, group_weights};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -64,9 +64,8 @@ impl Modifier for WeighNormals {
             uses_strength: self.uses_strength,
         };
         let normals = weighted.of(mesh, &topology);
-        let weights = mesh.weights();
-        let group = weights.group(&self.group);
-        let is_in = |vertex| group.is_none_or(|group| weights.value(vertex, group) > 0.0);
+        let weights = group_weights(mesh, &self.group);
+        let is_in = |vertex: u32| weights[vertex as usize] > 0.0;
         let normals = (0..).zip(normals);
         let normals = normals.filter(|(corner, _)| is_in(mesh.corner_vertex(*corner)));
         let mut changed = mesh.clone();

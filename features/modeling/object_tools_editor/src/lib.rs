@@ -10,7 +10,7 @@ mod origin;
 mod reset;
 mod separate;
 mod shade;
-mod steps;
+mod targets;
 
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::Language;

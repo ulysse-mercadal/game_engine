@@ -2,7 +2,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::EditMesh;
 use engine_api::LogicRegistrar;
 use engine_api::ecs::{Changed, Component, Entity, Moment, World};
-use glam::Affine3A;
+use glam::{Affine3A, Vec3};
 use scene_types::GlobalTransform;
 use std::any::Any;
 use std::collections::HashMap;
@@ -32,6 +32,16 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
     /// applied.
     fn meshes(&self) -> Vec<Entity> {
         Vec::new()
+    }
+
+    /// Takes what the same modifier computed with the settings before, such as a
+    /// [`Memory`](crate::Memory), if it can still be useful.
+    ///
+    /// # Arguments
+    ///
+    /// * `before` - The modifier as it was the last time.
+    fn remember(&self, before: &Self) {
+        let _ = before;
     }
 
     /// Gives the new mesh. It is called on another thread.
@@ -76,6 +86,7 @@ const ROUNDING: f32 = 32.0 * f32::EPSILON;
 pub struct Places {
     places: HashMap<Entity, Affine3A>,
     meshes: HashMap<Entity, Arc<EditMesh>>,
+    edited: Option<Arc<EditMesh>>,
     /// How far a place can be from the right one, because numbers are rounded.
     margin: f32,
 }
@@ -83,7 +94,7 @@ pub struct Places {
 impl PartialEq for Places {
     /// Meshes that are not the same one in memory count as different, without looking at them.
     /// Places are the same up to rounding: two objects that move together would seem to move from
-    /// each other.
+    /// each other. The mesh that the user edits is not looked at.
     fn eq(&self, other: &Self) -> bool {
         let is_same = |(object, mesh): (&Entity, &Arc<EditMesh>)| {
             let other = other.meshes.get(object);
@@ -134,6 +145,7 @@ impl Places {
         Self {
             places: found.filter(|(_, place)| place.is_finite()).collect(),
             meshes: HashMap::new(),
+            edited: None,
             margin: ROUNDING * from_world.translation.length(),
         }
     }
@@ -155,6 +167,74 @@ impl Places {
     /// * `object` - One of [`Modifier::meshes`].
     pub fn mesh(&self, object: Entity) -> Option<&Arc<EditMesh>> {
         self.meshes.get(&object)
+    }
+
+    /// The mesh of an object, with where it is.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - One of [`Modifier::meshes`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is gone, if it has no mesh that can be edited, or if this mesh needs the one that
+    /// has the modifier.
+    pub fn followed(&self, object: Entity) -> Result<(&Arc<EditMesh>, Affine3A), ModifierError> {
+        let followed = self.mesh(object).zip(self.get(object));
+        let message = "the other object has no mesh that can be used";
+        followed.ok_or_else(|| ModifierError::new(message))
+    }
+
+    /// The same for a mesh whose vertices are remembered.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - One of [`Modifier::meshes`].
+    /// * `rest` - Where its vertices were.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`followed`](Self::followed) does, or if it does not have as many vertices anymore.
+    pub fn bound(
+        &self,
+        object: Entity,
+        rest: &[Vec3],
+    ) -> Result<(&Arc<EditMesh>, Affine3A), ModifierError> {
+        let followed = self.followed(object)?;
+        match followed.0.positions().len() == rest.len() {
+            true => Ok(followed),
+            false => Err(ModifierError::new(
+                "the other object has other vertices since it was bound: bind it again",
+            )),
+        }
+    }
+
+    /// Where the vertices of a mesh are in the one that the user edits, before any modifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that comes out of the modifier before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifiers before added or removed vertices.
+    pub fn rest(&self, mesh: &EditMesh) -> Result<&[Vec3], ModifierError> {
+        let edited = self.edited.as_ref().map(|edited| edited.positions());
+        let edited = edited.filter(|edited| edited.len() == mesh.positions().len());
+        edited.ok_or_else(|| {
+            ModifierError::new("it needs the vertices that you edit: put it before what adds some")
+        })
+    }
+
+    /// The same with the mesh that the user edits.
+    ///
+    /// # Arguments
+    ///
+    /// * `edited` - The mesh.
+    #[must_use]
+    pub fn with_edited(mut self, edited: Arc<EditMesh>) -> Self {
+        self.edited = Some(edited);
+        self
     }
 
     /// The same with another object.
@@ -225,6 +305,13 @@ pub trait ModifierSettings: Any + Send + Sync {
     /// * `other` - The one to compare with.
     fn is_same(&self, other: &dyn ModifierSettings) -> bool;
 
+    /// See [`Modifier::remember`].
+    ///
+    /// # Arguments
+    ///
+    /// * `before` - The last settings. Nothing happens if they are those of another type.
+    fn remember(&self, before: &dyn ModifierSettings);
+
     /// See [`Modifier::objects`].
     fn objects(&self) -> Vec<Entity>;
 
@@ -248,6 +335,13 @@ impl<T: Modifier> ModifierSettings for T {
     fn is_same(&self, other: &dyn ModifierSettings) -> bool {
         let other: &dyn Any = other;
         other.downcast_ref::<T>() == Some(self)
+    }
+
+    fn remember(&self, before: &dyn ModifierSettings) {
+        let before: &dyn Any = before;
+        if let Some(before) = before.downcast_ref::<T>() {
+            Modifier::remember(self, before);
+        }
     }
 
     fn objects(&self) -> Vec<Entity> {
@@ -300,7 +394,7 @@ pub fn provide_modifier<T: Modifier>(registrar: &mut LogicRegistrar) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::{Quat, Vec3};
+    use glam::Quat;
 
     /// Where an object is from another one, when something moves both of them.
     ///

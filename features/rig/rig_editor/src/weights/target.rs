@@ -4,11 +4,12 @@ use editor_api::WorldView;
 use editor_api::egui::Pos2;
 use editor_api::ui_kit::tr;
 use engine_api::Assets;
-use engine_api::ecs::{ChildOf, Entity};
+use engine_api::ecs::Entity;
 use glam::Affine3A;
 use scene_editor_types::Projection;
 use scene_types::GlobalTransform;
-use skeleton_types::{Binding, Bone, Links, Skeleton, SkeletonBone, Skin, bone_ends, find_around};
+use skeleton_editor_types::SceneLinks;
+use skeleton_types::{Binding, Bone, Skeleton, SkeletonBone, Skin, bone_ends, find_around};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -100,7 +101,7 @@ impl Target {
         let place = |entity| Some(world.get::<GlobalTransform>(entity)?.affine);
         let mesh = place(self.object)?;
         let names = self.bones.iter().map(|bone| bone.name.as_str());
-        let found = find_around(&View(world), self.object, names).into_iter();
+        let found = find_around(&SceneLinks(world), self.object, names).into_iter();
         let skeleton = Skeleton {
             bones: self.bones.clone(),
         };
@@ -116,7 +117,7 @@ impl Target {
     /// * `world` - The scene.
     /// * `name` - The one of the bone.
     pub fn entity_of(&self, world: WorldView, name: &str) -> Option<Entity> {
-        let found = find_around(&View(world), self.object, std::iter::once(name));
+        let found = find_around(&SceneLinks(world), self.object, std::iter::once(name));
         found.into_iter().next().flatten()
     }
 
@@ -133,7 +134,7 @@ impl Target {
         projection: &Projection,
         place: Pos2,
     ) -> Option<Entity> {
-        let links = View(world);
+        let links = SceneLinks(world);
         let position = |entity| Some(world.get::<GlobalTransform>(entity)?.position());
         let names = self.bones.iter().map(|bone| bone.name.as_str());
         let bones = find_around(&links, self.object, names)
@@ -183,7 +184,7 @@ fn attached(world: WorldView, selected: Entity, last: Option<Entity>) -> Option<
     let is_pulled = |object: &Entity| {
         let bones = bones_of(world, *object).unwrap_or_default();
         let names = bones.iter().map(|bone| bone.name.as_str());
-        find_around(&View(world), *object, names).contains(&Some(selected))
+        find_around(&SceneLinks(world), *object, names).contains(&Some(selected))
     };
     let last = last.filter(|last| world.get::<Skin>(*last).is_some());
     last.into_iter().chain(all).find(is_pulled)
@@ -202,21 +203,4 @@ fn bones_of(world: WorldView, object: Entity) -> Option<Vec<SkeletonBone>> {
     }
     let assets = world.resource::<Assets>()?;
     Some(assets.get::<Skeleton>(&skin.skeleton)?.bones.clone())
-}
-
-/// To find bones from the editor.
-struct View<'a>(WorldView<'a>);
-
-impl Links for View<'_> {
-    fn parent(&self, entity: Entity) -> Option<Entity> {
-        self.0.get::<ChildOf>(entity).map(|link| link.0)
-    }
-
-    fn children(&self, entity: Entity) -> &[Entity] {
-        self.0.sources::<ChildOf>(entity)
-    }
-
-    fn bone<R>(&self, entity: Entity, read: impl FnOnce(&str) -> R) -> Option<R> {
-        self.0.get::<Bone>(entity).map(|bone| read(&bone.name))
-    }
 }

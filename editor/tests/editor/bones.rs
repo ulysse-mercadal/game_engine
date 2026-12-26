@@ -4,7 +4,7 @@ use crate::window::*;
 use edit_mesh_types::EditableMesh;
 use editor_api::egui::{Key, Modifiers, Pos2, pos2, vec2};
 use engine_api::ecs::{ChildOf, Entity};
-use scene_types::GlobalTransform;
+use scene_types::{GlobalTransform, Hidden};
 use skeleton_types::{Binding, Bone, Skin};
 
 /// Where the bottom crate is in the view.
@@ -95,4 +95,21 @@ fn a_mesh_is_attached_to_the_selected_bone() {
     undo(&mut window);
     let world = window.state().world();
     assert!(!world.has::<Skin>(object) && !world.has::<EditableMesh>(object));
+}
+
+#[test]
+fn a_hidden_bone_cannot_be_clicked() {
+    let (mut window, _) = open_with_tool();
+    let place = CRATE + vec2(0.0, -120.0);
+    let bone = add_bone(&mut window, place);
+    press(&mut window, Modifiers::NONE, Key::Q);
+    click_at(&mut window, place);
+    window.run_steps(2);
+    assert_eq!(selected(&mut window), bone);
+    let world = window.state_mut().world_mut();
+    world.insert(bone, Hidden).unwrap();
+    window.run_steps(2);
+    click_at(&mut window, place);
+    window.run_steps(2);
+    assert_ne!(window.state_mut().selection().main(), Some(bone));
 }

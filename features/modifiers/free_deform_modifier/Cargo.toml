@@ -1,0 +1,23 @@
+[package]
+name = "free_deform_modifier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+bevy_reflect.workspace = true
+edit_mesh_types.workspace = true
+engine_api.workspace = true
+glam.workspace = true
+mesh_tools_types.workspace = true
+modeling_types.workspace = true
+
+[dev-dependencies]
+mesh_testing.workspace = true

@@ -125,6 +125,18 @@ impl EditMesh {
         self.without_tools().is_same(&other.without_tools())
     }
 
+    /// Whether both have the same edges and the same faces, wherever their vertices are.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The mesh to compare it with.
+    pub fn has_same_faces(&self, other: &Self) -> bool {
+        self.positions.len() == other.positions.len()
+            && self.edges == other.edges
+            && self.face_ends == other.face_ends
+            && self.corners == other.corners
+    }
+
     /// The same mesh without the values that are only [for tools](names::FOR_TOOLS).
     #[must_use]
     pub fn without_tools(&self) -> Self {

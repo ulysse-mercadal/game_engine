@@ -7,7 +7,7 @@ use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
-use mesh_tools_types::thickness_directions;
+use mesh_tools_types::{group_weights, thickness_directions};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 /// More layers than this are too small to be seen.
@@ -92,14 +92,12 @@ impl Default for Displace {
 impl Modifier for Displace {
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let directions = self.directions(mesh);
-        let weights = mesh.weights();
-        let group = weights.group(&self.group);
-        let weight = |vertex| group.map_or(1.0, |group| weights.value(vertex, group));
+        let weights = group_weights(mesh, &self.group);
         let mut moved = mesh.clone();
-        let vertices = (0..).zip(moved.positions_mut());
-        for ((vertex, position), direction) in vertices.zip(directions) {
+        let vertices = moved.positions_mut().iter_mut().zip(weights);
+        for ((position, weight), direction) in vertices.zip(directions) {
             let distance = (self.value(*position) - self.middle) * self.strength;
-            *position += direction * distance * weight(vertex);
+            *position += direction * distance * weight;
         }
         Ok(moved)
     }

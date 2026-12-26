@@ -18,7 +18,7 @@ use std::sync::Arc;
 ///
 /// * `session` - The editor.
 /// * `actions` - The actions with their settings.
-fn run(session: &mut Session, actions: &[(&str, Value)]) -> String {
+pub fn run(session: &mut Session, actions: &[(&str, Value)]) -> String {
     let actions = actions.iter();
     let actions =
         actions.map(|(action, settings)| json!({ "action": action, "settings": settings }));
@@ -38,7 +38,7 @@ fn run(session: &mut Session, actions: &[(&str, Value)]) -> String {
 /// * `session` - The editor.
 /// * `name` - What it is called.
 /// * `transform` - Where it is.
-fn add_cube(session: &mut Session, name: &str, transform: Value) -> Entity {
+pub fn add_cube(session: &mut Session, name: &str, transform: Value) -> Entity {
     let cube = json!({ "kind": "mesh.add_cube", "name": name, "transform": transform });
     run(session, &[("mesh.add", cube)]);
     find(session.window.state().world(), name)
@@ -49,7 +49,7 @@ fn add_cube(session: &mut Session, name: &str, transform: Value) -> Entity {
 /// # Arguments
 ///
 /// * `objects` - The objects.
-fn all<const N: usize>(objects: [Entity; N]) -> Vec<String> {
+pub fn all<const N: usize>(objects: [Entity; N]) -> Vec<String> {
     objects.iter().map(|object| format!("{object:?}")).collect()
 }
 
@@ -59,7 +59,7 @@ fn all<const N: usize>(objects: [Entity; N]) -> Vec<String> {
 ///
 /// * `session` - The editor.
 /// * `object` - The object.
-fn mesh(session: &Session, object: Entity) -> Arc<EditMesh> {
+pub fn mesh(session: &Session, object: Entity) -> Arc<EditMesh> {
     let world = session.window.state().world();
     let path = world.get::<EditableMesh>(object).unwrap().path.clone();
     let assets = world.resource::<Assets>().unwrap();
@@ -85,7 +85,7 @@ fn seen(session: &Session, object: Entity) -> Vec<Vec3> {
 ///
 /// * `session` - The editor.
 /// * `object` - The object.
-fn place(session: &Session, object: Entity) -> Affine3A {
+pub fn place(session: &Session, object: Entity) -> Affine3A {
     let world = session.window.state().world();
     world.get::<GlobalTransform>(object).unwrap().affine
 }
@@ -107,7 +107,7 @@ fn assert_same(some: &[Vec3], others: &[Vec3]) {
 /// # Arguments
 ///
 /// * `session` - The editor.
-fn objects(session: &Session) -> Vec<Entity> {
+pub fn objects(session: &Session) -> Vec<Entity> {
     let world = session.window.state().world();
     let objects = world.query::<(Entity, &EditableMesh)>();
     objects.iter().map(|(object, _)| object).collect()
@@ -425,7 +425,7 @@ fn center(session: &Session, object: Entity) -> Vec3 {
 /// * `session` - The editor.
 /// * `child` - The one that goes below.
 /// * `parent` - The other one.
-fn put_below(session: &mut Session, child: Entity, parent: Entity) {
+pub fn put_below(session: &mut Session, child: Entity, parent: Entity) {
     let below = json!({ "objects": all([child]), "parent": format!("{parent:?}") });
     run(session, &[("scene.set_parent", below)]);
 }

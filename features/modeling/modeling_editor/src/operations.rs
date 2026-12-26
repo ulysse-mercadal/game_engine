@@ -34,7 +34,7 @@ impl Choice {
     ///
     /// * `selects` - The kind of the elements.
     pub fn is_for(&self, selects: Domain) -> bool {
-        self.entry.selects.is_none_or(|only| only == selects)
+        !self.entry.is_for_objects && self.entry.selects.is_none_or(|only| only == selects)
     }
 
     /// The settings that the operation starts with. `None` if its plugin is gone.
