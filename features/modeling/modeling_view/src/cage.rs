@@ -1,6 +1,6 @@
 use crate::elements::{fills, found_edges, found_faces, lines, normals, points};
 use bytemuck::{Pod, Zeroable};
-use edit_mesh_types::{Domain, EditableMesh, StoredMesh};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
 use engine_api::Assets;
 use engine_api::ecs::{Definition, Resource};
 use glam::Mat4;
@@ -20,8 +20,6 @@ pub struct Cage(pub Option<CageBuffers>);
 pub struct CageBuffers {
     /// Revision of the mesh, what the user selects and what they see of it.
     source: (u64, Domain, MeshDetails),
-    /// What was looked for in the mesh.
-    findings: Option<Arc<Findings>>,
     /// Holds a [`CageUniform`].
     pub uniform: Buffer,
     pub fills: Option<Elements>,
@@ -29,20 +27,65 @@ pub struct CageBuffers {
     pub points: Option<Elements>,
     /// They are drawn as lines, with a direction in place of their end.
     pub normals: Option<Elements>,
-    /// The faces to color, in triangles.
-    pub found_faces: Option<Elements>,
-    /// The edges to color, drawn as lines.
-    pub found_edges: Option<Elements>,
+    pub found: FoundBuffers,
 }
 
-impl CageBuffers {
+/// Where something was found in the mesh. It is kept while only the selection changes.
+#[derive(Default)]
+pub struct FoundBuffers {
+    /// The mesh, and what was looked for in it. `None` if nothing was.
+    source: Option<(Arc<EditMesh>, Arc<Findings>)>,
+    /// The faces to color, in triangles.
+    pub faces: Option<Elements>,
+    /// The edges to color, drawn as lines.
+    pub edges: Option<Elements>,
+}
+
+impl FoundBuffers {
+    /// Prepares what was found.
+    ///
+    /// # Arguments
+    ///
+    /// * `device` - The card.
+    /// * `mesh` - The mesh.
+    /// * `findings` - What was found in it. It may be from before a change.
+    fn new(device: &Device, mesh: &Arc<EditMesh>, findings: Option<&Arc<Findings>>) -> Self {
+        let Some(findings) = findings.filter(|findings| findings.is_for(mesh)) else {
+            return Self::default();
+        };
+        Self {
+            source: Some((mesh.clone(), findings.clone())),
+            faces: upload(device, &found_faces(mesh, findings)),
+            edges: upload(device, &found_edges(mesh, findings)),
+        }
+    }
+
     /// Whether these were made for the same findings.
     ///
     /// # Arguments
     ///
     /// * `findings` - The findings.
     fn has(&self, findings: Option<&Arc<Findings>>) -> bool {
-        self.findings.as_ref().map(Arc::as_ptr) == findings.map(Arc::as_ptr)
+        let old = self.source.as_ref().map(|(_, findings)| findings);
+        old.map(Arc::as_ptr) == findings.map(Arc::as_ptr)
+    }
+
+    /// Whether these can be drawn over a mesh, whatever is selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    fn is_for(&self, mesh: &EditMesh) -> bool {
+        self.source.as_ref().is_some_and(|(old, _)| {
+            let hides_same = |domain| {
+                let hidden = |mesh: &EditMesh| {
+                    mesh.values::<bool>(domain, names::HIDDEN)
+                        .map(<[bool]>::to_vec)
+                };
+                hidden(old) == hidden(mesh)
+            };
+            [Domain::Edge, Domain::Face].into_iter().all(hides_same) && old.looks_like(mesh)
+        })
     }
 }
 
@@ -105,17 +148,22 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
         ..edited.details
     };
     let source = (revision, edited.selects, details);
-    if let Some(old) = old.filter(|old| old.source == source && old.has(edited.findings.as_ref())) {
+    let findings = edited.findings.as_ref();
+    let findings = findings.filter(|findings| findings.is_for(&mesh.0));
+    let is_current = |old: &CageBuffers| old.source == source && old.found.has(findings);
+    let (old, outdated) = match old {
+        Some(old) if is_current(&old) => (Some(old), None),
+        old => (None, old),
+    };
+    if let Some(old) = old {
         let bytes = bytemuck::bytes_of(&uniform);
         ctx.queue.write_buffer(&old.uniform, 0, bytes);
         return Some(old);
     }
     let selection = Selection::of(&mesh.0);
-    let findings = edited.findings.as_deref();
-    let findings = findings.filter(|findings| findings.is_for(&mesh.0));
-    let faces = findings.map(|findings| found_faces(&mesh.0, findings));
-    let edges = findings.map(|findings| found_edges(&mesh.0, findings));
     let device = ctx.device;
+    let found = outdated.map(|old| old.found);
+    let found = found.filter(|found| found.has(findings) && found.is_for(&mesh.0));
     Some(CageBuffers {
         source,
         uniform: device.create_buffer_init(&BufferInitDescriptor {
@@ -130,9 +178,7 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
         ),
         points: upload(device, &points(&mesh.0, &selection, edited.selects)),
         normals: upload(device, &normals(&mesh.0, &details)),
-        found_faces: upload(device, &faces.unwrap_or_default()),
-        found_edges: upload(device, &edges.unwrap_or_default()),
-        findings: edited.findings.clone(),
+        found: found.unwrap_or_else(|| FoundBuffers::new(device, &mesh.0, findings)),
     })
 }
 

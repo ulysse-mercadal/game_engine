@@ -41,6 +41,7 @@ type Found = Result<Arc<Findings>, String>;
 /// A check, and where it looks.
 #[derive(Clone)]
 struct Search {
+    object: Entity,
     kind: String,
     settings: Value,
     mesh: Arc<EditMesh>,
@@ -49,15 +50,25 @@ struct Search {
 }
 
 impl PartialEq for Search {
+    /// Whether both find the same. What is selected in the mesh does not matter.
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.mesh, &other.mesh)
+        self.is_like(other)
             && self.turn == other.turn
-            && self.kind == other.kind
             && self.settings == other.settings
+            && (Arc::ptr_eq(&self.mesh, &other.mesh) || self.mesh.looks_like(&other.mesh))
     }
 }
 
 impl Search {
+    /// Whether another search is the same check in the same object, perhaps before a change.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The other search.
+    fn is_like(&self, other: &Self) -> bool {
+        self.object == other.object && self.kind == other.kind
+    }
+
     /// Starts to look, in the background.
     ///
     /// # Arguments
@@ -85,7 +96,10 @@ impl Search {
             ..Affine3A::IDENTITY
         });
         let found = check.call(|check| check.find(&self.settings, &mesh));
-        found.ok_or_else(missing)?.map(Arc::new)
+        let found = found.ok_or_else(missing)?;
+        found
+            .map(Arc::new)
+            .map_err(|error| tr(&error.to_string()).to_owned())
     }
 }
 
@@ -115,6 +129,7 @@ impl Analysis {
         let descriptor = descriptor(world, self.shown.as_ref()?)?;
         Some(Search {
             settings: self.settings(&descriptor),
+            object: edited.object,
             kind: descriptor.id.to_owned(),
             mesh: edited.mesh.clone(),
             turn: edited.place.matrix3,
@@ -128,16 +143,20 @@ impl Analysis {
     /// * `world` - The scene.
     /// * `wanted` - What to look for now.
     fn update(&mut self, world: WorldView, wanted: Search) {
+        self.running
+            .take_if(|(running, _)| !running.is_like(&wanted));
+        self.done.take_if(|(done, _)| !done.is_like(&wanted));
         if let Some((search, task)) = self.running.take() {
             match task.take() {
                 Some(found) => self.done = Some((search, found.unwrap_or_else(Err))),
                 None => self.running = Some((search, task)),
             }
         }
-        let is_other = |(done, _): &mut (Search, Found)| done.kind != wanted.kind;
-        self.done.take_if(is_other);
-        let is_known = self.done.as_ref().is_some_and(|(done, _)| *done == wanted);
-        if is_known || self.running.is_some() {
+        if let Some((done, _)) = self.done.as_mut().filter(|(done, _)| *done == wanted) {
+            *done = wanted;
+            return;
+        }
+        if self.running.is_some() {
             return;
         }
         let tasks = world.resource::<Tasks>();
@@ -325,6 +344,7 @@ impl CheckMesh {
         let target = MeshToChange::read(ctx, self.object)?;
         let place = ctx.world.get::<GlobalTransform>(target.object);
         Ok(Search {
+            object: target.object,
             kind: self.kind.clone(),
             settings,
             mesh: target.mesh,
@@ -492,10 +512,12 @@ fn settings(ui: &mut Ui, ctx: &mut PanelContext, look: &CheckLook) {
 ///
 /// * `analysis` - What they look for.
 fn summary(analysis: &Analysis) -> String {
+    if analysis.running.is_some() {
+        return tr("Looking at the mesh").to_owned();
+    }
     let findings = match &analysis.done {
         Some((_, Ok(findings))) => findings,
         Some((_, Err(error))) => return error.clone(),
-        None if analysis.running.is_some() => return tr("Looking at the mesh").to_owned(),
         None => return tr("Edit a mesh to see it.").to_owned(),
     };
     let count = findings.found().count();
