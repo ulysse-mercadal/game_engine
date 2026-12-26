@@ -145,10 +145,11 @@ impl Operation for ChangeThickness {
         let selection = selected(mesh)?;
         let mut mesh = mesh.clone();
         let values = mesh.values_mut::<f32>(Domain::Vertex, names::THICKNESS);
+        let unset = values.iter_mut().filter(|value| **value <= 0.0);
+        unset.for_each(|value| *value = 1.0);
         for vertex in selection.elements(Domain::Vertex) {
             let value = &mut values[vertex as usize];
-            let before = if *value > 0.0 { *value } else { 1.0 };
-            *value = (before * self.times).max(THINNEST);
+            *value = (*value * self.times).max(THINNEST);
         }
         Ok(mesh)
     }

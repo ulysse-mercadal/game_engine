@@ -44,7 +44,7 @@ fn look() -> ComponentLook {
         .named("Mesh cache")
         .added_elsewhere()
         .field(file)
-        .field(FieldLook::new("image", "Image").at_least(0.0).decimals(2))
+        .field(FieldLook::new("image", "Frame").at_least(0.0).decimals(2))
         .field(up)
         .field(strength.decimals(2))
         .field(FieldLook::new("group", "Group of vertices"))

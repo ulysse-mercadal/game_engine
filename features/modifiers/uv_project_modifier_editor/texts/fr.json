@@ -1,10 +1,10 @@
 {
-  "Field of view": "Champ",
+  "Angle of view": "Angle de vue",
   "Image": "Image",
   "None": "Aucun",
   "Project the UVs": "Projeter les UV",
   "Projectors": "Projecteurs",
   "Size": "Taille",
   "UV map": "Carte UV",
-  "Width for the height": "Largeur pour la hauteur"
+  "Width / height": "Largeur / hauteur"
 }

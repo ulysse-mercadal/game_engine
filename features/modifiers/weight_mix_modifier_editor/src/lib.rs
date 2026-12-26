@@ -46,7 +46,7 @@ fn look() -> ComponentLook {
         ("All", "All"),
         ("First", "Those of the first group"),
         ("Other", "Those of the other group"),
-        ("Any", "Those of one of the groups"),
+        ("Any", "Those of at least one group"),
         ("Both", "Those of both groups"),
     ];
     ComponentLook::new(COMPONENT, Icon::Merge)

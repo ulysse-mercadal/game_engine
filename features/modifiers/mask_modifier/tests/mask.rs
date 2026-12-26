@@ -90,3 +90,20 @@ fn a_face_can_be_cut_in_two_pieces() {
     assert_eq!(counts(&half), [8, 12, 5]);
     assert!(volume(&half).is_finite());
 }
+
+#[test]
+fn a_cut_keeps_the_side_that_whole_faces_do() {
+    let sheet = weighted(grid(4), |place| if place.x < 2.5 { 1.0 } else { 0.0 });
+    let left = |threshold, is_smooth| {
+        let mask = Mask {
+            threshold,
+            is_inverted: true,
+            is_smooth,
+            ..Mask::default()
+        };
+        counts(&masked(&sheet, mask))
+    };
+    for threshold in [0.0, 1.0] {
+        assert_eq!(left(threshold, true), left(threshold, false), "{threshold}");
+    }
+}

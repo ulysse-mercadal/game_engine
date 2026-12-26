@@ -54,8 +54,11 @@ pub struct UvWarp {
 /// An axis of an object.
 #[derive(Reflect, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
+    /// To the right.
     X,
+    /// Up.
     Y,
+    /// Towards the back.
     Z,
 }
 
