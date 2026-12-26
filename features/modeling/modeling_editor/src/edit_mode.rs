@@ -51,7 +51,7 @@ pub fn edit(
     let mut lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
     lines.retain(|line| !line.is_in(&menus::ADD));
     add_by_key(ui, ctx, Some(edited.object), is_over);
-    let mut bar = bar(ui, ctx.view.rect);
+    let mut bar = bar(ui, ctx);
     let mut chosen = buttons(&mut bar, &lines);
     if is_over {
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));

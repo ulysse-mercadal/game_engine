@@ -34,4 +34,4 @@ pub use projection::{Projection, Ray};
 pub use screen::distance_to_line;
 pub use state::{is_any_active, is_any_visible, is_hidden, is_inactive, set_active, set_hidden};
 pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ToolView, ViewTool, ViewTools};
-pub use view_button::{ViewButton, ViewButtons, view_menu_button};
+pub use view_button::{ViewBar, ViewButton, ViewButtons, view_menu_button};
