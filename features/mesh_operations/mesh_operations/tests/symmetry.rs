@@ -195,3 +195,66 @@ fn vertices_of_both_sides_lead_at_once() {
     let high = moved.positions().iter().filter(|place| place.z == 1.5);
     assert_eq!(high.count(), 4);
 }
+
+#[test]
+fn one_corner_leads_the_three_others() {
+    let mut mesh = selecting(|place| place.y > 0.0 && place.x * place.z < 0.0);
+    let mut places = mesh.positions_mut().iter_mut();
+    let almost_even = places.find(|place| place.x < 0.0 && place.y > 0.0 && place.z > 0.0);
+    almost_even.unwrap().x -= 3e-5;
+    let one = Move {
+        offset: Vec3::new(0.5, 0.25, 0.125),
+        symmetry: Symmetry {
+            z: true,
+            ..across_x()
+        },
+        ..Move::default()
+    };
+    let moved = one.apply(&mesh).unwrap();
+    let top = moved.positions().iter().filter(|place| place.y > 0.0);
+    let top: Vec<_> = top.map(|place| place.abs()).collect();
+    assert_eq!(top.len(), 4);
+    assert!(top.iter().all(|place| place.distance(top[0]) < 1e-4));
+}
+
+#[test]
+fn a_selected_vertex_leads_what_only_follows() {
+    let left = Vec3::new(-1.0, 1.0, 1.0);
+    let far = Vec3::new(1.0, -1.0, -1.0);
+    let mesh = selecting(|place| place == left || place == far);
+    let offset = Vec3::Y * 0.5;
+    let one = Move {
+        offset,
+        spread: Spread {
+            radius: 2.5,
+            fade: Fade::Linear,
+            ..Spread::default()
+        },
+        symmetry: across_x(),
+        ..Move::default()
+    };
+    let moved = one.apply(&mesh).unwrap();
+    for (old, new) in mesh.positions().iter().zip(moved.positions()) {
+        if [left, far].contains(old) {
+            assert!(new.distance(*old + offset) < 1e-5, "{old} {new}");
+        }
+    }
+    assert_even(&moved);
+}
+
+#[test]
+fn vertices_at_the_same_place_all_stay_on_the_plane() {
+    let mut half = selecting(|_| true);
+    for place in half.positions_mut() {
+        place.x = place.x.max(0.0);
+    }
+    let two = half.joined(&half, glam::Affine3A::IDENTITY);
+    let one = Move {
+        offset: Vec3::X * 0.5,
+        symmetry: across_x(),
+        ..Move::default()
+    };
+    let moved = one.apply(&two).unwrap();
+    let on_plane = moved.positions().iter().filter(|place| place.x == 0.0);
+    assert_eq!(on_plane.count(), 8);
+}
