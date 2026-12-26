@@ -16,11 +16,12 @@ use structure::{closed_summary, edit_fields, fold};
 use types::{is_scale, is_vector};
 use variants::{edit_enum, edit_option};
 
-use crate::file::{FileChoices, file_field};
+use crate::file::file_choices;
 use crate::first_value::is_option;
 use crate::list_change::ListChange;
 use crate::numbers::{self, Angle};
 use crate::objects::ObjectChoices;
+use asset_editor_types::{FileChoices, file_field};
 use bevy_reflect::TypeInfo;
 use editor_api::egui::{Id, RichText, Ui};
 use editor_api::ui_kit::{
@@ -89,7 +90,7 @@ impl<'a> Options<'a> {
         look: Option<&ComponentLook>,
         value: &Value,
     ) -> Self {
-        let files = FileChoices::read(ui, ctx, look, value);
+        let files = file_choices(ui, ctx, look, value);
         let settings = ctx.session.get_or_default::<ToolSettings>();
         Self {
             folds,
