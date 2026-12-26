@@ -1,54 +1,65 @@
+use super::closest::{Triangle, closest};
 use bytemuck::bytes_of;
-use glam::{DVec3, Vec3};
-use scene_types::{Mesh, Quadric, Vertex};
+use glam::{Vec2, Vec3};
+use scene_types::{Mesh, Vertex};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::hash::Hash;
+use std::sync::atomic::{AtomicBool, Ordering as Memory};
 
-/// How much an edge that has to stay in place counts, next to the surface around it.
-const BORDER: f64 = 10.0;
-/// The lowest cosine between a triangle before and after a change.
-const LARGEST_TURN: f64 = 0.3;
-/// How far a surface goes at most, next to the average distance that the planes give.
-const FURTHEST: f64 = 2.0;
+/// The lowest cosine between a triangle and the one of the mesh that it comes from.
+const LARGEST_TURN: f32 = 0.5;
+/// How much a normal that turns counts, next to a surface that moves by the length of the edge.
+const SHADING: f32 = 0.25;
+/// Prefers short edges where nothing changes, so that triangles do not become thin.
+const LENGTH: f32 = 1e-4;
 
 /// The triangles of a mesh while vertices are removed.
 ///
 /// Vertices never move and none is added, so every version of the mesh can use the same ones. A
 /// place can have several vertices, where the normal or the texture is cut. All of those leave
 /// together, each one for a vertex that is on its side of the cut.
-pub struct Surface {
+pub struct Surface<'a> {
+    vertices: &'a [Vertex],
     /// The place of each vertex.
     place_of: Vec<u32>,
-    places: Vec<Place>,
-    /// Vertices.
-    triangles: Vec<[u32; 3]>,
-    is_alive: Vec<bool>,
+    /// The triangles around each place.
+    around: Vec<Vec<u32>>,
+    triangles: Vec<Face>,
     alive: usize,
     /// Each place at most once.
     candidates: BinaryHeap<Candidate>,
-    /// The largest one until now, as a square.
-    error: f64,
+    is_candidate: Vec<bool>,
+    /// The largest one until now.
+    error: f32,
 }
 
-struct Place {
-    position: DVec3,
-    /// The planes that were around it, and around those that became it.
-    planes: Quadric,
-    /// The sum of the weights of the planes.
-    weight: f64,
-    /// The triangles that use it.
-    around: Vec<u32>,
-    /// Whether it is among the candidates.
-    is_candidate: bool,
+struct Face {
+    vertices: [u32; 3],
+    /// Where the triangle of the mesh looked.
+    normal: Vec3,
+    /// How far the mesh is from it.
+    error: f32,
+    is_alive: bool,
 }
 
 /// A place that could become one of its neighbors.
 #[derive(Clone, Copy, PartialEq)]
 struct Candidate {
-    /// How far the surface would go, as a square. The last time that it was measured.
-    error: f64,
+    /// How much the mesh would change, the last time that it was measured.
+    cost: f32,
     gone: u32,
+}
+
+/// What happens to a place that leaves.
+struct Move {
+    cost: f32,
+    /// How far from the mesh the triangles around it would be.
+    error: f32,
+    /// The place that it becomes.
+    kept: u32,
+    /// The vertex that each of its vertices becomes.
+    vertices: Vec<[u32; 2]>,
 }
 
 impl Eq for Candidate {}
@@ -62,47 +73,35 @@ impl PartialOrd for Candidate {
 impl Ord for Candidate {
     /// The best one is the greatest.
     fn cmp(&self, other: &Self) -> Ordering {
-        let errors = other.error.total_cmp(&self.error);
-        errors.then_with(|| other.gone.cmp(&self.gone))
+        let costs = other.cost.total_cmp(&self.cost);
+        costs.then_with(|| other.gone.cmp(&self.gone))
     }
 }
 
-impl Surface {
-    /// Finds which vertices are at the same place, and the planes around each place.
+impl<'a> Surface<'a> {
+    /// Finds which vertices are at the same place, and the triangles around each place.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The mesh.
-    pub fn new(mesh: &Mesh) -> Self {
+    pub fn new(mesh: &'a Mesh) -> Self {
         let vertices = mesh.vertices();
-        let same = first_of_each(vertices.iter().map(|vertex| without_sign_of_zero(*vertex)));
+        let same = first_of_each(vertices.iter().map(|vertex| vertex_bytes(*vertex)));
         let place_of = first_of_each(vertices.iter().map(|it| position_bits(it.position)));
-        let position = |vertex: &Vertex| Vec3::from(vertex.position).as_dvec3();
-        let places = vertices.iter().map(|vertex| Place {
-            position: position(vertex),
-            planes: Quadric::default(),
-            weight: 0.0,
-            around: Vec::new(),
-            is_candidate: false,
-        });
-        let triangles = mesh.indices().chunks_exact(3);
-        let triangles = triangles.map(|it| [it[0], it[1], it[2]].map(|index| same[index as usize]));
-        let is_whole = |triangle: &[u32; 3]| {
-            let [a, b, c] = triangle.map(|vertex| place_of[vertex as usize]);
-            a != b && b != c && c != a
-        };
-        let triangles: Vec<_> = triangles.filter(is_whole).collect();
         let mut surface = Self {
-            places: places.collect(),
-            place_of,
-            is_alive: vec![true; triangles.len()],
-            alive: triangles.len(),
-            triangles,
+            vertices,
+            around: vec![Vec::new(); vertices.len()],
+            triangles: Vec::with_capacity(mesh.indices().len() / 3),
+            alive: 0,
             candidates: BinaryHeap::new(),
+            is_candidate: vec![false; vertices.len()],
+            place_of,
             error: 0.0,
         };
-        surface.measure();
-        for place in 0..surface.places.len() as u32 {
+        for corners in mesh.indices().chunks_exact(3) {
+            surface.add([corners[0], corners[1], corners[2]].map(|index| same[index as usize]));
+        }
+        for place in 0..vertices.len() as u32 {
             surface.add_candidate(place);
         }
         surface
@@ -113,78 +112,77 @@ impl Surface {
         self.alive
     }
 
-    /// How far the surface went from the mesh, more or less.
+    /// How far what is left is from the mesh, more or less.
     pub fn error(&self) -> f32 {
-        (self.error.sqrt() * FURTHEST) as f32
+        self.error
     }
 
     /// The triangles that are left, as vertices of the mesh.
     pub fn indices(&self) -> Vec<u32> {
-        let alive = self.triangles.iter().zip(&self.is_alive);
-        let alive = alive.filter(|(_, is_alive)| **is_alive);
-        alive.flat_map(|(triangle, _)| *triangle).collect()
+        let alive = self.triangles.iter().filter(|it| it.is_alive);
+        alive.flat_map(|triangle| triangle.vertices).collect()
     }
 
     /// Removes vertices one by one, those that change the surface the least first.
     ///
-    /// The errors of the candidates are only measured again once they come first, because most of what is around
-    /// a place changes several times before.
+    /// The candidates are only measured again once they come first, because most of what is around a place changes
+    /// several times before.
     ///
     /// # Arguments
     ///
     /// * `wanted` - How many triangles to leave. There can be more if the surface would break.
-    pub fn reduce(&mut self, wanted: usize) {
-        while self.alive > wanted {
-            let Some(first) = self.candidates.pop() else {
+    /// * `is_stopped` - Once it is on, nothing more is removed.
+    pub fn reduce(&mut self, wanted: usize, is_stopped: &AtomicBool) {
+        while self.alive > wanted && !is_stopped.load(Memory::Relaxed) {
+            let Some(Candidate { gone, .. }) = self.candidates.pop() else {
                 return;
             };
-            self.place_mut(first.gone).is_candidate = false;
-            let Some((best, kept, moves)) = self.best_move(first.gone) else {
+            self.is_candidate[gone as usize] = false;
+            let Some(best) = self.best_move(gone) else {
                 continue;
             };
-            if self.candidates.peek().is_some_and(|next| *next > best) {
-                self.place_mut(best.gone).is_candidate = true;
-                self.candidates.push(best);
+            let cost = best.cost;
+            let again = Candidate { cost, gone };
+            if self.candidates.peek().is_some_and(|next| *next > again) {
+                self.is_candidate[gone as usize] = true;
+                self.candidates.push(again);
                 continue;
             }
             self.error = self.error.max(best.error);
-            self.remove(best.gone, kept, &moves);
+            self.remove(gone, &best);
         }
     }
 
-    /// The neighbor that a place can become with the smallest change, and which vertex each one of it becomes.
-    /// `None` if it has to stay.
+    /// Adds a triangle of the mesh. One without a surface is left out.
     ///
     /// # Arguments
     ///
-    /// * `gone` - The place.
-    fn best_move(&self, gone: u32) -> Option<(Candidate, u32, Vec<[u32; 2]>)> {
-        let neighbors = self.neighbors(gone).into_iter();
-        let errors = neighbors.map(|(kept, _)| (self.error_of(gone, kept), kept));
-        let mut errors: Vec<_> = errors.collect();
-        errors.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        errors.into_iter().find_map(|(error, kept)| {
-            let moves = self.moves(gone, kept)?;
-            Some((Candidate { error, gone }, kept, moves))
-        })
+    /// * `vertices` - Its corners.
+    fn add(&mut self, vertices: [u32; 3]) {
+        let normal = normal(vertices.map(|vertex| self.position(vertex)));
+        if normal == Vec3::ZERO {
+            return;
+        }
+        let index = self.triangles.len() as u32;
+        self.triangles.push(Face {
+            vertices,
+            normal,
+            error: 0.0,
+            is_alive: true,
+        });
+        self.alive += 1;
+        for corner in self.corners(index) {
+            self.around[corner as usize].push(index);
+        }
     }
 
-    /// What is known about a place.
+    /// Where a vertex or a place is. A place has the number of its first vertex.
     ///
     /// # Arguments
     ///
-    /// * `place` - Its number.
-    fn place(&self, place: u32) -> &Place {
-        &self.places[place as usize]
-    }
-
-    /// The same, to change it.
-    ///
-    /// # Arguments
-    ///
-    /// * `place` - Its number.
-    fn place_mut(&mut self, place: u32) -> &mut Place {
-        &mut self.places[place as usize]
+    /// * `vertex` - Its number.
+    fn position(&self, vertex: u32) -> Vec3 {
+        self.vertices[vertex as usize].position.into()
     }
 
     /// The places of the corners of a triangle.
@@ -193,108 +191,73 @@ impl Surface {
     ///
     /// * `index` - The triangle.
     fn corners(&self, index: u32) -> [u32; 3] {
-        self.triangles[index as usize].map(|vertex| self.place_of[vertex as usize])
+        let vertices = self.triangles[index as usize].vertices;
+        vertices.map(|vertex| self.place_of[vertex as usize])
     }
 
-    /// Finds the triangles and the planes around each place. The edges that something else than
-    /// their two triangles can see have a wall, for them to stay in place.
-    fn measure(&mut self) {
-        let mut sides: HashMap<[u32; 2], [u32; 2]> = HashMap::new();
-        for (index, triangle) in (0..).zip(&self.triangles) {
-            for [a, b] in edges(*triangle) {
-                let ends = [a, b].map(|vertex| self.place_of[vertex as usize]);
-                sides.insert(ends, [a, b]);
-            }
-            for corner in self.corners(index) {
-                self.places[corner as usize].around.push(index);
-            }
-        }
-        for index in 0..self.triangles.len() as u32 {
-            let corners = self.corners(index);
-            let [a, b, c] = corners.map(|corner| self.place(corner).position);
-            let area = (b - a).cross(c - a);
-            let normal = area.normalize_or_zero();
-            self.add_plane(
-                &corners,
-                Quadric::plane(normal, a, area.length()),
-                area.length(),
-            );
-            for [a, b] in edges(self.triangles[index as usize]) {
-                let ends = [a, b].map(|vertex| self.place_of[vertex as usize]);
-                if sides.get(&[ends[1], ends[0]]) == Some(&[b, a]) {
-                    continue;
-                }
-                let [from, to] = ends.map(|end| self.place(end).position);
-                let across = (to - from).cross(normal).normalize_or_zero();
-                let weight = from.distance_squared(to) * BORDER;
-                self.add_plane(&ends, Quadric::plane(across, from, weight), weight);
-            }
-        }
-    }
-
-    /// Adds a plane that some places have to stay close to.
-    ///
-    /// # Arguments
-    ///
-    /// * `places` - The places.
-    /// * `plane` - The plane.
-    /// * `weight` - How much it counts.
-    fn add_plane(&mut self, places: &[u32], plane: Quadric, weight: f64) {
-        for place in places {
-            let place = self.place_mut(*place);
-            place.planes += plane;
-            place.weight += weight;
-        }
-    }
-
-    /// Adds a place to the candidates, if it is not there yet and has neighbors.
+    /// Adds a place to the candidates, if it is not there yet. It is measured once it comes first.
     ///
     /// # Arguments
     ///
     /// * `gone` - The place.
     fn add_candidate(&mut self, gone: u32) {
-        if self.place(gone).is_candidate {
+        if self.is_candidate[gone as usize] || self.around[gone as usize].is_empty() {
             return;
         }
-        let around = self.place(gone).around.iter();
-        let neighbors = around.flat_map(|index| self.corners(*index));
-        let neighbors = neighbors.filter(|corner| *corner != gone);
-        let errors = neighbors.map(|kept| self.error_of(gone, kept));
-        if let Some(error) = errors.min_by(f64::total_cmp) {
-            self.place_mut(gone).is_candidate = true;
-            self.candidates.push(Candidate { error, gone });
-        }
+        self.is_candidate[gone as usize] = true;
+        self.candidates.push(Candidate { cost: 0.0, gone });
     }
 
-    /// How far the surface goes if a place becomes another one, as a square.
+    /// The smallest change that makes a place become one of its neighbors. `None` if it has to stay.
+    ///
+    /// The errors of before go in any direction, so they add up as the sides of a right angle do.
     ///
     /// # Arguments
     ///
-    /// * `gone` - The one that leaves.
-    /// * `kept` - The one that stays.
-    fn error_of(&self, gone: u32, kept: u32) -> f64 {
-        let [gone, kept] = [gone, kept].map(|it| self.place(it));
-        let planes = gone.planes + kept.planes;
-        let weight = gone.weight + kept.weight;
-        planes.error(kept.position) / weight.max(f64::MIN_POSITIVE)
+    /// * `gone` - The place.
+    fn best_move(&self, gone: u32) -> Option<Move> {
+        let neighbors = self.neighbors(gone);
+        let errors = self.around[gone as usize].iter();
+        let errors = errors.map(|index| self.triangles[*index as usize].error);
+        let before = errors.fold(0.0, f32::max);
+        let mut best: Option<Move> = None;
+        for (kept, _) in &neighbors {
+            let Some(vertices) = self.vertices_after(gone, *kept) else {
+                continue;
+            };
+            let change = self.change(gone, *kept, &vertices);
+            let error = before.hypot(change);
+            let length = self.position(gone).distance(self.position(*kept));
+            let cost = error + LENGTH * length;
+            if !cost.is_finite() || best.as_ref().is_some_and(|best| cost >= best.cost) {
+                continue;
+            }
+            if self.keeps_its_sides(gone, *kept) && self.stays_a_surface(&neighbors, *kept) {
+                best = Some(Move {
+                    cost,
+                    error,
+                    kept: *kept,
+                    vertices,
+                });
+            }
+        }
+        best
     }
 
-    /// Which vertex each one of a place becomes. `None` if the surface or its texture would break.
+    /// Which vertex each one of a place becomes. `None` if the texture or a sharp edge would break.
     ///
     /// # Arguments
     ///
     /// * `gone` - The place that leaves.
     /// * `kept` - The one that it becomes.
-    fn moves(&self, gone: u32, kept: u32) -> Option<Vec<[u32; 2]>> {
-        let around = &self.place(gone).around;
-        let shared = around
-            .iter()
-            .filter(|it| self.corners(**it).contains(&kept));
-        let count = shared.clone().count();
-        let mut moves: Vec<[u32; 2]> = Vec::with_capacity(count);
-        for index in shared {
-            let vertex = |place| self.vertex_at(*index, place);
-            let (from, to) = (vertex(gone)?, vertex(kept)?);
+    fn vertices_after(&self, gone: u32, kept: u32) -> Option<Vec<[u32; 2]>> {
+        let around = &self.around[gone as usize];
+        let mut moves: Vec<[u32; 2]> = Vec::with_capacity(2);
+        for index in around {
+            let Some(to) = self.vertex_at(*index, kept) else {
+                continue;
+            };
+            let from = self.vertex_at(*index, gone)?;
             match moves.iter().find(|[other, _]| *other == from) {
                 Some([_, known]) if *known != to => return None,
                 Some(_) => (),
@@ -305,10 +268,7 @@ impl Surface {
             let vertex = self.vertex_at(*index, gone);
             moves.iter().any(|[from, _]| Some(*from) == vertex)
         };
-        let is_right = around.iter().all(has_move)
-            && self.stays_a_surface(gone, kept, count)
-            && self.keeps_its_sides(gone, kept);
-        is_right.then_some(moves)
+        around.iter().all(has_move).then_some(moves)
     }
 
     /// The vertex that a triangle has at a place.
@@ -318,7 +278,7 @@ impl Surface {
     /// * `index` - The triangle.
     /// * `place` - The place.
     fn vertex_at(&self, index: u32, place: u32) -> Option<u32> {
-        let mut vertices = self.triangles[index as usize].into_iter();
+        let mut vertices = self.triangles[index as usize].vertices.into_iter();
         vertices.find(|vertex| self.place_of[*vertex as usize] == place)
     }
 
@@ -326,24 +286,26 @@ impl Surface {
     ///
     /// # Arguments
     ///
-    /// * `gone` - The place that leaves.
+    /// * `neighbors` - Those of the place that leaves.
     /// * `kept` - The one that it becomes.
-    /// * `shared` - How many triangles have both.
-    fn stays_a_surface(&self, gone: u32, kept: u32, shared: usize) -> bool {
-        let [mut others, neighbors] = [gone, kept].map(|place| self.neighbors(place));
-        let is_open = others.iter().any(|(_, count)| *count == 1);
-        let is_simple = others.iter().all(|(_, count)| *count <= 2);
-        others.retain(|(place, _)| neighbors.iter().any(|(other, _)| other == place));
-        is_simple && others.len() == shared && (!is_open || shared == 1)
+    fn stays_a_surface(&self, neighbors: &[(u32, usize)], kept: u32) -> bool {
+        let is_open = neighbors.iter().any(|(_, count)| *count == 1);
+        let is_simple = neighbors.iter().all(|(_, count)| *count <= 2);
+        let shared = neighbors.iter().find(|(place, _)| *place == kept);
+        let shared = shared.map_or(0, |(_, count)| *count);
+        let others = self.neighbors(kept);
+        let is_common = |place| others.binary_search_by_key(&place, |(it, _)| *it).is_ok();
+        let common = neighbors.iter().filter(|(place, _)| is_common(*place));
+        is_simple && common.count() == shared && (!is_open || shared == 1)
     }
 
-    /// The places around another one, with how many triangles have both.
+    /// The places around another one in order, with how many triangles have both.
     ///
     /// # Arguments
     ///
     /// * `place` - The one in the middle.
     fn neighbors(&self, place: u32) -> Vec<(u32, usize)> {
-        let around = self.place(place).around.iter();
+        let around = self.around[place as usize].iter();
         let corners = around.flat_map(|index| self.corners(*index));
         let mut all: Vec<_> = corners.filter(|corner| *corner != place).collect();
         all.sort_unstable();
@@ -351,23 +313,55 @@ impl Surface {
         same.map(|same| (same[0], same.len())).collect()
     }
 
-    /// Whether the triangles that stay still look to the same side.
+    /// Whether the triangles that stay still look to the same side as those of the mesh.
     ///
     /// # Arguments
     ///
     /// * `gone` - The place that leaves.
     /// * `kept` - The one that it becomes.
     fn keeps_its_sides(&self, gone: u32, kept: u32) -> bool {
-        self.place(gone).around.iter().all(|index| {
+        self.around[gone as usize].iter().all(|index| {
             let corners = self.corners(*index);
             let after = corners.map(|corner| if corner == gone { kept } else { corner });
-            let [before, after] = [corners, after].map(|corners| {
-                let [a, b, c] = corners.map(|corner| self.place(corner).position);
-                (b - a).cross(c - a)
-            });
-            corners.contains(&kept)
-                || before.dot(after) > LARGEST_TURN * before.length() * after.length()
+            let after = normal(after.map(|corner| self.position(corner)));
+            let before = self.triangles[*index as usize].normal;
+            corners.contains(&kept) || after.dot(before) > LARGEST_TURN
         })
+    }
+
+    /// How far what is at a place goes once it becomes another one: the surface, its texture and its shading. Each
+    /// side of a cut is apart.
+    ///
+    /// # Arguments
+    ///
+    /// * `gone` - The place that leaves.
+    /// * `kept` - The one that it becomes.
+    /// * `moves` - The vertex that each of its vertices becomes.
+    fn change(&self, gone: u32, kept: u32, moves: &[[u32; 2]]) -> f32 {
+        let position = self.position(gone);
+        let length = position.distance(self.position(kept));
+        let changes = moves.iter().map(|[from, to]| {
+            let around = self.around[gone as usize].iter();
+            let around = around.map(|index| self.triangles[*index as usize].vertices);
+            let around = around.filter(|vertices| vertices.contains(from));
+            let after = around.clone().filter_map(|vertices| {
+                let stays = vertices
+                    .iter()
+                    .all(|it| self.place_of[*it as usize] != kept);
+                stays.then(|| vertices.map(|it| if it == *from { *to } else { it }))
+            });
+            let corners = |vertices: [u32; 3]| vertices.map(|it| self.vertices[it as usize]);
+            let nearest = closest(position, after.map(corners).map(Triangle));
+            let Some((distance, there)) = nearest else {
+                return length;
+            };
+            let vertex = self.vertices[*from as usize];
+            let slide = Vec2::from(vertex.uv).distance(there.uv.into());
+            let slide = slide * length_of_texture(around.map(corners));
+            let turn = Vec3::from(vertex.normal).distance(there.normal.into());
+            distance.max(slide).max(turn * length * SHADING)
+        });
+        changes.fold(0.0, f32::max)
     }
 
     /// Replaces a place by another one, and looks again at what is around.
@@ -375,27 +369,27 @@ impl Surface {
     /// # Arguments
     ///
     /// * `gone` - The place that leaves.
-    /// * `kept` - The one that it becomes.
-    /// * `moves` - Which vertex each one of it becomes.
-    fn remove(&mut self, gone: u32, kept: u32, moves: &[[u32; 2]]) {
-        let around = std::mem::take(&mut self.place_mut(gone).around);
-        for index in around {
-            if self.corners(index).contains(&kept) {
-                self.is_alive[index as usize] = false;
-                self.alive -= 1;
-                for corner in self.corners(index) {
-                    self.place_mut(corner).around.retain(|it| *it != index);
-                }
+    /// * `best` - What it becomes.
+    fn remove(&mut self, gone: u32, best: &Move) {
+        let kept = best.kept;
+        for index in std::mem::take(&mut self.around[gone as usize]) {
+            let corners = self.corners(index);
+            let triangle = &mut self.triangles[index as usize];
+            triangle.error = best.error;
+            if !corners.contains(&kept) {
+                triangle.vertices = triangle.vertices.map(|vertex| {
+                    let new = best.vertices.iter().find(|[from, _]| *from == vertex);
+                    new.map_or(vertex, |[_, to]| *to)
+                });
+                self.around[kept as usize].push(index);
                 continue;
             }
-            for vertex in &mut self.triangles[index as usize] {
-                let new = moves.iter().find(|[from, _]| from == vertex);
-                *vertex = new.map_or(*vertex, |[_, to]| *to);
+            triangle.is_alive = false;
+            self.alive -= 1;
+            for corner in corners {
+                self.around[corner as usize].retain(|it| *it != index);
             }
-            self.place_mut(kept).around.push(index);
         }
-        let Place { planes, weight, .. } = self.places[gone as usize];
-        self.add_plane(&[kept], planes, weight);
         self.add_candidate(kept);
         for (other, _) in self.neighbors(kept) {
             self.add_candidate(other);
@@ -403,14 +397,30 @@ impl Surface {
     }
 }
 
-/// The sides of a triangle, each one with its ends in the order of the triangle.
+/// Where a triangle looks, with a length of 1. Zero if it has no surface.
 ///
 /// # Arguments
 ///
-/// * `corners` - The corners.
-fn edges(corners: [u32; 3]) -> [[u32; 2]; 3] {
-    let [a, b, c] = corners;
-    [[a, b], [b, c], [c, a]]
+/// * `corners` - The triangle.
+fn normal(corners: [Vec3; 3]) -> Vec3 {
+    let [a, b, c] = corners.map(|corner| corner.as_dvec3());
+    (b - a).cross(c - a).normalize_or_zero().as_vec3()
+}
+
+/// How long a texture that has a size of 1 is on some triangles. Zero if it does not change on them.
+///
+/// # Arguments
+///
+/// * `triangles` - The corners of each triangle.
+fn length_of_texture(triangles: impl Iterator<Item = [Vertex; 3]>) -> f32 {
+    let (mut length, mut size) = (0.0, 0.0);
+    for [a, b, c] in triangles {
+        for [a, b] in [[a, b], [b, c], [c, a]] {
+            length += Vec3::from(a.position).distance(b.position.into());
+            size += Vec2::from(a.uv).distance(b.uv.into());
+        }
+    }
+    if size > 0.0 { length / size } else { 0.0 }
 }
 
 /// For each item, the first one that is the same.
@@ -440,7 +450,7 @@ fn position_bits(position: [f32; 3]) -> [u32; 3] {
 /// # Arguments
 ///
 /// * `vertex` - The vertex.
-fn without_sign_of_zero(vertex: Vertex) -> [u8; size_of::<Vertex>()] {
+fn vertex_bytes(vertex: Vertex) -> [u8; size_of::<Vertex>()] {
     let vertex = Vertex {
         position: vertex.position.map(|value| value + 0.0),
         normal: vertex.normal.map(|value| value + 0.0),

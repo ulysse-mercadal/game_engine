@@ -231,7 +231,9 @@ fn the_closest_object_hides_the_others() {
 ///
 /// * `studio` - What draws.
 fn triangles(studio: &mut Studio) -> u64 {
-    studio.render();
+    for _ in 0..12 {
+        studio.render();
+    }
     let failures = studio.engine.settle();
     assert!(failures.is_empty(), "{failures:?}");
     studio.render();

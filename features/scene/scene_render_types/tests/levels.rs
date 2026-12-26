@@ -1,6 +1,17 @@
 use glam::Vec3;
 use scene_render_types::Levels;
 use scene_types::{Mesh, Vertex};
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+
+/// Every version of a mesh.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn levels_of(mesh: &Mesh) -> Levels {
+    Levels::new(mesh, &AtomicBool::new(false))
+}
 
 /// The triangles of a level.
 ///
@@ -48,7 +59,7 @@ fn cut_square(side: u32) -> Mesh {
 #[test]
 fn each_level_is_lighter_and_stays_as_close_as_it_says() {
     let mesh = Mesh::sphere(0.5, 32);
-    let levels = Levels::new(&mesh);
+    let levels = levels_of(&mesh);
     assert!(levels.all.len() >= 4, "{:?}", levels.all);
     assert_eq!(&levels.indices[..mesh.indices().len()], mesh.indices());
     for (index, pair) in levels.all.windows(2).enumerate() {
@@ -59,17 +70,14 @@ fn each_level_is_lighter_and_stays_as_close_as_it_says() {
             0.5 - (corners.iter().sum::<Vec3>() / 3.0).length()
         });
         let furthest = furthest.fold(0.0, f32::max);
-        assert!(
-            furthest <= pair[1].error * 1.5 + 2e-3,
-            "{furthest} {pair:?}"
-        );
+        assert!(furthest <= pair[1].error * 1.5, "{furthest} {pair:?}");
     }
 }
 
 #[test]
 fn what_is_flat_keeps_its_border_and_the_cuts_of_its_texture() {
     let mesh = cut_square(16);
-    let levels = Levels::new(&mesh);
+    let levels = levels_of(&mesh);
     let last = triangles(&levels, levels.all.len() - 1);
     assert!(last.len() <= 64, "{}", last.len());
     assert!(levels.all.last().unwrap().error < 2e-4);
@@ -84,14 +92,106 @@ fn what_is_flat_keeps_its_border_and_the_cuts_of_its_texture() {
     assert!((area - 1.0).abs() < 1e-4, "{area}");
 }
 
+/// Flat ground of 40 squares along each side, with a side of 1.
+///
+/// # Arguments
+///
+/// * `change` - Changes each vertex.
+fn ground(change: impl Fn(&mut Vertex)) -> Mesh {
+    let flat = hills(40);
+    let vertices = flat.vertices().iter().map(|vertex| {
+        let mut vertex = *vertex;
+        vertex.position[1] = 0.0;
+        change(&mut vertex);
+        vertex
+    });
+    Mesh::new(vertices.collect(), flat.indices().to_vec()).unwrap()
+}
+
+#[test]
+fn a_texture_that_bends_and_a_shading_that_waves_count_as_errors() {
+    let plain = levels_of(&ground(|_| ()));
+    assert!(plain.all[4].error < 1e-4, "{:?}", plain.all);
+    let bent =
+        ground(|vertex| vertex.uv[0] += (vertex.uv[0] * 9.0).sin() * (vertex.uv[1] * 9.0).sin());
+    let waves = ground(|vertex| {
+        let normal = Vec3::new(
+            (vertex.uv[0] * 30.0).sin() * (vertex.uv[1] * 30.0).cos(),
+            2.0,
+            0.0,
+        );
+        vertex.normal = normal.normalize().to_array();
+    });
+    for mesh in [bent, waves] {
+        let levels = levels_of(&mesh);
+        assert!(levels.all[4].error > 5e-3, "{:?}", levels.all);
+    }
+}
+
+#[test]
+fn a_thin_point_that_goes_away_is_a_large_error() {
+    let mesh = ground(|vertex| {
+        let is_point = vertex.position[0] == 0.5 && vertex.position[2] == 0.5;
+        vertex.position[1] = if is_point { 0.4 } else { 0.0 };
+    });
+    let levels = levels_of(&mesh);
+    for level in &levels.all {
+        let indices = &levels.indices[level.indices.start as usize..level.indices.end as usize];
+        let heights = indices
+            .iter()
+            .map(|it| mesh.vertices()[*it as usize].position[1]);
+        let highest = heights.fold(0.0, f32::max);
+        assert!(highest == 0.4 || level.error > 0.3, "{highest} {level:?}");
+    }
+}
+
+#[test]
+fn a_ball_stays_closed_and_ground_never_turns_over() {
+    let ball = Mesh::sphere(0.5, 32);
+    let levels = levels_of(&ball);
+    for index in 0..levels.all.len() {
+        let place = |vertex: usize| {
+            ball.vertices()[vertex]
+                .position
+                .map(|it| (it + 0.0).to_bits())
+        };
+        let mut sides = HashMap::new();
+        for [a, b, c] in triangles(&levels, index) {
+            let [a, b, c] = [a, b, c].map(place);
+            for side in [[a, b], [b, c], [c, a]].into_iter().filter(|[a, b]| a != b) {
+                *sides.entry(side).or_insert(0) += 1;
+            }
+        }
+        let mut all = sides.iter();
+        let is_closed = all.all(|([a, b], count)| sides.get(&[*b, *a]) == Some(count));
+        assert!(is_closed, "level {index}");
+    }
+    let rough = ground(|vertex| {
+        let [x, z] = vertex.uv.map(|it| it * 40.0);
+        vertex.position[1] = (x * 12.9 + z * 78.2).sin() * 0.004;
+    });
+    let levels = levels_of(&rough);
+    let all = (0..levels.all.len()).flat_map(|index| triangles(&levels, index));
+    for corners in all {
+        let [a, b, c] = corners.map(|it| Vec3::from(rough.vertices()[it].position));
+        assert!((b - a).cross(c - a).y > 0.0);
+    }
+}
+
+#[test]
+fn work_that_nobody_wants_ends_at_once() {
+    let levels = Levels::new(&hills(40), &AtomicBool::new(true));
+    assert_eq!(levels.all.len(), 1);
+}
+
 #[test]
 fn a_light_mesh_has_no_other_level() {
     let cube = Mesh::cuboid(Vec3::ONE);
-    let levels = Levels::new(&cube);
+    let levels = levels_of(&cube);
     assert_eq!(levels.all.len(), 1);
     assert_eq!(levels.indices, cube.indices());
     let empty = Mesh::new(Vec::new(), Vec::new()).unwrap();
-    assert_eq!(Levels::new(&empty).all.len(), 1);
+    assert_eq!(levels_of(&empty).all.len(), 1);
 }
 
 /// Ground with hills.
@@ -126,7 +226,7 @@ fn time() {
     for side in [100, 300, 700] {
         let mesh = hills(side);
         let start = std::time::Instant::now();
-        let levels = Levels::new(&mesh);
+        let levels = levels_of(&mesh);
         println!(
             "TIME {} triangles, {} levels: {:?}",
             mesh.indices().len() / 3,

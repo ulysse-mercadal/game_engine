@@ -1,9 +1,8 @@
 use super::borders::{borders, shared_corners};
-
+use super::quadric::Quadric;
 use crate::FaceMerger;
 use edit_mesh_types::{Domain, EditMesh, FaceCorners, MeshBuilder, Mix, Topology, names};
 use glam::DVec3;
-use scene_types::Quadric;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 

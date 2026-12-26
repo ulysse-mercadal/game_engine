@@ -89,7 +89,9 @@ impl<'a> Uploader<'a> {
             used.insert(origin, sent.clone());
         }
         if let Some(sent) = &mut sent
-            && let Some(levels) = self.lightener.levels(origin, mesh, &mut self.sending)
+            && let Some(levels) = self
+                .lightener
+                .levels(origin, mesh, &mut self.sending, largest)
         {
             *sent = Arc::new(with_levels(self.device, name, sent, levels));
             used.insert(origin, sent.clone());
