@@ -12,11 +12,26 @@ pub enum Fade {
     Linear,
     /// Fast at the center, then slowly.
     Sharp,
+    /// Slowly, then suddenly at the end.
+    Root,
+    /// A little slower than a line, then faster.
+    InverseSquare,
     /// Not at all, until the end.
     Constant,
 }
 
 impl Fade {
+    /// Every one of them.
+    pub const ALL: [Self; 7] = [
+        Self::Smooth,
+        Self::Round,
+        Self::Root,
+        Self::InverseSquare,
+        Self::Sharp,
+        Self::Linear,
+        Self::Constant,
+    ];
+
     /// How strong something is, from 0 to 1.
     ///
     /// # Arguments
@@ -33,6 +48,8 @@ impl Fade {
             Self::Round => (near * (2.0 - near)).sqrt(),
             Self::Linear => near,
             Self::Sharp => near * near,
+            Self::Root => near.sqrt(),
+            Self::InverseSquare => near * (2.0 - near),
             Self::Constant => 1.0,
         }
     }
@@ -44,7 +61,14 @@ mod tests {
 
     #[test]
     fn everything_fades_between_the_center_and_the_radius() {
-        let gentle = [Fade::Smooth, Fade::Round, Fade::Linear, Fade::Sharp];
+        let gentle = [
+            Fade::Smooth,
+            Fade::Round,
+            Fade::Linear,
+            Fade::Sharp,
+            Fade::Root,
+            Fade::InverseSquare,
+        ];
         for fade in gentle {
             assert_eq!([fade.at(0.0, 2.0), fade.at(2.0, 2.0)], [1.0, 0.0]);
             let middle = fade.at(1.0, 2.0);

@@ -10,7 +10,7 @@ use modeling_types::Limit;
 pub struct StartMotion {
     /// The id of the operation, such as `mesh.move`. Objects can only be moved, turned and resized.
     pub operation: &'static str,
-    /// What turns and grows around this point of the world. `None` for the middle of the selection.
+    /// What turns and grows around this point of the world. `None` for the [pivot](crate::Pivot).
     pub center: Option<Vec3>,
     /// `None` to go anywhere.
     pub limit: Option<HeldAxis>,

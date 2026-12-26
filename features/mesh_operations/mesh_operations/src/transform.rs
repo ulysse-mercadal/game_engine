@@ -2,11 +2,12 @@
 
 use crate::common::selected;
 use crate::merge::merge_with_others;
+use crate::other_side::Symmetry;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3, Vec3};
-use mesh_tools_types::{Fade, Nearest, smooth, smooth_in_place, thickness_directions};
+use mesh_tools_types::{Fade, Nearest, Selection, smooth, smooth_in_place, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::BinaryHeap;
 
@@ -17,6 +18,8 @@ pub struct Spread {
     pub radius: f32,
     /// Counts the distance along the edges, so that other parts of the mesh do not move.
     pub follows_edges: bool,
+    /// How they follow less and less with the distance.
+    pub fade: Fade,
 }
 
 impl Spread {
@@ -37,7 +40,7 @@ impl Spread {
             if hidden.is_some_and(|hidden| hidden[vertex]) {
                 return 0.0;
             }
-            Fade::Smooth.at(distance, self.radius)
+            self.fade.at(distance, self.radius)
         });
         weights.collect()
     }
@@ -122,7 +125,7 @@ fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Ve
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-/// * `spread` - How the vertices around follow.
+/// * `followers` - How the vertices around and those of the other side follow.
 /// * `merge_closer_than` - How close the selected vertices have to end to others to become one with
 ///   them. 0 never does.
 /// * `place` - Where the vertices go, from where they are.
@@ -132,23 +135,28 @@ fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Ve
 /// Fails if nothing is selected.
 fn move_vertices(
     mesh: &EditMesh,
-    spread: Spread,
+    followers: (Spread, Symmetry),
     merge_closer_than: f32,
     place: Affine3A,
 ) -> Result<EditMesh, OperationError> {
     let selection = selected(mesh)?;
-    let mesh = match spread.radius > 0.0 {
-        true => moved(mesh, spread, |_, position| place.transform_point3(position))?,
+    let (spread, symmetry) = followers;
+    let (new, moved) = match spread.radius > 0.0 {
+        true => moved_with_others(mesh, followers, |_, position| {
+            place.transform_point3(position)
+        })?,
         false => {
-            let mut mesh = mesh.clone();
-            mesh.transform(place, |vertex| selection.vertices[vertex as usize]);
-            mesh
+            let mut new = mesh.clone();
+            new.transform(place, |vertex| selection.vertices[vertex as usize]);
+            let moved = symmetry.follow(mesh, &mut new, &selection.vertices);
+            (new, moved)
         }
     };
-    Ok(match merge_closer_than > 0.0 {
-        true => merge_with_others(mesh, &selection, merge_closer_than),
-        false => mesh,
-    })
+    if merge_closer_than <= 0.0 {
+        return Ok(new);
+    }
+    let moved = Selection::of_vertices(&new, |vertex| moved[vertex as usize]);
+    Ok(merge_with_others(new, &moved, merge_closer_than))
 }
 
 /// Gives another place to the selected vertices, and moves those around them as much as they follow.
@@ -157,6 +165,7 @@ fn move_vertices(
 ///
 /// * `mesh` - The mesh.
 /// * `spread` - How the vertices around follow.
+/// * `symmetry` - How those of the other side follow.
 /// * `place` - Gives the new place of a vertex, from its number and the old one.
 ///
 /// # Errors
@@ -164,23 +173,44 @@ fn move_vertices(
 /// Fails if nothing is selected, or if a new place is not a number.
 pub(crate) fn moved(
     mesh: &EditMesh,
-    spread: Spread,
+    (spread, symmetry): (Spread, Symmetry),
     place: impl Fn(u32, Vec3) -> Vec3,
 ) -> Result<EditMesh, OperationError> {
+    Ok(moved_with_others(mesh, (spread, symmetry), place)?.0)
+}
+
+/// Does the same as [`moved`]. Also gives the selected vertices with those of the other side that follow them.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `spread` - How the vertices around follow.
+/// * `symmetry` - How those of the other side follow.
+/// * `place` - Gives the new place of a vertex, from its number and the old one.
+///
+/// # Errors
+///
+/// Fails if nothing is selected, or if a new place is not a number.
+fn moved_with_others(
+    mesh: &EditMesh,
+    (spread, symmetry): (Spread, Symmetry),
+    place: impl Fn(u32, Vec3) -> Vec3,
+) -> Result<(EditMesh, Vec<bool>), OperationError> {
     let selection = selected(mesh)?;
     let weights: Vec<_> = match spread.radius > 0.0 {
         true => spread.weights(mesh, &selection.vertices),
         false => selection.vertices.iter().map(|it| f32::from(*it)).collect(),
     };
-    let mut mesh = mesh.clone();
-    let positions = (0..).zip(mesh.positions_mut()).zip(weights);
+    let mut new = mesh.clone();
+    let positions = (0..).zip(new.positions_mut()).zip(weights);
     for ((vertex, position), weight) in positions.filter(|(_, weight)| *weight > 0.0) {
         *position = position.lerp(place(vertex, *position), weight);
         if !position.is_finite() {
             return Err(OperationError::new("a setting is not a number"));
         }
     }
-    Ok(mesh)
+    let follow = symmetry.follow(mesh, &mut new, &selection.vertices);
+    Ok((new, follow))
 }
 
 /// Turns or stretches the places around a point.
@@ -201,6 +231,8 @@ pub struct Move {
     pub offset: Vec3,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Changes the other side of the mesh too.
+    pub symmetry: Symmetry,
     /// Selected vertices that end closer than this to another one become one with it, in meters.
     /// 0 never merges.
     pub merge_closer_than: f32,
@@ -217,7 +249,12 @@ impl Operation for Move {
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let place = Affine3A::from_translation(self.offset);
-        move_vertices(mesh, self.spread, self.merge_closer_than, place)
+        move_vertices(
+            mesh,
+            (self.spread, self.symmetry),
+            self.merge_closer_than,
+            place,
+        )
     }
 }
 
@@ -254,6 +291,8 @@ pub struct Rotate {
     pub stretch: Option<Mat3>,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Changes the other side of the mesh too.
+    pub symmetry: Symmetry,
     /// Selected vertices that end closer than this to another one become one with it, in meters.
     /// 0 never merges.
     pub merge_closer_than: f32,
@@ -267,6 +306,7 @@ impl Default for Rotate {
             center: Vec3::ZERO,
             stretch: None,
             spread: Spread::default(),
+            symmetry: Symmetry::default(),
             merge_closer_than: 0.0,
         }
     }
@@ -289,7 +329,12 @@ impl Operation for Rotate {
         let axis = self.axis.normalize_or(Vec3::Y);
         let turn = turn(axis, self.angle, self.stretch);
         let place = around(self.center, turn);
-        move_vertices(mesh, self.spread, self.merge_closer_than, place)
+        move_vertices(
+            mesh,
+            (self.spread, self.symmetry),
+            self.merge_closer_than,
+            place,
+        )
     }
 }
 
@@ -303,6 +348,8 @@ pub struct Resize {
     pub center: Vec3,
     /// What else moves around the selection.
     pub spread: Spread,
+    /// Changes the other side of the mesh too.
+    pub symmetry: Symmetry,
     /// Selected vertices that end closer than this to another one become one with it, in meters.
     /// 0 never merges.
     pub merge_closer_than: f32,
@@ -314,6 +361,7 @@ impl Default for Resize {
             factors: Mat3::IDENTITY,
             center: Vec3::ZERO,
             spread: Spread::default(),
+            symmetry: Symmetry::default(),
             merge_closer_than: 0.0,
         }
     }
@@ -331,7 +379,12 @@ impl Operation for Resize {
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let place = around(self.center, self.factors);
-        move_vertices(mesh, self.spread, self.merge_closer_than, place)
+        move_vertices(
+            mesh,
+            (self.spread, self.symmetry),
+            self.merge_closer_than,
+            place,
+        )
     }
 }
 
@@ -341,24 +394,28 @@ impl Operation for Resize {
 pub struct PushAlongNormals {
     /// How far they go, in meters. Below 0, they go inside.
     pub distance: f32,
+    /// Changes the other side of the mesh too.
+    pub symmetry: Symmetry,
 }
 
 impl Operation for PushAlongNormals {
     fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
         Self {
             distance: gesture.typed.unwrap_or(gesture.away),
+            ..self.clone()
         }
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let directions = thickness_directions(mesh, &Topology::new(mesh), |_| true);
-        let mut mesh = mesh.clone();
-        let positions = mesh.positions_mut();
+        let mut new = mesh.clone();
+        let positions = new.positions_mut();
         for vertex in selection.elements(Domain::Vertex) {
             positions[vertex as usize] += directions[vertex as usize] * self.distance;
         }
-        Ok(mesh)
+        self.symmetry.follow(mesh, &mut new, &selection.vertices);
+        Ok(new)
     }
 }
 

@@ -5,11 +5,15 @@ use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{
-    Given, MeshToolLook, OperationEntry, OperationLook, Target, menus, sections,
+    Carried, Given, MeshToolLook, OperationEntry, OperationLook, Target, fade_field, menus,
+    sections,
 };
 
 /// The setting that changes what is around the selection.
 pub const SPREAD: &str = "spread";
+
+/// The setting that changes the other side of the mesh.
+pub const SYMMETRY: &str = "symmetry";
 
 /// The setting that merges what is moved with what is there.
 pub const MERGE_CLOSER_THAN: &str = "merge_closer_than";
@@ -87,7 +91,7 @@ fn auto_merge() -> FieldLook {
     distance.decimals(4)
 }
 
-/// Adds the setting that changes what is around the selection.
+/// Adds the settings that change what is around the selection, and on the other side.
 ///
 /// # Arguments
 ///
@@ -95,8 +99,25 @@ fn auto_merge() -> FieldLook {
 pub fn with_spread(look: OperationLook) -> OperationLook {
     let spread = FieldLook::new(SPREAD, "Around the selection")
         .field(length("radius", "Radius").at_least(0.0))
-        .field(FieldLook::new("follows_edges", "Along the edges"));
-    look.field(spread).keep(SPREAD)
+        .field(FieldLook::new("follows_edges", "Along the edges"))
+        .field(fade_field())
+        .closed();
+    with_symmetry(look.field(spread).keep(SPREAD))
+}
+
+/// Adds the setting that changes the other side of the mesh.
+///
+/// # Arguments
+///
+/// * `look` - The operation.
+fn with_symmetry(look: OperationLook) -> OperationLook {
+    let symmetry = FieldLook::new(SYMMETRY, "Symmetry")
+        .field(FieldLook::new("x", "X"))
+        .field(FieldLook::new("y", "Y"))
+        .field(FieldLook::new("z", "Z"))
+        .field(FieldLook::new("stays_on_side", "Do not go across"))
+        .closed();
+    look.field(symmetry).keep(SYMMETRY)
 }
 
 fn move_selected() -> OperationLook {
@@ -105,7 +126,7 @@ fn move_selected() -> OperationLook {
         .field(length("offset", "Distance"))
         .entry(
             entry
-                .follows_mouse()
+                .carries(Carried::Selection)
                 .again(&["mesh.slide_edges", "mesh.slide_vertices"]),
         )
 }
@@ -141,9 +162,8 @@ fn push() -> OperationLook {
         .shortcut(Modifiers::ALT, Key::S)
         .held_as(tool)
         .by_mouse(&["distance"]);
-    OperationLook::new("mesh.push_along_normals")
-        .field(length("distance", "Distance"))
-        .entry(entry.follows_mouse())
+    let look = OperationLook::new("mesh.push_along_normals").field(length("distance", "Distance"));
+    with_symmetry(look).entry(entry.follows_mouse())
 }
 
 fn extrude() -> OperationLook {
@@ -160,14 +180,18 @@ fn extrude() -> OperationLook {
         .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude")
         .field(length("offset", "Distance"))
-        .entry(entry.follows_mouse())
+        .entry(entry.carries(Carried::Copy))
 }
 
 fn duplicate() -> OperationLook {
     let entry = mesh("Duplicate").icon(Icon::Duplicate);
     OperationLook::new("mesh.duplicate")
         .field(length("offset", "Distance"))
-        .entry(entry.shortcut(Modifiers::SHIFT, Key::D).follows_mouse())
+        .entry(
+            entry
+                .shortcut(Modifiers::SHIFT, Key::D)
+                .carries(Carried::Copy),
+        )
 }
 
 fn smooth() -> OperationLook {

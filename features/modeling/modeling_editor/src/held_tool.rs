@@ -284,7 +284,7 @@ fn run(
     let mut tools = ctx.extensions.get::<MeshTools>();
     let tool = tools.find(|tool| tool.call(|tool| tool.look().id == id) == Some(true))?;
     let (cage, projection) = (&mut state.cage, ctx.projection);
-    let sees_through = state.sees_through;
+    let (sees_through, selects) = (state.sees_through, state.selects);
     let picker = edited.map(|edited| Picker::new(cage, edited, projection, sees_through));
     let edited = edited
         .zip(picker.as_ref())
@@ -292,6 +292,7 @@ fn run(
             object: edited.object,
             mesh: edited.mesh.clone(),
             place: edited.place,
+            selects,
             sight: picker,
         });
     let mut ctx = MeshToolContext {

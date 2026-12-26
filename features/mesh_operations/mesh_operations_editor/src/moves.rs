@@ -6,7 +6,9 @@ use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers, PointerButton};
 use editor_api::ui_kit::Icon;
-use modeling_editor_types::{Given, MeshToolLook, OperationEntry, OperationLook, menus, sections};
+use modeling_editor_types::{
+    Carried, Given, MeshToolLook, OperationEntry, OperationLook, menus, sections,
+};
 
 /// How to show these operations.
 pub fn looks() -> Vec<OperationLook> {
@@ -108,7 +110,7 @@ fn extrude_manifold() -> OperationLook {
     let entry = OperationEntry::new("Extrude without extra edges", &menus::FACE);
     OperationLook::new("mesh.extrude_manifold")
         .field(length("offset", "Distance"))
-        .entry(entry.only_for(Domain::Face).follows_mouse())
+        .entry(entry.only_for(Domain::Face).carries(Carried::Selection))
 }
 
 fn extrude_along_normals() -> OperationLook {

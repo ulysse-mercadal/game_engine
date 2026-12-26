@@ -6,8 +6,9 @@ use crate::drag::Followed;
 use crate::edit_mode::{DOMAINS, edit, first_possible, start};
 use crate::handle::start_asked;
 use crate::held_tool::use_tools;
-use crate::hint::show_motion;
+use crate::hint::{show_motion, show_target};
 use crate::keys::{self, is_pressed};
+use crate::magnet::stops;
 use crate::mesh_actions::SetMode;
 use crate::object_drag::Kind;
 use crate::object_mode::{ObjectAction, change_objects, run_on_objects};
@@ -23,7 +24,7 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use modeling_editor_types::{MODELING, StartMotion, ToolStep};
 use modeling_types::{EditedMesh, MeshInEdit};
-use scene_editor_types::{Snap, ToolContext, ToolSettings, ToolView, ViewTool};
+use scene_editor_types::{ToolContext, ToolSettings, ToolView, ViewTool};
 
 /// Turns the edition of the mesh on and off.
 pub const TOGGLE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Tab);
@@ -230,11 +231,12 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     if !state.is_moving() {
         return false;
     }
-    let settings = ctx.session.get_or_default::<ToolSettings>().clone();
-    let steps = steps(ui, &settings);
+    let is_local = ctx.session.get_or_default::<ToolSettings>().is_local;
+    let stops = stops(ui, ctx.session);
     if let Some(drag) = state.object_drag.take() {
+        show_target(ui, ctx, drag.target());
         show_motion(ui, ctx, drag.motion(), drag.label(), drag.place(), None);
-        state.object_drag = drag.follow(ui, ctx, steps, settings.is_local);
+        state.object_drag = drag.follow(ui, ctx, stops, is_local);
     }
     let again = state.drag.as_ref();
     let again = again.filter(|drag| is_pressed(ui, drag.again()));
@@ -244,10 +246,10 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         start(ui, ctx, state, &edited, choice);
     } else if let Some(drag) = state.drag.take() {
         let (motion, label) = (drag.motion(), drag.label());
+        show_target(ui, ctx, drag.target());
         show_motion(ui, ctx, motion, label, drag.place(), drag.error());
         let (cage, sees_through) = (&mut state.cage, state.sees_through);
-        let is_local = settings.is_local;
-        match drag.follow(ui, ctx, cage, sees_through, steps, is_local) {
+        match drag.follow(ui, ctx, cage, sees_through, stops, is_local) {
             Followed::GoesOn(drag) => state.drag = Some(drag),
             Followed::Ended => {}
         }
@@ -265,15 +267,4 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     state.ignores_mouse = !state.is_moving();
     ui.request_repaint();
     true
-}
-
-/// The steps to follow. A key does the opposite of the setting.
-///
-/// # Arguments
-///
-/// * `ui` - The view.
-/// * `settings` - The settings of the tools.
-fn steps(ui: &Ui, settings: &ToolSettings) -> Option<Snap> {
-    let is_opposite = ui.input(|input| input.modifiers.command);
-    (settings.is_snapping != is_opposite).then_some(settings.snap)
 }

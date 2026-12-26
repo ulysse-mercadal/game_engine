@@ -31,6 +31,8 @@ pub fn fade_field() -> FieldLook {
         ("Round", "Round curve"),
         ("Linear", "Linear"),
         ("Sharp", "Sharp curve"),
+        ("Root", "Root curve"),
+        ("InverseSquare", "Inverse square"),
         ("Constant", "Constant"),
     ])
 }
