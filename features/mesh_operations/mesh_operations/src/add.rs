@@ -10,7 +10,7 @@ use crate::common::with_selection;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, names};
 use engine_api::ecs::Component;
-use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3};
+use glam::{Affine3A, EulerRot, Mat3, Quat, Vec2, Vec3};
 use mesh_tools_types::Selection;
 use modeling_types::{Operation, OperationError};
 use std::f32::consts::{PI, TAU};
@@ -24,6 +24,9 @@ pub struct Placement {
     pub turn: Vec3,
     /// How many times larger it is along each of its own axes.
     pub scale: Vec3,
+    /// How the object stretches the mesh, for the shape to be turned and sized as in the world. Each
+    /// line is where an axis of the mesh goes.
+    pub stretch: Option<Mat3>,
 }
 
 impl Default for Placement {
@@ -32,6 +35,7 @@ impl Default for Placement {
             center: Vec3::ZERO,
             turn: Vec3::ZERO,
             scale: Vec3::ONE,
+            stretch: None,
         }
     }
 }
@@ -41,7 +45,9 @@ impl Placement {
     fn transform(self) -> Affine3A {
         let [x, y, z] = self.turn.to_array().map(f32::to_radians);
         let turn = Quat::from_euler(EulerRot::ZYX, z, y, x);
-        Affine3A::from_scale_rotation_translation(self.scale, turn, self.center)
+        let to_mesh = self.stretch.unwrap_or(Mat3::IDENTITY).inverse();
+        let axes = to_mesh * Mat3::from_quat(turn) * Mat3::from_diagonal(self.scale);
+        Affine3A::from_mat3_translation(axes, self.center)
     }
 }
 

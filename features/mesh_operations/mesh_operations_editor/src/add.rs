@@ -69,6 +69,7 @@ fn place() -> FieldLook {
         .field(length("center", "Center"))
         .field(turn)
         .field(FieldLook::new("scale", "Scale").decimals(3))
+        .field(FieldLook::new("stretch", "Stretch of the object").closed())
         .closed()
 }
 

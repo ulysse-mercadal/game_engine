@@ -32,6 +32,7 @@ fn spin() -> OperationLook {
         .field(FieldLook::new("axis", "Axis").decimals(3))
         .field(length("center", "Center"))
         .field(length("height", "Height of a turn"))
+        .field(FieldLook::new("stretch", "Stretch of the object").closed())
         .entry({
             let entry = entry.with("angle", TAU).with("height", 1.0);
             entry.given("center", Given::Cursor)

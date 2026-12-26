@@ -1,7 +1,7 @@
 //! Operations that add vertices, edges or faces, or remove them.
 
 use edit_mesh_types::{Domain, EditMesh, names, newell_normal};
-use glam::{Vec2, Vec3, Vec3Swizzles};
+use glam::{Mat3, Vec2, Vec3, Vec3Swizzles};
 use mesh_operations::*;
 use mesh_testing::{assert_ball, assert_closed, counts, cube, grid, volume};
 use mesh_tools_types::Selection;
@@ -529,6 +529,7 @@ fn a_shape_goes_where_it_is_asked() {
         center: Vec3::new(1.0, 2.0, 3.0),
         turn: Vec3::new(90.0, 0.0, 90.0),
         scale: Vec3::new(2.0, 4.0, -6.0),
+        stretch: None,
     };
     let cube = AddCube {
         at,
@@ -543,6 +544,26 @@ fn a_shape_goes_where_it_is_asked() {
     close(size(0), 6.0);
     close(size(1), 2.0);
     close(size(2), 4.0);
+}
+
+/// The object is turned and stretched. The cube is still a cube in the world.
+#[test]
+fn a_shape_keeps_its_angles_in_a_stretched_object() {
+    let stretch = Mat3::from_diagonal(Vec3::new(3.0, 1.0, -1.0)) * Mat3::from_rotation_y(0.7);
+    let cube = AddCube {
+        at: Placement {
+            turn: Vec3::new(20.0, 30.0, 0.0),
+            stretch: Some(stretch),
+            ..Placement::default()
+        },
+        ..AddCube::default()
+    };
+    let mesh = cube.apply(&EditMesh::default()).unwrap();
+    close(volume(&mesh), 1.0 / 3.0);
+    for [start, end] in mesh.edges() {
+        let along = mesh.position(*end) - mesh.position(*start);
+        close((stretch * along).length(), 1.0);
+    }
 }
 
 #[test]
