@@ -1,5 +1,5 @@
 use edit_mesh_types::{Domain, EditMesh};
-use glam::{UVec2, Vec2};
+use glam::Vec2;
 use import_types::LightMap;
 use mesh_tools_types::uv_map;
 use modeling_types::{ModifierError, Places};
@@ -55,7 +55,7 @@ impl Relief {
         let mut sums = vec![(0.0, 0.0); mesh.count(Domain::Vertex)];
         for (corner, uv) in (0..).zip(uvs).filter(|(_, uv)| uv.is_finite()) {
             let (sum, count) = &mut sums[mesh.corner_vertex(corner) as usize];
-            *sum += height(lights, *uv);
+            *sum += lights.mixed(*uv);
             *count += 1.0;
         }
         let heights = sums.into_iter().map(|(sum, count)| match count > 0.0 {
@@ -64,24 +64,4 @@ impl Relief {
         });
         Ok(heights.collect())
     }
-}
-
-/// How light an image is at a place, from 0 to 1, mixed between its four closest pixels.
-///
-/// # Arguments
-///
-/// * `lights` - The image.
-/// * `uv` - The place, from the top left. The image is repeated outside of 0 to 1.
-fn height(lights: &LightMap, uv: Vec2) -> f32 {
-    let size = UVec2::from(lights.size());
-    let place = uv.fract_gl() * size.as_vec2() - 0.5;
-    let start = place.floor();
-    let share = place - start;
-    let light = |across: f32, down: f32| {
-        let pixel = (start + Vec2::new(across, down)).rem_euclid(size.as_vec2());
-        let pixel = pixel.as_uvec2().min(size - 1);
-        lights.light(pixel.x, pixel.y)
-    };
-    let row = |down| light(0.0, down) * (1.0 - share.x) + light(1.0, down) * share.x;
-    row(0.0) * (1.0 - share.y) + row(1.0) * share.y
 }

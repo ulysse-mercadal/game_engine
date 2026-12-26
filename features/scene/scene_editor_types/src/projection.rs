@@ -95,6 +95,11 @@ impl Projection {
         self.eye.place.transform_vector3(Vec3::NEG_Z)
     }
 
+    /// What is up on the screen, in the world.
+    pub fn up(&self) -> Vec3 {
+        self.eye.place.transform_vector3(Vec3::Y)
+    }
+
     /// The point that the user sees at a place of the screen, as far from them as another one. `None` if
     /// that is behind them.
     ///

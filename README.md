@@ -216,6 +216,12 @@ again and again as an airbrush, along a straight line, or once with a place or a
 follow the mouse from behind for a smooth line. A pen makes it weaker, smaller or softer. The window gives its pressure
 on Windows only: elsewhere a pen works as a mouse.
 
+The brush can do the same on the other side of the origin of the mesh, several times around an axis, or again and again
+along one. Locked axes keep the surface from moving along them.
+
+An image of the project can be the texture of a brush: what is dark is weaker. It goes with the brush, or stays on the
+screen or on the object. The brush that draws can also go where the colors say, for a relief with overhangs.
+
 A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
 vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.
 
@@ -307,7 +313,7 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
   circle of `Resize` for a size. What it gives is written beside the mouse.
   Escape lets the tool go. K takes the knife.
-- An example of each operation that is a tool plays in a corner of the view, such as an arrow that pulls a
+- An example of the tool plays in a corner of the view, such as an arrow that pulls a
   face for `Extrude`. A light
   bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and `?` over the view
   brings it back.
@@ -544,6 +550,8 @@ reads. Its setting `size` is the height of this texture, and the width is twice 
   graphics card.
 - `light` does the same for lights.
 - `forward` brings the node `forward.lit`, which draws all of that.
+- `shader_pass` finishes the image with shaders of the project: `tonemap.wgsl` fits the light in what a screen
+  shows, then `smooth_edges.wgsl` removes the stairs of the edges. The parameter `smooth_edges` turns this off.
 
 Passes never read the world. They ask for data by type, and the renderer only runs the
 extractors that provide it. Meshes and materials are assets: components hold their name,

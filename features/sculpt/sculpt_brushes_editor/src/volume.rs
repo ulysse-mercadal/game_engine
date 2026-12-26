@@ -40,7 +40,8 @@ pub const ALL: [SculptBrushKind; 10] = [
         help: "Raises or digs",
         plane_use: PlaneUse::Normal,
         icon: Icon::Bump,
-        effect: |_, dab| dab.normal * height(dab),
+        effect: |sample, dab| sample.relief.unwrap_or(dab.normal) * height(dab),
+        reads_relief: true,
         ..BASE
     },
     SculptBrushKind {
@@ -209,7 +210,9 @@ fn tilted(dab: &Dab) -> Dab {
 fn layer(sample: &SculptSample, dab: &Dab) -> Vec3 {
     let first = &sample.first;
     let way = dab.strength.signum();
-    let done = (sample.now.position - first.position).dot(first.normal) * way;
+    let free = first.normal * dab.free;
+    let length = free.length_squared().max(f32::MIN_POSITIVE);
+    let done = (sample.now.position - first.position).dot(free) / length * way;
     let missing = (dab.own[0] - done).max(0.0);
     first.normal * missing * way * rate(dab).abs()
 }
