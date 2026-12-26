@@ -1,5 +1,5 @@
 use crate::SculptChange;
-use crate::around::{is_on_border, middle_along_groups, middle_around};
+use crate::around::{is_on_border, middle_along_groups, middle_around, other_end};
 use crate::dab::VertexShape;
 use crate::marks::Marks;
 use crate::nearby::{nearest, nearest_in_triangle};
@@ -132,6 +132,20 @@ impl SculptSurface {
         neighbors(&self.mesh, &self.topology, vertex)
     }
 
+    /// The vertices at the other end of the edges of a vertex that a visible face uses.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn visible_neighbors(&self, vertex: u32) -> impl Iterator<Item = u32> + '_ {
+        let edges = self.topology.vertex_edges(vertex).iter();
+        let visible = edges.filter(|edge| {
+            let mut faces = self.topology.edge_faces(**edge);
+            faces.any(|face| self.piece_of_face[face as usize].is_some())
+        });
+        visible.map(move |edge| other_end(&self.mesh, *edge, vertex))
+    }
+
     /// The surface at a vertex.
     ///
     /// # Arguments
@@ -224,6 +238,21 @@ impl SculptSurface {
     /// * `vertex` - The vertex.
     pub fn is_on_border(&self, vertex: u32) -> bool {
         is_on_border(&self.topology, vertex)
+    }
+
+    /// The next vertices along the visible border of the mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn along_border(&self, vertex: u32) -> impl Iterator<Item = u32> + '_ {
+        let edges = self.topology.vertex_edges(vertex).iter();
+        let border = edges.filter(|edge| {
+            let mut faces = self.topology.edge_faces(**edge);
+            let first = faces.next().filter(|_| faces.next().is_none());
+            first.is_some_and(|face| self.piece_of_face[face as usize].is_some())
+        });
+        border.map(move |edge| other_end(&self.mesh, *edge, vertex))
     }
 
     /// Whether a vertex is between two groups.

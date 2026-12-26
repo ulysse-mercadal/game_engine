@@ -21,6 +21,7 @@ const RAISE: SculptBrush = SculptBrush {
     slides: false,
     reach: Reach::Below,
     footprint: Footprint::Ball,
+    grip: None,
     passes: 1,
     hardness: 1.0,
     smoothing: 0.0,

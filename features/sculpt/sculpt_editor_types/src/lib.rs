@@ -9,7 +9,9 @@ mod remake;
 
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
-use sculpt_types::{Dab, Footprint, Mark, Reach, SculptEffect, SculptPlane, SculptSample};
+use sculpt_types::{
+    Dab, Footprint, GripEffect, Mark, Reach, SculptEffect, SculptPlane, SculptSample,
+};
 
 pub use area_tool::{AreaChange, AreaOption, AreaShape, AreaTool, SculptAreaTools, area_tools};
 pub use command::{
@@ -42,6 +44,8 @@ pub struct SculptBrushKind {
     pub reach: Reach,
     /// [`Ball`](Footprint::Ball) lets the user choose a circle instead.
     pub footprint: Footprint,
+    /// See [`grip`](sculpt_types::SculptBrush::grip).
+    pub grip: Option<GripEffect>,
     /// See [`passes`](sculpt_types::SculptBrush::passes).
     pub passes: u32,
     /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
@@ -124,6 +128,8 @@ pub enum OwnUnit {
     Length,
     /// In degrees for the user, and in radians for the effect.
     Angle,
+    /// Nothing: it is the number of one of these names, from 0.
+    Choice(&'static [&'static str]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -167,6 +173,7 @@ impl SculptBrushKind {
             mark: None,
             reach: Reach::Below,
             footprint: Footprint::Ball,
+            grip: None,
             passes: 1,
             reads_start: false,
             reads_groups: false,

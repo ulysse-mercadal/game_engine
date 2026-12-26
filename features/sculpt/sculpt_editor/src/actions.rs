@@ -20,7 +20,9 @@ use engine_api::{ResourceMap, Task};
 use glam::Vec3;
 use mesh_detail_types::Detail;
 use paint_editor_types::falloffs;
-use sculpt_editor_types::{DetailUse, SculptBrushKind, sculpt_brushes, sculpt_guards};
+use sculpt_editor_types::{
+    DetailUse, OwnSetting, OwnUnit, SculptBrushKind, sculpt_brushes, sculpt_guards,
+};
 use sculpt_types::{
     DabPlace, FineSurface, Footprint, Guard, Pattern, PenUse, SculptBrush, SculptPlane,
     SculptStroke, SculptSurface, SculptSymmetry, SculptTexture, TextureLook, is_same_sculpture,
@@ -56,9 +58,9 @@ pub struct Sculpt {
     /// What to sculpt with. These add volume: `sculpt.draw`, `draw_sharp`, `clay`, `clay_strips`, `clay_thumb`, `layer`,
     /// `inflate`, `blob`, `crease`, `soft_crease`. These flatten: `smooth`, `sharpen`, `flatten`, `scrape`, `fill`,
     /// `two_planes`, `plateau`, `trim`. These pull: `grab`, `grab_flat`, `grab_silhouette`, `grab_elastic`, `snake`,
-    /// `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pinch`. These protect from the others: `mask`,
-    /// `smooth_mask`. These put faces together: `group`, `relax_groups`. They all start with `sculpt.`. Other plugins can add
-    /// more.
+    /// `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pose`, `border`, `pinch`. These protect from the others: `mask`,
+    /// `smooth_mask`. These put faces together: `group`, `relax_groups`. These leave the shape as it is: `density` changes
+    /// how fine the faces are, `slide` and `gather` move them. They all start with `sculpt.`. Other plugins can add more.
     pub brush: String,
     /// Where the brush goes, in the world, in order. A brush that takes the surface along holds what is around the
     /// first one, and leaves it at the last one.
@@ -107,7 +109,8 @@ pub struct Sculpt {
     /// The numbers that only some brushes have, in this order. `layer`: its height in meters. `blob`: its roundness.
     /// `crease`, `soft_crease` and `snake`: how much they tighten. `two_planes`: their angle in degrees. `plateau`: how
     /// far above, then below it reaches, in radiuses. `trim`: how deep it cuts, in radiuses. `grab_elastic` and
-    /// `soft_snake`: how much volume they keep. Without them, what the user chose.
+    /// `soft_snake`: how much volume they keep. `pose`: how soft the joint is, then how far it goes from the brush, in
+    /// radiuses. `border`: 0 bends it, 1 twists it, 2 makes it larger, 3 inflates it and 4 moves it. Without them, what the user chose.
     pub own: Vec<f32>,
     /// How far the brush turned around the first point, in radians, counterclockwise from outside. Only for a brush
     /// that twists.
@@ -391,7 +394,12 @@ impl Sculpt {
         }
         let limits = kind.own.iter().map(|setting| setting.limits);
         let is_out = |(own, [lowest, highest]): (&f32, [f32; 2])| !(lowest..=highest).contains(own);
-        if self.own.len() > kind.own.len() || self.own.iter().zip(limits).any(is_out) {
+        let is_between = |(own, setting): (&f32, &OwnSetting)| {
+            matches!(setting.unit, OwnUnit::Choice(_)) && own.fract() != 0.0
+        };
+        let is_wrong = self.own.iter().zip(limits).any(is_out)
+            || self.own.iter().zip(kind.own).any(is_between);
+        if self.own.len() > kind.own.len() || is_wrong {
             return Err(wrong_own(kind));
         }
         let is_wrong = match &self.detail {
@@ -531,7 +539,15 @@ impl Sculpted {
 fn wrong_own(kind: &SculptBrushKind) -> ActionError {
     let each = kind.own.iter().map(|setting| {
         let [lowest, highest] = setting.limits;
-        format!("{} ({lowest} - {highest})", tr(setting.label))
+        let values = match setting.unit {
+            OwnUnit::Choice(names) => {
+                let names = (0..).zip(names);
+                let names = names.map(|(number, name): (u32, _)| format!("{number}: {}", tr(name)));
+                names.collect::<Vec<_>>().join(", ")
+            }
+            _ => format!("{lowest} - {highest}"),
+        };
+        format!("{} ({values})", tr(setting.label))
     });
     let each = each.collect::<Vec<_>>().join(", ");
     ActionError::new(tr_with(

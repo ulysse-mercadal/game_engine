@@ -5,7 +5,7 @@ use editor_api::ui_kit::Icon;
 use mesh_tools_types::{groups, in_parallel};
 use sculpt_editor_types::{CommandChange, CommandKind, CommandMenu, SculptCommand};
 use sculpt_types::{SculptEdit, SculptInput, new_group};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 pub const MENU: CommandMenu = CommandMenu {
     id: "sculpt.groups",
@@ -201,16 +201,16 @@ fn take(input: &SculptInput, is_taken: impl Fn(u32) -> bool + Sync) -> Option<Sc
 fn number(input: &SculptInput, number: impl Fn(u32) -> u32) -> SculptEdit {
     let put_away = input.groups.iter().zip(input.hidden);
     let put_away = put_away.filter(|(_, is_hidden)| **is_hidden);
-    let put_away: Vec<_> = put_away.map(|(group, _)| *group).collect();
-    let first = new_group(&put_away);
+    let put_away: HashSet<_> = put_away.map(|(group, _)| *group).collect();
+    let mut free = (1..=i32::MAX).filter(|group| !put_away.contains(group));
     let mut known = BTreeMap::new();
     let faces = (0..).zip(input.groups).zip(input.hidden);
     let groups = faces.map(|((face, old), is_hidden)| {
-        let next = first + known.len() as i32;
-        match is_hidden {
-            true => *old,
-            false => *known.entry(number(face)).or_insert(next),
+        if *is_hidden {
+            return *old;
         }
+        let group = known.entry(number(face));
+        *group.or_insert_with(|| free.next().unwrap_or(i32::MAX))
     });
     SculptEdit::Groups(groups.collect())
 }

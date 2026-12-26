@@ -19,7 +19,7 @@ use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
 use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{FalloffShape, falloffs};
-use sculpt_editor_types::{AreaTool, DetailUse, OwnUnit, PlaneUse, SculptBrushKind};
+use sculpt_editor_types::{AreaTool, DetailUse, OwnSetting, OwnUnit, PlaneUse, SculptBrushKind};
 use sculpt_types::{Footprint, Mark, Reach, SculptSymmetry};
 
 /// The settings of the current brush.
@@ -217,7 +217,7 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
             own.is_inverted = chosen == 1;
         }
     }
-    if kind.mark.is_none() && kind.detail != DetailUse::Only {
+    if kind.mark.is_none() && kind.grip.is_none() && kind.detail != DetailUse::Only {
         number_field(ui, tr("Smoothing"), &mut own.smoothing, &level());
     }
     if has_size {
@@ -263,7 +263,7 @@ fn falloff_fields(ui: &mut Ui, extensions: &Extensions, own: &mut BrushSettings)
 /// * `kind` - The brush.
 /// * `own` - What the user chose for it.
 fn border_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings) {
-    if kind.footprint == Footprint::Ball {
+    if kind.footprint == Footprint::Ball && kind.grip.is_none() {
         let label = tr("Footprint");
         let names = ["Ball", "Circle"].map(tr);
         let current = usize::from(own.is_circle);
@@ -275,8 +275,10 @@ fn border_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings) {
     if !matches!(kind.footprint, Footprint::Wide(_)) {
         number_field(ui, tr("Hardness"), &mut own.hardness, &level());
     }
-    let label = tr("Front only");
-    own.is_front_only ^= switch(ui, label, own.is_front_only);
+    if kind.grip.is_none() {
+        let label = tr("Front only");
+        own.is_front_only ^= switch(ui, label, own.is_front_only);
+    }
 }
 
 /// What the other brushes do not have.
@@ -288,6 +290,10 @@ fn border_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings) {
 /// * `own` - What the user chose for it.
 fn own_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings) {
     for (setting, value) in kind.own.iter().zip(&mut own.own) {
+        if let OwnUnit::Choice(names) = setting.unit {
+            own_choice(ui, setting, names, value);
+            continue;
+        }
         let [lowest, highest] = setting.limits.map(f64::from);
         let options = Number {
             range: lowest..=highest,
@@ -299,13 +305,31 @@ fn own_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings) {
                 0.01
             },
             unit: match setting.unit {
-                OwnUnit::Share => "",
+                OwnUnit::Share | OwnUnit::Choice(_) => "",
                 OwnUnit::Length => "m",
                 OwnUnit::Angle => "°",
             },
             ..Number::default()
         };
         number_field(ui, tr(setting.label), value, &options);
+    }
+}
+
+/// One of several names, for what only one brush has.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `setting` - What is chosen.
+/// * `names` - The names.
+/// * `value` - The number of the one that is chosen.
+fn own_choice(ui: &mut Ui, setting: &OwnSetting, names: &[&'static str], value: &mut f32) {
+    let label = tr(setting.label);
+    let names: Vec<_> = names.iter().map(|name| tr(name)).collect();
+    let current = names.get(*value as usize).copied();
+    let field = |ui: &mut Ui| choice(ui, label, current, &names);
+    if let Some(chosen) = Property::new(label).show(ui, field).0 {
+        *value = chosen as f32;
     }
 }
 
