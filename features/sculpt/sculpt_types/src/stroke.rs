@@ -7,6 +7,7 @@ use crate::guard::{Guard, Guards};
 use crate::pen::PenUse;
 use crate::places::{Bounds, Places};
 use crate::plane::{Planes, SculptPlane};
+use crate::slide::Slide;
 use crate::surface::compute;
 use crate::symmetry::{SculptSymmetry, Side, SideKey};
 use crate::texture::{SculptTexture, Trace};
@@ -79,6 +80,8 @@ pub struct SculptBrush {
     pub reads_start: bool,
     /// Whether it needs the borders [between groups](SculptSample::along_groups).
     pub reads_groups: bool,
+    /// Whether it only moves the vertices along the surface of the start, which keeps its shape.
+    pub slides: bool,
     /// Whether it goes on from what it just did. Otherwise it is as strong on each vertex as it would be on the surface of
     /// the start, so that it does not get wider while it goes over the same place.
     pub builds_up: bool,
@@ -141,6 +144,8 @@ pub struct SculptStroke {
     held: Vec<Held>,
     /// `None` until the brush touches something, and if it does not need it.
     start: Option<Start>,
+    /// The vertex of the start that is close to each one that slid.
+    slid_to: HashMap<u32, u32>,
     trace: Trace,
     /// Where the brush puts the faces, once it touched one.
     group: Option<i32>,
@@ -167,6 +172,7 @@ impl SculptStroke {
             brush,
             held: Vec::new(),
             start: None,
+            slid_to: HashMap::new(),
             trace: Trace::default(),
             group: None,
             texture: None,
@@ -222,6 +228,7 @@ impl SculptStroke {
         self.group = None;
         self.waiting = None;
         self.planes.clear();
+        self.slid_to.clear();
         self.guards.start_again();
         let Some(before) = &mut self.before else {
             return SculptChange::default();
@@ -385,7 +392,11 @@ impl SculptStroke {
     ) -> Vec<u32> {
         let effect = brush.effect;
         let mut held = self.hold(surface, brush, place);
-        let mut changed = self.apply(surface, &brush.moves(&held, effect));
+        let mut moves = brush.moves(&held, effect);
+        if brush.slides {
+            moves = self.slide(surface, brush, &moves);
+        }
+        let mut changed = self.apply(surface, &moves);
         for _ in 1..brush.passes {
             look_again(surface, &mut held);
             changed.extend(self.apply(surface, &brush.moves(&held, effect)));
@@ -394,6 +405,38 @@ impl SculptStroke {
             changed.extend(self.finish(surface, brush.smoothing, held));
         }
         changed
+    }
+
+    /// Where vertices go in place of leaving the surface of the start.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds.
+    /// * `moves` - Where each vertex would go.
+    fn slide(
+        &mut self,
+        surface: &SculptSurface,
+        brush: &SculptBrush,
+        moves: &[(u32, Vec3)],
+    ) -> Vec<(u32, Vec3)> {
+        let Some(start) = &self.start else {
+            return moves.to_vec();
+        };
+        let slide = Slide {
+            surface,
+            start: &start.positions,
+            mirror: brush.symmetry.mirror,
+            free: brush.symmetry.free(),
+        };
+        let near = |vertex: u32| self.slid_to.get(&vertex).copied().unwrap_or(vertex);
+        let slid = compute(moves, |(vertex, goal)| {
+            (vertex, slide.place(vertex, near(vertex), goal))
+        });
+        let reached = slid.iter().map(|(vertex, (_, near))| (*vertex, *near));
+        self.slid_to.extend(reached);
+        let places = slid.into_iter().map(|(vertex, (place, _))| (vertex, place));
+        places.collect()
     }
 
     /// Changes the mask, and remembers what it was if the stroke can be taken back.
@@ -784,7 +827,7 @@ impl SculptBrush {
 
     /// Whether the stroke has to know what the surface was.
     fn needs_start(&self) -> bool {
-        self.reads_start || !self.builds_up
+        self.reads_start || self.slides || !self.builds_up
     }
 
     /// The same, as hard as the user pushes it.

@@ -18,6 +18,7 @@ const RAISE: SculptBrush = SculptBrush {
     effect: |sample, dab| sample.relief.unwrap_or(dab.normal),
     mark: None,
     reads_groups: false,
+    slides: false,
     reach: Reach::Below,
     footprint: Footprint::Ball,
     passes: 1,

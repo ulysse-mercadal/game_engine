@@ -1,34 +1,46 @@
 use glam::Vec3;
 
-/// How far a point is from a triangle.
+/// The closest point of a triangle.
 ///
 /// # Arguments
 ///
-/// * `point` - The point.
+/// * `point` - Where to look from.
 /// * `corners` - The triangle.
-pub(crate) fn distance_to_triangle(point: Vec3, corners: [Vec3; 3]) -> f32 {
+pub(crate) fn nearest_in_triangle(point: Vec3, corners: [Vec3; 3]) -> Vec3 {
     let [a, b, c] = corners;
     let normal = (b - a).cross(c - a);
     let sides = [[a, b], [b, c], [c, a]];
     let is_inside = |[from, to]: [Vec3; 2]| (to - from).cross(point - from).dot(normal) >= 0.0;
     if normal != Vec3::ZERO && sides.into_iter().all(is_inside) {
-        return (point - a).dot(normal.normalize()).abs();
+        let normal = normal.normalize();
+        return point - normal * (point - a).dot(normal);
     }
-    let distances = sides.map(|side| distance_to_line(point, side));
-    distances.into_iter().fold(f32::INFINITY, f32::min)
+    nearest(point, sides.map(|side| nearest_in_line(point, side))).unwrap_or(a)
 }
 
-/// How far a point is from a line that has two ends.
+/// The closest point of a line that has two ends.
 ///
 /// # Arguments
 ///
-/// * `point` - The point.
+/// * `point` - Where to look from.
 /// * `ends` - The ends of the line.
-fn distance_to_line(point: Vec3, ends: [Vec3; 2]) -> f32 {
+pub(crate) fn nearest_in_line(point: Vec3, ends: [Vec3; 2]) -> Vec3 {
     let [from, to] = ends;
     let side = to - from;
     let along = (point - from).dot(side) / side.length_squared().max(f32::MIN_POSITIVE);
-    point.distance(from + side * along.clamp(0.0, 1.0))
+    from + side * along.clamp(0.0, 1.0)
+}
+
+/// The closest of several points. `None` if there is none.
+///
+/// # Arguments
+///
+/// * `point` - Where to look from.
+/// * `others` - The points.
+pub(crate) fn nearest(point: Vec3, others: impl IntoIterator<Item = Vec3>) -> Option<Vec3> {
+    let distance = |other: &Vec3| other.distance_squared(point);
+    let others = others.into_iter();
+    others.min_by(|a, b| distance(a).total_cmp(&distance(b)))
 }
 
 #[cfg(test)]
@@ -45,10 +57,13 @@ mod tests {
             (Vec3::new(4.0, 4.0, 0.0), 8f32.sqrt()),
         ];
         for (point, expected) in cases {
-            let distance = distance_to_triangle(point, triangle);
+            let distance = nearest_in_triangle(point, triangle).distance(point);
             assert!((distance - expected).abs() < 1e-5, "{point}: {distance}");
         }
         let flat = [Vec3::ZERO, Vec3::X, Vec3::X * 2.0];
-        assert_eq!(distance_to_triangle(Vec3::new(1.5, 1.0, 0.0), flat), 1.0);
+        assert_eq!(
+            nearest_in_triangle(Vec3::new(1.5, 1.0, 0.0), flat),
+            Vec3::X * 1.5
+        );
     }
 }
