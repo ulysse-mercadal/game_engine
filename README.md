@@ -292,8 +292,9 @@ A plugin adds such a tool with the extension point `SculptAreaTools`, and the on
 The tool `Filter` changes the shape of the whole mesh: it smooths, evens the faces, inflates, or brings out the details.
 Dragging to the right makes it stronger, dragging to the left does the opposite for the filters that have one, and
 Escape gives it up. It leaves what is protected or hidden. The tool `Color filter` does the same with the colors: it
-lays one, mixes them, or changes their hue, their saturation, their contrast and the like. A plugin adds one with the extension point `SculptFilters`,
-and the ones that come with the editor are in `sculpt_filters_editor`.
+lays one, mixes them, or changes their hue, their saturation, their contrast and the like. The tool `Cloth filter` moves
+the mesh as cloth, held by what is protected: it falls, takes air, gets larger, or goes to the pivot. A plugin adds one with
+the extension point `SculptFilters`, and the ones that come with the editor are in `sculpt_filters_editor`.
 
 The last tools of the toolbar move, turn and resize what the mask leaves free, with the same handles as the objects of a
 scene. With a mirror, the other side does the same. Ctrl goes step by step. The pivot is in the middle of what is free,
@@ -309,7 +310,9 @@ What the commands change stays with the mesh. A plugin adds a command with the e
 the ones that come with the editor are in `sculpt_commands_editor`.
 
 A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
-vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.
+vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`. A brush with a `Cloth` moves the surface
+as cloth: what it touches takes the rest along, which folds in place of stretching. The user chooses the mass, the
+damping, how much it remembers its shape, and how far from the brush it moves.
 
 A dense mesh is cut in pieces of `SculptSurface`, so a stroke takes a time that depends on the size of the brush.
 Only what moved goes to the graphics card, and the mesh is written once, at the end of the stroke. A stroke that changes

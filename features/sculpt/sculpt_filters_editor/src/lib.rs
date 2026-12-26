@@ -1,5 +1,6 @@
 //! What changes the shape or the colors of a whole sculpture, more or less strongly.
 
+mod cloth;
 mod colors;
 mod details;
 mod even;
@@ -34,6 +35,7 @@ pub fn filters() -> impl Iterator<Item = SculptFilterKind> {
         .into_iter()
         .chain(details::ALL)
         .chain(whole::ALL)
+        .chain(cloth::ALL)
         .chain(colors::ALL);
     (0..)
         .zip(all)
