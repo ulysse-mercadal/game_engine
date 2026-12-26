@@ -18,6 +18,8 @@ pub struct SculptFilterKind {
     pub icon: Icon,
     /// The one with the smallest number comes first.
     pub order: i32,
+    /// Whether it is done around the pivot.
+    pub uses_pivot: bool,
     pub way: FilterWay,
     pub effect: FilterEffect,
 }

@@ -1,10 +1,13 @@
 use crate::area_settings::AreaSettings;
+use crate::axes::AxesOf;
 use crate::filter_settings::FilterSettings;
 use crate::guards::GuardInUse;
+use crate::pivot::PivotSettings;
 use crate::size::BrushSize;
 use crate::target::Space;
 use crate::texture::BrushTexture;
 use crate::trail::TrailSettings;
+use crate::transform_view::TransformTool;
 use engine_api::Extensions;
 use engine_api::ecs::Resource;
 use paint_editor_types::{Adjusting, FalloffShape, falloffs};
@@ -39,6 +42,10 @@ pub struct SculptSettings {
     pub held: Held,
     pub area: AreaSettings,
     pub filter: FilterSettings,
+    /// What the filters and the handles work around.
+    pub pivot: PivotSettings,
+    /// Which way the handles go.
+    pub transform_axes: AxesOf,
     /// The thickness of what is copied into another object, in meters.
     pub thickness: f32,
 }
@@ -52,6 +59,8 @@ pub enum Held {
     Area(String),
     /// The current filter of the shape.
     Filter,
+    /// Handles on what is free.
+    Transform(TransformTool),
 }
 
 /// What the user can change for each brush.
@@ -101,6 +110,8 @@ impl Default for SculptSettings {
             held: Held::default(),
             area: AreaSettings::default(),
             filter: FilterSettings::default(),
+            pivot: PivotSettings::default(),
+            transform_axes: AxesOf::World,
             thickness: 0.1,
         }
     }
@@ -236,8 +247,13 @@ impl SculptSettings {
     pub fn held_filter(&self, extensions: &Extensions) -> Option<SculptFilterKind> {
         match self.held {
             Held::Filter => self.filter.kind(extensions),
-            Held::Brush | Held::Area(_) => None,
+            Held::Brush | Held::Area(_) | Held::Transform(_) => None,
         }
+    }
+
+    /// Whether what the user holds can work around the pivot.
+    pub fn may_use_pivot(&self) -> bool {
+        matches!(self.held, Held::Filter | Held::Transform(_))
     }
 
     /// The current brush, or `None` while no plugin has one.

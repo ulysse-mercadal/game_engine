@@ -1,6 +1,6 @@
 use crate::guards;
 use crate::plane;
-use crate::settings::{BrushSettings, SculptSettings};
+use crate::settings::{BrushSettings, Held, SculptSettings};
 use crate::stroke_panel::{
     measure_fields, pen_fields, pen_summary, radius_field, trail_fields, trail_summary,
 };
@@ -38,6 +38,7 @@ impl Panel for BrushPanel {
         if let Err(missing) = Target::find(ctx.world, ctx.selection.main()) {
             missing_field(ui, ctx, missing);
         }
+        let object = ctx.selection.main();
         let settings = ctx.session.get_or_default::<SculptSettings>();
         if let Some(tool) = settings.held_area(ctx.extensions) {
             return area_fields(ui, &tool, settings);
@@ -47,6 +48,19 @@ impl Panel for BrushPanel {
             Block::new(id, Icon::Filter, tr("Filter of the shape")).show(ui, |ui| {
                 caption(ui, tr(filter.help));
                 settings.filter.fields(ui, ctx.extensions, &filter);
+                if filter.uses_pivot {
+                    settings.pivot.field(ui, ctx.extensions, object);
+                }
+            });
+            return;
+        }
+        if let Held::Transform(tool) = settings.held {
+            let id = ui.scope_id().with("transform");
+            Block::new(id, tool.icon(), tr(tool.label())).show(ui, |ui| {
+                caption(ui, tr("Moves what the mask leaves free"));
+                settings.pivot.field(ui, ctx.extensions, object);
+                settings.transform_axes.field(ui);
+                symmetry_panel::axes(ui, tr("Mirror"), &mut settings.symmetry.mirror);
             });
             return;
         }

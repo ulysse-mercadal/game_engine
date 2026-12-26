@@ -1,15 +1,19 @@
 use crate::WORKSPACE;
 use crate::settings::{Held, SculptSettings};
-use editor_api::egui::{Ui, vec2};
+use crate::transform_view::TransformTool;
+use editor_api::egui::{Response, Ui, vec2};
 use editor_api::ui_kit::{Icon, segments, semibold, size, text_width, tool_line, tool_toggle, tr};
 use editor_api::{ActionContext, ToolbarPart};
-use sculpt_editor_types::{AreaShape, AreaTool, area_tools};
+use sculpt_editor_types::{AreaShape, AreaTool, area_tools, sculpt_filters};
 
 /// The room of each shape.
-const SHAPE_WIDTH: f32 = 64.0;
+const SHAPE_WIDTH: f32 = 59.0;
 
 /// The room around the name of a tool, with its icon.
-const AROUND_NAME: f32 = 44.0;
+const AROUND_NAME: f32 = 38.0;
+
+/// The room of a button without a name, with what is between two of them.
+const ICON_WIDTH: f32 = 38.0;
 
 /// The brush, the tools that work on a part of the view, and the filters of the shape.
 pub struct SculptButtons;
@@ -25,6 +29,10 @@ impl ToolbarPart for SculptButtons {
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
         let tools = area_tools(ctx.extensions);
+        let filters = sculpt_filters(ctx.extensions);
+        let names = tools.iter().map(|tool| tool.label);
+        let names = names.chain(filters.first().map(|_| "Filter"));
+        let has_names = has_room(ui, names.map(tr));
         let settings = ctx.session.get_or_default::<SculptSettings>();
         let brush = tr("Brush");
         let button = tool_toggle(ui, Icon::Brush, brush, settings.held == Held::Brush);
@@ -32,12 +40,29 @@ impl ToolbarPart for SculptButtons {
             settings.held = Held::Brush;
         }
         if !tools.is_empty() {
-            area_buttons(ui, &tools, settings.held_area(ctx.extensions), settings);
+            area_buttons(
+                ui,
+                &tools,
+                settings.held_area(ctx.extensions),
+                settings,
+                has_names,
+            );
         }
         if let Some(filter) = settings.filter.kind(ctx.extensions) {
             let is_held = settings.held == Held::Filter;
-            if named(ui, Icon::Filter, tr("Filter"), is_held, tr(filter.help)) {
+            if tool_button(ui, Icon::Filter, tr("Filter"), is_held, has_names)
+                .on_hover_text(tr(filter.help))
+                .clicked()
+            {
                 settings.held = if is_held { Held::Brush } else { Held::Filter };
+            }
+        }
+        for tool in TransformTool::ALL {
+            let (name, this) = (tr(tool.label()), Held::Transform(tool));
+            let is_held = settings.held == this;
+            let button = tool_toggle(ui, tool.icon(), name, is_held);
+            if button.on_hover_text(name).clicked() {
+                settings.held = if is_held { Held::Brush } else { this };
             }
         }
     }
@@ -51,11 +76,13 @@ impl ToolbarPart for SculptButtons {
 /// * `tools` - The tools.
 /// * `held` - The one that the user holds.
 /// * `settings` - What they chose.
+/// * `has_names` - Whether there is room for the names.
 fn area_buttons(
     ui: &mut Ui,
     tools: &[AreaTool],
     held: Option<AreaTool>,
     settings: &mut SculptSettings,
+    has_names: bool,
 ) {
     let shapes = held.map_or(&AreaShape::ALL[..], |tool| tool.shapes);
     let shape = settings.area.shape;
@@ -73,7 +100,8 @@ fn area_buttons(
             Some(key) => format!("{} ({})", tr(tool.help), key.symbol_or_name()),
             None => tr(tool.help).to_owned(),
         };
-        if named(ui, tool.icon, tr(tool.label), is_held, &help) {
+        let button = tool_button(ui, tool.icon, tr(tool.label), is_held, has_names);
+        if button.on_hover_text(help).clicked() {
             settings.held = match is_held {
                 true => Held::Brush,
                 false => Held::Area(tool.id.to_owned()),
@@ -82,7 +110,31 @@ fn area_buttons(
     }
 }
 
-/// A button with an icon and a name. Returns whether the user clicks on it.
+/// Whether all the tools fit in the toolbar with their names.
+///
+/// # Arguments
+///
+/// * `ui` - The toolbar.
+/// * `names` - The names.
+fn has_room(ui: &Ui, names: impl Iterator<Item = &'static str>) -> bool {
+    let named = names.map(|name| name_width(ui, name) + ui.spacing().item_spacing.x);
+    let shapes = SHAPE_WIDTH * AreaShape::ALL.len() as f32;
+    let icons = ICON_WIDTH * (TransformTool::ALL.len() + 1) as f32;
+    let start = ui.cursor().left() - ui.min_rect().left();
+    start + shapes + icons + named.sum::<f32>() <= ui.clip_rect().width()
+}
+
+/// The room of a button with its name.
+///
+/// # Arguments
+///
+/// * `ui` - The toolbar.
+/// * `name` - The name.
+fn name_width(ui: &Ui, name: &str) -> f32 {
+    text_width(ui, name, semibold(12.0)) + AROUND_NAME
+}
+
+/// A button with an icon, and with a name if there is room.
 ///
 /// # Arguments
 ///
@@ -90,11 +142,13 @@ fn area_buttons(
 /// * `icon` - The icon.
 /// * `name` - The name.
 /// * `is_on` - Whether the user holds this tool.
-/// * `help` - What it does.
-fn named(ui: &mut Ui, icon: Icon, name: &str, is_on: bool, help: &str) -> bool {
-    let width = text_width(ui, name, semibold(12.0)) + AROUND_NAME;
-    let button = tool_line(ui, icon, name, is_on, width);
-    button.on_hover_text(help).clicked()
+/// * `has_name` - Whether there is room.
+fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_on: bool, has_name: bool) -> Response {
+    if !has_name {
+        return tool_toggle(ui, icon, name, is_on);
+    }
+    let width = name_width(ui, name);
+    tool_line(ui, icon, name, is_on, width)
 }
 
 /// What the user reads for a shape.
