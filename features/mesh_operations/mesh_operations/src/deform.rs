@@ -5,10 +5,9 @@ use crate::transform::{Spread, moved};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
-use glam::{Mat3, Vec2, Vec3};
-use mesh_tools_types::{Selection, random, thickness_directions};
+use glam::{Mat3, Vec3};
+use mesh_tools_types::{Selection, random_direction, random_part, thickness_directions};
 use modeling_types::{Gesture, Limit, Operation, OperationError};
-use std::f32::consts::TAU;
 
 /// The largest angle of a shear, in radians. The shape would have no end at a right angle.
 const MOST_ANGLE: f32 = 1.55;
@@ -238,16 +237,12 @@ impl Randomize {
     /// * `vertex` - The vertex.
     /// * `normal` - Where the surface looks there.
     fn way(&self, vertex: u32, normal: Vec3) -> Vec3 {
-        let number = |index: u32| {
-            let bits = random(vertex, self.seed.wrapping_mul(3).wrapping_add(index));
-            (bits >> 40) as f32 / (1_u32 << 24) as f32
-        };
-        let height = number(0) * 2.0 - 1.0;
-        let side = Vec2::from_angle(number(1) * TAU) * (1.0 - height * height).max(0.0).sqrt();
-        let any = Vec3::new(side.x, side.y, height);
+        let seeds = [0, 1, 2].map(|index| self.seed.wrapping_mul(3).wrapping_add(index));
+        let any = random_direction(vertex, [seeds[0], seeds[1]]);
+        let length = random_part(vertex, seeds[2]);
         let way = any.lerp(normal, self.along_normals.clamp(0.0, 1.0));
         let evenness = self.evenness.clamp(0.0, 1.0);
-        way * self.distance * (number(2) * (1.0 - evenness) + evenness)
+        way * self.distance * (length * (1.0 - evenness) + evenness)
     }
 }
 

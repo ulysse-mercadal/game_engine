@@ -6,7 +6,7 @@ use mesh_operations::*;
 use mesh_testing::{
     all, assert_ball, assert_closed, ball, counts, cube, edge, grid, mesh, select, sides, volume,
 };
-use mesh_tools_types::Selection;
+use mesh_tools_types::{CrossedLines, Selection};
 use modeling_types::Operation;
 use std::f32::consts::TAU;
 
@@ -122,6 +122,15 @@ fn triangles_become_squares_again() {
     flat.values_mut::<bool>(Domain::Edge, names::SEAM)
         .fill(true);
     assert!(TrianglesToQuads::default().apply(&flat).is_err());
+    let crossed = CrossedLines {
+        seams: true,
+        ..CrossedLines::default()
+    };
+    let across = TrianglesToQuads {
+        crossed,
+        ..TrianglesToQuads::default()
+    };
+    assert_eq!(sides(&across.apply(&flat).unwrap()), [4; 16]);
 }
 
 #[test]
@@ -347,6 +356,33 @@ fn a_face_turns_into_a_ring() {
     let ring = turn.apply(&square).unwrap();
     assert_closed(&ring);
     assert_eq!(counts(&ring), [48, 96, 48]);
+}
+
+/// After a full turn, no copy is over the first one.
+#[test]
+fn a_face_is_copied_around_an_axis() {
+    let points = [[2.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 1.0, 0.0]];
+    let mesh = all(mesh(&points, &[&[0, 1, 2]], &[]));
+    for (angle, copies) in [(TAU, 3), (TAU / 4.0, 4)] {
+        let turn = Spin {
+            steps: 4,
+            copies: true,
+            angle,
+            ..Spin::default()
+        };
+        let turned = turn.apply(&mesh).unwrap();
+        assert_eq!(counts(&turned), [3, 3, 1].map(|count| count * (copies + 1)));
+        let selection = Selection::of(&turned);
+        let last: Vec<_> = selection.elements(Domain::Face).collect();
+        assert_eq!(last, [copies as u32]);
+        let corner = turned.position(copies as u32 * 3);
+        assert!(
+            corner
+                .distance(Vec3::new(0.0, 0.0, 2.0))
+                .min(corner.distance(Vec3::new(0.0, 0.0, -2.0)))
+                < 1e-4
+        );
+    }
 }
 
 /// The object makes the mesh three times wider. What turns in it stays round in the world.

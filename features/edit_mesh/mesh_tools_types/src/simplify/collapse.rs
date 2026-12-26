@@ -1,4 +1,4 @@
-use super::borders::{borders, shared_corners};
+use super::borders::{CrossedLines, borders, shared_corners};
 use super::quadric::Quadric;
 use crate::FaceMerger;
 use edit_mesh_types::{Domain, EditMesh, FaceCorners, MeshBuilder, Mix, Topology, names};
@@ -137,7 +137,7 @@ impl<'a> Surface<'a> {
                 .zip(mesh.edges())
                 .map(|(edge, ends)| (*ends, edge))
                 .collect(),
-            is_border: borders(mesh, &topology, &corner_of),
+            is_border: borders(mesh, &topology, &corner_of, CrossedLines::default()),
             is_changed: vec![false; mesh.count(Domain::Face)],
             is_fixed: vec![false; vertices],
             corner_of,

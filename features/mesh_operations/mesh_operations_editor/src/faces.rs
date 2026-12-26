@@ -1,6 +1,7 @@
 //! What cuts, joins and thickens faces.
 
 use crate::change::length;
+use crate::elements::crossed_lines;
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::{FieldKind, FieldLook};
@@ -127,6 +128,7 @@ fn triangles_to_quads() -> OperationLook {
     OperationLook::new("mesh.triangles_to_quads")
         .field(angle("bend", "Largest fold"))
         .field(angle("skew", "Largest corner error"))
+        .field(crossed_lines())
         .entry(entry)
 }
 

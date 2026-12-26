@@ -6,7 +6,7 @@ use mesh_operations::*;
 use mesh_testing::{
     all, assert_ball, assert_closed, ball, counts, cube, grid, mesh, select, sides, volume,
 };
-use mesh_tools_types::{Selection, pick};
+use mesh_tools_types::{CrossedLines, Selection, pick};
 use modeling_types::Operation;
 
 #[test]
@@ -382,6 +382,15 @@ fn a_line_is_not_straightened_where_a_seam_stops() {
     let flat = DissolveFlat::default().apply(&mesh).unwrap();
     assert_eq!(counts(&flat), [9, 13, 6]);
     assert_eq!(seams(&flat), 1);
+    let crossed = CrossedLines {
+        seams: true,
+        ..CrossedLines::default()
+    };
+    let across = DissolveFlat {
+        crossed,
+        ..DissolveFlat::default()
+    };
+    assert_eq!(across.apply(&mesh).unwrap().count(Domain::Face), 6);
     let flat = DissolveFlat::default().apply(&all(half)).unwrap();
     assert_eq!(counts(&flat), counts(&cube()));
 }
