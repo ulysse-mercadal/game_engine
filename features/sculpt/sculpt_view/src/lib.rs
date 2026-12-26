@@ -1,10 +1,17 @@
-//! Shows what is protected from the brushes that sculpt, darker in the image of the scene.
+//! Shows what is protected from the brushes that sculpt, and the groups of faces, over the image of the scene.
 
-mod node;
+mod groups;
+mod mask;
+mod over;
 mod values;
 
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
+use groups::Groups;
+use mask::Mask;
+use over::OverKind;
 use render_api::{Extractors, RenderNodes};
+use std::marker::PhantomData;
+use values::{ExtractGroups, ExtractMask};
 
 #[derive(Default)]
 struct SculptView;
@@ -17,7 +24,9 @@ impl LogicPlugin for SculptView {
     }
 
     fn register(&self, registrar: &mut LogicRegistrar) {
-        registrar.provide::<Extractors>(Box::new(values::ExtractMask));
-        registrar.provide::<RenderNodes>(Box::new(node::MaskKind));
+        registrar.provide::<Extractors>(Box::new(ExtractMask));
+        registrar.provide::<Extractors>(Box::new(ExtractGroups));
+        registrar.provide::<RenderNodes>(Box::new(OverKind::<Mask>(PhantomData)));
+        registrar.provide::<RenderNodes>(Box::new(OverKind::<Groups>(PhantomData)));
     }
 }
