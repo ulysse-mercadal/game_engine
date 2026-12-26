@@ -63,14 +63,14 @@ impl Default for LoopCut {
 impl Operation for LoopCut {
     fn follow(&self, mesh: &EditMesh, gesture: &Gesture) -> Self {
         let cuts = self.cuts.saturating_add_signed(gesture.scrolled);
+        let cuts = cuts.clamp(1, MAX_CUTS);
         let ends = mesh.edges().get(self.edge as usize);
         let slide = ends.map_or(0.0, |ends| {
             let [a, b] = ends.map(|end| mesh.position(end));
-            let side = b - a;
-            gesture.moved.dot(side) / side.length_squared().max(f32::MIN_POSITIVE) * 2.0
+            gesture.share_of(b - a) * (cuts + 1) as f32
         });
         Self {
-            cuts: cuts.clamp(1, MAX_CUTS),
+            cuts,
             slide: gesture.typed.unwrap_or(slide).clamp(-1.0, 1.0),
             ..self.clone()
         }

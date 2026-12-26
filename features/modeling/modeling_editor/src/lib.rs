@@ -24,6 +24,7 @@ mod motion;
 mod object_drag;
 mod object_mode;
 mod objects;
+mod operation_handles;
 mod operations;
 mod outline;
 mod own_tool;
@@ -52,7 +53,7 @@ use modeling_editor_types::{
 };
 use modifiers_panel::ModifiersPanel;
 use render_api::Pipeline;
-use scene_editor_types::{ViewButtons, ViewMarks, ViewOverlay, ViewOverlays, ViewTools};
+use scene_editor_types::{ViewBoxes, ViewButtons, ViewMarks, ViewOverlay, ViewOverlays, ViewTools};
 use std::sync::Arc;
 use tool::ModelingTool;
 use tool_panel::ToolPanel;
@@ -81,7 +82,7 @@ impl EditorPlugin for ModelingEditor {
         modifier_actions::register(registrar);
         registrar.workspace(workspace());
         registrar.workspace_panel(TOOLS, ToolsPanel);
-        registrar.workspace_panel(TOOL, ToolPanel::default());
+        registrar.workspace_panel(TOOL, ToolPanel);
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);
         registrar.extension_point::<OperationLooks>();
         registrar.extension_point::<CheckLooks>();
@@ -103,6 +104,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<ToolbarParts>(Box::new(magnet::MagnetToggle));
         registrar.provide::<ViewButtons>(Box::new(display::DisplayButton));
         registrar.provide::<ViewButtons>(Box::new(analysis::AnalysisButton));
+        registrar.provide::<ViewBoxes>(Box::new(last_operation::LastOperationBox));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
         registrar.provide::<ViewMarks>(Box::new(wires::WireMarks));

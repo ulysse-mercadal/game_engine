@@ -8,7 +8,7 @@ use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, v
 use egui_kittest::Node;
 use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{ChildOf, Entity};
-use engine_api::{Assets, Command, Tasks};
+use engine_api::{Assets, Command, Task, Tasks};
 use glam::{Mat3, Quat, Vec3};
 use measure_tool_editor::Rulers;
 use mesh_tools_types::{Selection, active};
@@ -255,7 +255,7 @@ fn faces_are_clicked_then_extruded() {
     assert!(((high - low).element_sum() - 4.0).abs() < 1e-4);
     let last = window.state_mut().session().get::<LastOperation>();
     assert_eq!(last.unwrap().label, "Extrude");
-    click_at(&mut window, pos2(1080.0, 780.0));
+    click_at(&mut window, pos2(320.0, 300.0));
     assert_eq!(selected(&mut window, Domain::Face), 0);
     no_message(&window);
 }
@@ -410,23 +410,32 @@ fn the_settings_of_the_last_operation_do_it_again() {
     no_message(&window);
 }
 
+/// Keeps the background busy until the switch that it returns is on. The tasks have to be kept until then.
+///
+/// # Arguments
+///
+/// * `window` - The editor.
+fn block_tasks(window: &Window) -> (Arc<AtomicBool>, Vec<Task<()>>) {
+    let tasks = window.state().world().resource::<Tasks>();
+    let tasks = tasks.unwrap().clone();
+    let is_free = Arc::new(AtomicBool::new(false));
+    let blocked = (0..8).map(|_| {
+        let is_free = is_free.clone();
+        tasks.start(move || {
+            while !is_free.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })
+    });
+    let blocked = blocked.collect();
+    (is_free, blocked)
+}
+
 /// The result comes once the user already did something else.
 #[test]
 fn a_late_result_does_not_replace_another_mesh() {
     let mut window = edit_cube();
-    let world = window.state().world();
-    let tasks = world.resource::<Tasks>().unwrap().clone();
-    let is_free = Arc::new(AtomicBool::new(false));
-    let blocked: Vec<_> = (0..8)
-        .map(|_| {
-            let is_free = is_free.clone();
-            tasks.start(move || {
-                while !is_free.load(Ordering::Relaxed) {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            })
-        })
-        .collect();
+    let (is_free, _blocked) = block_tasks(&window);
     write_number(&mut window, "Taille", "6");
     assert_eq!(counts(&mut window), [8, 12, 6]);
     press(&mut window, Modifiers::NONE, Key::Tab);
@@ -434,7 +443,6 @@ fn a_late_result_does_not_replace_another_mesh() {
     click(&mut window, "Plan");
     let plane = counts(&mut window);
     is_free.store(true, Ordering::Relaxed);
-    drop(blocked);
     finish_tasks(&mut window);
     assert_eq!(counts(&mut window), plane);
 }
@@ -1337,7 +1345,9 @@ fn choose_with_the_mouse(window: &mut Window, name: &str) {
     let mouse = window.query_by_role_and_label(Role::RadioButton, "À la souris");
     mouse.expect("the window is open").click();
     window.run_steps(3);
-    click(window, name);
+    let shape = window.get_all_by_role_and_label(Role::Button, name).next();
+    shape.expect("the window has the shape").click();
+    window.run_steps(3);
 }
 
 /// Draws a cube in the view: its base with the mouse held, then its height.
@@ -1674,7 +1684,7 @@ fn an_operation_is_held_as_a_tool() {
     assert_eq!(counts(&mut window), [16, 28, 14]);
     undo(&mut window);
     assert_eq!(counts(&mut window), [12, 20, 10]);
-    click_at(&mut window, pos2(1080.0, 780.0));
+    click_at(&mut window, pos2(320.0, 300.0));
     assert_eq!(selected(&mut window, Domain::Face), 0);
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::Escape);
@@ -2343,4 +2353,144 @@ fn what_is_wrong_in_a_mesh_is_found_again_when_it_changes() {
     assert!(window.query_by_label("Rien n'a été trouvé.").is_some());
     look_for(&mut window, "Aucune analyse");
     assert!(window.query_by_label("Rien n'a été trouvé.").is_none());
+}
+
+/// The settings of what was just done are over the view, whatever the tab beside it.
+#[test]
+fn cuts_are_chosen_after_a_subdivision() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    open_tab(&mut window, "Modificateurs");
+    click(&mut window, "Arêtes");
+    click(&mut window, "Subdiviser");
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [26, 48, 24]);
+    write_number(&mut window, "Coupes", "3");
+    finish_tasks(&mut window);
+    assert_eq!(counts(&mut window), [98, 192, 96]);
+    undo(&mut window);
+    assert_eq!(counts(&mut window), [26, 48, 24]);
+    no_message(&window);
+}
+
+/// The box takes the room that its settings need, even after one that had fewer of them.
+#[test]
+fn the_box_of_an_operation_grows() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    click(&mut window, "Arêtes");
+    click(&mut window, "Subdiviser");
+    wait(&mut window);
+    let place = title(&window, "Subdiviser").rect();
+    click(&mut window, "Subdiviser");
+    assert!(window.query_by_label("Coupes").is_none());
+    click(&mut window, "Subdiviser");
+    assert_eq!(title(&window, "Subdiviser").rect(), place);
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    click(&mut window, "Faces");
+    title(&window, "Incruster").click();
+    window.run_steps(6);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window);
+    window.run_steps(3);
+    let last = window.get_by_label("Chaque face séparément").rect();
+    assert!(last.bottom() < 850.0, "{last}");
+    no_message(&window);
+}
+
+/// What was asked for before an undo is not done after a redo.
+#[test]
+fn an_undo_forgets_the_new_settings() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    click(&mut window, "Arêtes");
+    click(&mut window, "Subdiviser");
+    finish_tasks(&mut window);
+    let (is_free, _blocked) = block_tasks(&window);
+    write_number(&mut window, "Coupes", "3");
+    undo(&mut window);
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    is_free.store(true, Ordering::Relaxed);
+    press(&mut window, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    finish_tasks(&mut window);
+    window.run_steps(4);
+    assert_eq!(counts(&mut window), [26, 48, 24]);
+}
+
+/// The key would delete the whole object from there.
+#[test]
+fn a_key_over_the_box_does_not_reach_the_object() {
+    let mut window = edit_cube();
+    let object = main_object(&mut window);
+    let place = window.get_by_label("Taille").rect().center();
+    window.hover_at(place);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert!(window.state().world().is_alive(object));
+}
+
+/// A point of the front of the cube that [`edit_cube`] adds, away from the handles of this face.
+const FRONT: Pos2 = pos2(480.0, 450.0);
+
+/// Selects the front of a cube, and holds a tool.
+///
+/// # Arguments
+///
+/// * `name` - The tool.
+fn hold_on_front(name: &str) -> Window {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    click_at(&mut window, FRONT);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    click(&mut window, name);
+    window.run_steps(1);
+    window
+}
+
+/// Each arrow pulls the face along its own direction only.
+#[test]
+fn the_arrows_of_an_extrusion_hold_it_to_an_axis() {
+    let arrows = [
+        (pos2(486.0, 626.0), vec2(-60.0, 35.0), Vec3::Z),
+        (pos2(631.0, 611.0), vec2(60.0, 60.0), Vec3::X),
+        (pos2(552.0, 496.0), vec2(40.0, -60.0), Vec3::Y),
+    ];
+    for (place, moved, axis) in arrows {
+        let mut window = hold_on_front("Extruder");
+        drag(&mut window, place, moved);
+        wait(&mut window);
+        assert_eq!(counts(&mut window), [12, 20, 10]);
+        let session = window.state_mut().session();
+        let offset = &session.get::<LastOperation>().unwrap().settings["offset"];
+        let number = |axis: usize| offset[axis].as_f64().unwrap() as f32;
+        let offset = Vec3::from_array([0, 1, 2].map(number));
+        assert!(offset.dot(axis) > 0.05, "{offset} along {axis}");
+        assert!(offset.reject_from(axis).length() < 1e-4, "{offset}");
+        no_message(&window);
+    }
+}
+
+/// The circle of an inset goes towards the middle of the face, and further.
+#[test]
+fn a_circle_is_pushed_to_inset_a_face() {
+    let mut window = hold_on_front("Incruster");
+    drag(&mut window, pos2(631.0, 585.0), vec2(-90.0, 0.0));
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [12, 20, 10]);
+    let session = window.state_mut().session();
+    let thickness = &session.get::<LastOperation>().unwrap().settings["thickness"];
+    assert!(thickness.as_f64().unwrap() > 0.15, "{thickness}");
+    no_message(&window);
+}
+
+#[test]
+fn a_click_on_a_handle_selects_as_beside_it() {
+    let mut window = hold_on_front("Extruder");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    assert_eq!(selected(&mut window, Domain::Face), 6);
+    click_at(&mut window, pos2(CENTER.x, CENTER.y - 88.0));
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    no_message(&window);
 }

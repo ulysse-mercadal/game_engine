@@ -230,7 +230,7 @@ the faces along the seams, projects the image on them, and packs the islands so 
 not cover each other. Mark the seams on the model first, as the cuts to lay it flat.
 
 The tools of the workspace `Modeling` are in the view beside it, to choose faces and mark seams.
-The panel `Tool` changes the settings of what was just done, such as the margin
+The box in a corner of the view changes the settings of what was just done, such as the margin
 between the islands.
 
 | Key over the image | What it does |
@@ -297,19 +297,23 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   that are bent or turned inside, tight folds, and also the weights of a group. Each check is a plugin.
 - G twice slides the selected edges, or the vertices, along the surface, and Shift+V slides vertices.
   Shift+Alt+S rounds the selection to a sphere, and Ctrl+Shift+Alt+S leans it.
-- `Mesh > Cut at the cursor` cuts the selection along a plane. The panel `Tool` turns the plane,
-  takes one side away and closes the shape.
+- `Mesh > Cut at the cursor` cuts the selection along a plane. Its settings turn the plane,
+  take one side away and close the shape.
 - With whole objects, Ctrl+J joins them in the last one and P divides them. Ctrl+A puts their place in
   the mesh, Alt with G, R or S puts it back to zero, and Ctrl+M mirrors them. Alt+D duplicates an
   object that keeps the same mesh. The menu `Object` has the rest: origin, shading, modifiers.
 - The panel `Tools` has what the left button of the mouse does in the view: select in several ways, move,
   turn or resize with handles, cut, build faces, measure. An operation that is held as a tool, such as
-  `Extrude`, starts each time the mouse is dragged. Escape lets the tool go. K takes the knife.
+  `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
+  circle of `Resize` for a size. What it gives is written beside the mouse.
+  Escape lets the tool go. K takes the knife.
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
 - Ctrl and the right button extrude the selection to the mouse.
-- The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts, and below those
-  of the last operation, which do it again. The first ones stay for the next times.
+- The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts. They stay for the
+  next times.
+- After an operation, a box in a corner of the view has its settings, such as how many times `Subdivide` cuts
+  each edge. Changing one does the operation again.
 - The other operations are in the menus over the view and in the one of the right click:
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
 

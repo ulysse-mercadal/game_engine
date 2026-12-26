@@ -134,6 +134,8 @@ fn frame_group(gpu: &GpuObjects, context: &PassContext) -> Option<BindGroup> {
             sampler_entry(4, &gpu.shadow_sampler),
             texture_entry(5, &lights.masks.view),
             sampler_entry(6, &lights.masks.sampler),
+            texture_entry(7, &lights.lights),
+            texture_entry(8, &lights.cells),
         ],
     };
     Some(context.device.create_bind_group(&descriptor))

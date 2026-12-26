@@ -30,6 +30,10 @@ pub struct Motion {
     limit: Option<HeldAxis>,
     /// Releasing the button of the mouse accepts, instead of pressing it.
     is_held: bool,
+    /// See [`StartMotion::is_straight`].
+    is_straight: bool,
+    /// Whether the user really moved the mouse, and did not only click.
+    has_moved: bool,
     typed: String,
     /// In notches of the wheel.
     scrolled: f32,
@@ -50,6 +54,8 @@ impl Motion {
             angle: 0.0,
             limit: None,
             is_held: false,
+            is_straight: false,
+            has_moved: false,
             typed: String::new(),
             scrolled: 0.0,
         }
@@ -66,6 +72,7 @@ impl Motion {
             center: asked.center.unwrap_or(self.center),
             limit: asked.limit,
             is_held: true,
+            is_straight: asked.is_straight,
             ..self
         }
     }
@@ -88,6 +95,17 @@ impl Motion {
     /// Whether it ends when the user releases the button of the mouse.
     pub fn is_held(&self) -> bool {
         self.is_held
+    }
+
+    /// Whether the user only clicked, or did nothing yet.
+    pub fn is_click(&self) -> bool {
+        let is_still = !self.has_moved || self.pointer == self.start;
+        self.is_held && is_still && self.typed.is_empty()
+    }
+
+    /// Where the user pressed the mouse.
+    pub fn start(&self) -> Pos2 {
+        self.start
     }
 
     /// Forgets how the mouse moved, for the next part of an operation.
@@ -117,6 +135,7 @@ impl Motion {
     ) -> Option<End> {
         let speed = if input.modifiers.shift { PRECISE } else { 1.0 };
         self.move_by(input.pointer.delta() * speed, projection);
+        self.has_moved |= input.pointer.is_decidedly_dragging();
         self.write(&input.events);
         for event in &input.events {
             match event {
@@ -149,7 +168,7 @@ impl Motion {
             true => !input.pointer.primary_down(),
             false => input.pointer.primary_pressed(),
         };
-        if is_ended && self.is_held && self.pointer == self.start && self.typed.is_empty() {
+        if is_ended && self.is_click() {
             return Some(End::Cancel);
         }
         let mut keys = [Key::Enter, Key::Space].into_iter();
@@ -260,11 +279,15 @@ impl Motion {
         let in_world = |way: Vec2| (of_screen(0) * way.x - of_screen(1) * way.y) * length;
         let distance = (self.pointer - center).length();
         let distance_before = (self.start - center).length();
+        let away = match self.is_straight {
+            true => (self.pointer - self.start).dot((self.start - center).normalized()),
+            false => distance - distance_before,
+        };
         let gesture = Gesture {
             center: self.center,
             start: self.center + in_world(self.start - center),
             moved: in_world(self.pointer - self.start),
-            away: (distance - distance_before) * length,
+            away: away * length,
             scale: distance / distance_before.max(1.0),
             angle: self.angle,
             view: -projection.ray(center).direction.normalize_or(Vec3::NEG_Z),

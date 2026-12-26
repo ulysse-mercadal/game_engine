@@ -190,13 +190,13 @@ impl Depths {
         for line in rows[0] / SIDE..=rows[1] / SIDE {
             let mut spans = [[0; 2]; SIDE];
             let [first, last] = part(rows, line);
-            for row in first..=last {
+            for (row, span) in spans.iter_mut().enumerate().take(last + 1).skip(first) {
                 let mut ends = [low.x, high.x];
                 let place = (line * SIDE + row) as f64;
                 sides.iter().for_each(|side| side.cross(place, &mut ends));
                 let [start, end] = [ends[0].ceil(), ends[1].floor() + 1.0];
                 if start < end {
-                    spans[row] = [start as usize, end as usize];
+                    *span = [start as usize, end as usize];
                 }
             }
             self.fill_line(line, &spans, &plane);
@@ -241,7 +241,8 @@ impl Plane {
     /// # Arguments
     ///
     /// * `corners` - Where they are, in pixels, and their depth.
-    fn new([a, b, c]: [DVec3; 3]) -> Option<Self> {
+    fn new(corners: [DVec3; 3]) -> Option<Self> {
+        let [a, b, c] = corners;
         let (u, v) = (b - a, c - a);
         let area = u.x * v.y - u.y * v.x;
         if !area.is_finite() || area <= 0.0 {

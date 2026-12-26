@@ -7,7 +7,7 @@ use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers, PointerButton};
 use editor_api::ui_kit::Icon;
 use modeling_editor_types::{
-    Carried, Given, MeshToolLook, OperationEntry, OperationLook, menus, sections,
+    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, menus, sections,
 };
 
 /// How to show these operations.
@@ -61,6 +61,7 @@ fn slide_edges() -> OperationLook {
     );
     let entry = OperationEntry::new("Slide the edges", &menus::EDGE)
         .held_as(tool)
+        .handle(MotionHandle::Closest)
         .by_mouse(&["slide"]);
     OperationLook::new("mesh.slide_edges")
         .field(slide.decimals(3))
@@ -81,6 +82,7 @@ fn slide_vertices() -> OperationLook {
     let entry = entry
         .shortcut(Modifiers::SHIFT, Key::V)
         .held_as(tool)
+        .handle(MotionHandle::Closest)
         .by_mouse(&["slide", "direction"]);
     OperationLook::new("mesh.slide_vertices")
         .field(FieldLook::new("slide", "Slide").decimals(3))
@@ -99,6 +101,7 @@ fn offset_loops() -> OperationLook {
     );
     let entry = OperationEntry::new("Cut on both sides", &menus::EDGE)
         .held_as(tool)
+        .handle(MotionHandle::Middle)
         .by_mouse(&["slide"]);
     OperationLook::new("mesh.offset_loops")
         .field(part("slide", "Slide").decimals(3))
@@ -145,7 +148,12 @@ fn to_sphere() -> OperationLook {
         80,
     );
     let entry = adjust("To a sphere").shortcut(keys, Key::S);
-    with_spread(look).entry(entry.held_as(tool).by_mouse(&["strength", "center"]))
+    with_spread(look).entry(
+        entry
+            .held_as(tool)
+            .handle(MotionHandle::Size)
+            .by_mouse(&["strength", "center"]),
+    )
 }
 
 fn shear() -> OperationLook {
@@ -167,6 +175,7 @@ fn shear() -> OperationLook {
     let entry = adjust("Shear")
         .given("view", Given::View)
         .held_as(tool)
+        .handle(MotionHandle::Middle)
         .by_mouse(&["angle", "center"]);
     with_spread(look).entry(entry.shortcut(keys, Key::S))
 }
@@ -185,6 +194,7 @@ fn push_pull() -> OperationLook {
     with_spread(look).entry(
         adjust("Push or pull")
             .held_as(tool)
+            .handle(MotionHandle::Size)
             .by_mouse(&["distance", "center"]),
     )
 }
@@ -202,5 +212,10 @@ fn randomize() -> OperationLook {
         .field(part("evenness", "Evenness"))
         .field(part("along_normals", "Along the normals"))
         .field(FieldLook::new("seed", "Seed"))
-        .entry(adjust("Randomize").held_as(tool).by_mouse(&["distance"]))
+        .entry(
+            adjust("Randomize")
+                .held_as(tool)
+                .handle(MotionHandle::Size)
+                .by_mouse(&["distance"]),
+        )
 }
