@@ -126,10 +126,10 @@ impl RenderNode for CageNode {
         };
         pass.set_bind_group(0, &group, &[]);
         for (pipeline, elements, vertices) in [
-            (&gpu.found, &cage.found_faces, 3),
+            (&gpu.found, &cage.found.faces, 3),
             (&gpu.fills, &cage.fills, 3),
+            (&gpu.lines, &cage.found.edges, 6),
             (&gpu.lines, &cage.lines, 6),
-            (&gpu.lines, &cage.found_edges, 6),
             (&gpu.lines, &cage.normals, 6),
             (&gpu.points, &cage.points, 6),
         ] {

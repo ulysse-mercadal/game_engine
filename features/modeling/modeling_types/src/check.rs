@@ -1,3 +1,4 @@
+use crate::OperationError;
 use edit_mesh_types::{Domain, EditMesh};
 use engine_api::LogicRegistrar;
 use engine_api::ecs::{Component, ComponentDescriptor, Value, component_from};
@@ -18,7 +19,11 @@ pub trait MeshCheck: Component + Clone + Default {
     /// # Arguments
     ///
     /// * `mesh` - The mesh, turned and as large as it is in the world.
-    fn find(&self, mesh: &EditMesh) -> Findings;
+    ///
+    /// # Errors
+    ///
+    /// Fails if the mesh does not have what the settings name.
+    fn find(&self, mesh: &EditMesh) -> Result<Findings, OperationError>;
 }
 
 /// What a [`MeshCheck`] found.
@@ -62,8 +67,8 @@ pub trait MeshCheckKind: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Fails if they are not settings of this check.
-    fn find(&self, settings: &Value, mesh: &EditMesh) -> Result<Findings, String>;
+    /// Fails if they are not settings of this check, or if the check fails.
+    fn find(&self, settings: &Value, mesh: &EditMesh) -> Result<Findings, OperationError>;
 }
 
 struct Kind<T>(PhantomData<fn() -> T>);
@@ -73,8 +78,9 @@ impl<T: MeshCheck> MeshCheckKind for Kind<T> {
         ComponentDescriptor::of::<T>()
     }
 
-    fn find(&self, settings: &Value, mesh: &EditMesh) -> Result<Findings, String> {
-        Ok(component_from::<T>(settings.clone())?.find(mesh))
+    fn find(&self, settings: &Value, mesh: &EditMesh) -> Result<Findings, OperationError> {
+        let check = component_from::<T>(settings.clone());
+        check.map_err(OperationError::new)?.find(mesh)
     }
 }
 
