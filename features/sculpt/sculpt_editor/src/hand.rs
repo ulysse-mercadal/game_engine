@@ -839,6 +839,7 @@ impl Hand<'_, '_> {
             });
         }
         self.settings.size_mut(kind).grow(resizing(ui));
+        self.color_keys(ui, pointer);
         self.run_shortcuts(ui, Some(pointer));
     }
 
@@ -954,7 +955,7 @@ fn turn_between(center: Pos2, ends: [Pos2; 2]) -> f32 {
 ///
 /// * `ui` - What has the keyboard.
 /// * `shortcut` - The keys.
-fn starts(ui: &Ui, shortcut: KeyboardShortcut) -> bool {
+pub fn starts(ui: &Ui, shortcut: KeyboardShortcut) -> bool {
     let is_first = |event: &Event| match event {
         Event::Key { key, repeat, .. } => *key == shortcut.logical_key && !repeat,
         _ => false,

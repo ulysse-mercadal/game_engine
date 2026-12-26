@@ -1,5 +1,6 @@
-//! What changes the shape of a whole sculpture, more or less strongly.
+//! What changes the shape or the colors of a whole sculpture, more or less strongly.
 
+mod colors;
 mod details;
 mod even;
 mod whole;
@@ -29,7 +30,11 @@ impl EditorPlugin for SculptFiltersEditor {
 
 /// Every filter, in the order of the menu.
 pub fn filters() -> impl Iterator<Item = SculptFilterKind> {
-    let all = even::ALL.into_iter().chain(details::ALL).chain(whole::ALL);
+    let all = even::ALL
+        .into_iter()
+        .chain(details::ALL)
+        .chain(whole::ALL)
+        .chain(colors::ALL);
     (0..)
         .zip(all)
         .map(|(order, filter)| SculptFilterKind { order, ..filter })

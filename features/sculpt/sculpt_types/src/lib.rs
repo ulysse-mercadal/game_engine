@@ -4,6 +4,7 @@ mod area;
 mod area_volume;
 mod around;
 mod change;
+mod colors;
 mod dab;
 mod drawn;
 mod drawn_values;
@@ -36,10 +37,14 @@ mod transform;
 pub use area::{Area, AreaInput, Outline};
 pub use area_volume::{AreaForm, AreaStart, NoVolume};
 pub use change::SculptChange;
+pub use colors::MeshColors;
 pub use dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape};
 pub use drawn::{DrawnSource, DrawnSurface};
 pub use drawn_values::DrawnValues;
-pub use filter::{FilterEffect, FilterInput, FilterWay, FilterWork, SculptFilter};
+pub use filter::{
+    ColorFilter, ColorFilterInput, FilterEffect, FilterInput, FilterWay, FilterWork, SculptFilter,
+    ShapeFilter,
+};
 pub use fine::FineSurface;
 pub use fine_drawn::FineDrawn;
 pub use footprint::Footprint;

@@ -12,7 +12,7 @@ use editor_api::ui_kit::is_pressed_on;
 use glam::Vec3;
 use modeling_types::SculptLook;
 use paint_editor_types::{Move, moves};
-use sculpt_types::SculptChange;
+use sculpt_types::{MeshColors, SculptChange, SculptEdit, SculptSurface};
 use std::sync::Arc;
 
 /// A change that follows the mouse until the button goes up.
@@ -132,32 +132,32 @@ impl Hand<'_, '_> {
         let Some(mut whole) = self.sculpting.whole.take() else {
             return;
         };
-        let places = match &mut whole.change {
+        let shown = match &mut whole.change {
             WholeChange::Filter(filtering) => filtering.go_to(place),
-            WholeChange::Transform(it) => self.transform_to(ui, it, place),
+            WholeChange::Transform(it) => self.transform_to(ui, it, place).map(SculptEdit::Places),
         };
         self.sculpting.whole = Some(whole);
-        if let Some(places) = places {
-            self.lay(&places);
+        if let Some(shown) = shown {
+            self.lay(&shown);
         }
     }
 
-    /// Shows the surface with its vertices somewhere else.
+    /// Shows the surface with its vertices somewhere else, or with other colors.
     ///
     /// # Arguments
     ///
-    /// * `places` - Where they are.
-    fn lay(&mut self, places: &[Vec3]) {
+    /// * `edit` - Where they are, or their colors.
+    fn lay(&mut self, edit: &SculptEdit) {
         let Some(clay) = self.sculptor.clay() else {
             return;
         };
-        let old = clay.surface.mesh().positions();
-        let moves = (0..).zip(places).zip(old);
-        let moves = moves.filter(|((_, new), old)| new != old);
-        let moves: Vec<_> = moves.map(|((vertex, new), _)| (vertex, *new)).collect();
-        let changed = SculptChange {
-            moved: clay.surface.move_vertices(&moves),
-            ..SculptChange::default()
+        let changed = match edit {
+            SculptEdit::Places(places) => move_to(&mut clay.surface, places),
+            SculptEdit::Colors(MeshColors { domain, values }) => SculptChange {
+                colored: clay.surface.take_colors(*domain, Some(values)),
+                ..SculptChange::default()
+            },
+            _ => return,
         };
         self.ctx
             .commands
@@ -197,5 +197,21 @@ impl Hand<'_, '_> {
         know(self.ctx.session, action, object, before, &after);
         self.ctx.commands.act_late(action);
         true
+    }
+}
+
+/// Moves all the vertices of a surface.
+///
+/// # Arguments
+///
+/// * `surface` - The surface.
+/// * `places` - Where they go.
+fn move_to(surface: &mut SculptSurface, places: &[Vec3]) -> SculptChange {
+    let moves = (0..).zip(places).zip(surface.mesh().positions());
+    let moves = moves.filter(|((_, new), old)| new != old);
+    let moves: Vec<_> = moves.map(|((vertex, new), _)| (vertex, *new)).collect();
+    SculptChange {
+        moved: surface.move_vertices(&moves),
+        ..SculptChange::default()
     }
 }

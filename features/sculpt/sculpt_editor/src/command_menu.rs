@@ -65,7 +65,12 @@ impl Panel for CommandPanel {
                     buttons(ui, ctx, now);
                     if !new.is_empty() {
                         let fold = Fold::new(id.with("new"), tr(NEW));
-                        fold.show(ui, |ui| buttons(ui, ctx, new));
+                        fold.show(ui, |ui| {
+                            if new.iter().any(|command| command.uses_tolerance) {
+                                tolerance_field(ui, ctx);
+                            }
+                            buttons(ui, ctx, new);
+                        });
                     }
                     if !take.is_empty() {
                         let fold = Fold::new(id.with("take"), tr(TAKE));
@@ -75,6 +80,22 @@ impl Panel for CommandPanel {
             }
         });
     }
+}
+
+/// How far from a color another one can be to count as the same.
+///
+/// # Arguments
+///
+/// * `ui` - What draws it.
+/// * `ctx` - Knows what the user chose.
+fn tolerance_field(ui: &mut Ui, ctx: &mut PanelContext) {
+    let settings = ctx.session.get_or_default::<SculptSettings>();
+    let options = Number {
+        range: 0.0..=1.0,
+        speed: 0.005,
+        ..Number::default()
+    };
+    number_field(ui, tr("Tolerance"), &mut settings.tolerance, &options);
 }
 
 /// What takes a part of the mesh, and how thick a copy is.
@@ -199,9 +220,10 @@ fn run(ui: &Ui, ctx: &mut PanelContext, command: &SculptCommand) {
     let object = ctx.selection.main();
     let face = object.and_then(|object| sculptor?.pointed(object));
     let settings = ctx.session.get::<SculptSettings>();
-    let thickness = settings.map_or_else(|| SculptSettings::default().thickness, |it| it.thickness);
+    let settings = settings.cloned().unwrap_or_default();
     ctx.commands.act_late(&ChangeSculpture {
-        thickness,
+        thickness: settings.thickness,
+        tolerance: settings.tolerance,
         seed: ui.ctx().cumulative_frame_nr() as u32,
         ..ChangeSculpture::new(command, face)
     });

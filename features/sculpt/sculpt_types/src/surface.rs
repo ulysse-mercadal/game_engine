@@ -1,5 +1,6 @@
 use crate::SculptChange;
 use crate::around::{is_on_border, middle_along_groups, middle_around, other_end};
+use crate::colors::color_at;
 use crate::dab::VertexShape;
 use crate::marks::Marks;
 use crate::nearby::{nearest, nearest_in_triangle};
@@ -191,15 +192,7 @@ impl SculptSurface {
     ///
     /// * `vertex` - The vertex.
     pub fn color(&self, vertex: u32) -> Vec4 {
-        let Some(paint) = self.mesh.paint() else {
-            return Vec4::ZERO;
-        };
-        if !paint.is_by_corner() {
-            return paint.at(0, vertex);
-        }
-        let corners = self.topology.vertex_corners(vertex);
-        let sum: Vec4 = corners.iter().map(|corner| paint.at(*corner, vertex)).sum();
-        sum / corners.len().max(1) as f32
+        color_at(&self.mesh, &self.topology, vertex)
     }
 
     /// What has the color of a vertex: the vertex itself, or its corners if they have their own.
@@ -420,42 +413,63 @@ impl SculptSurface {
         let places = (0..).zip(mesh.positions());
         let moves = places.filter(|(vertex, place)| self.position(*vertex) != **place);
         let moves: Vec<_> = moves.map(|(vertex, place)| (vertex, *place)).collect();
-        let corners = self.take::<Vec4>(mesh, Domain::Corner, names::COLOR);
-        let corners = corners
-            .iter()
-            .map(|corner| self.mesh.corner_vertex(*corner));
-        let mut colored: Vec<_> = corners.collect();
-        colored.extend(self.take::<Vec4>(mesh, Domain::Vertex, names::COLOR));
+        let colors = [Domain::Corner, Domain::Vertex];
+        let colors =
+            colors.map(|domain| self.take_colors(domain, mesh.values(domain, names::COLOR)));
         SculptChange {
             moved: self.move_vertices(&moves),
-            colored,
-            masked: self.take::<f32>(mesh, Domain::Vertex, names::MASK),
-            grouped: self.take::<i32>(mesh, Domain::Face, names::GROUP),
+            colored: colors.concat(),
+            masked: self.take::<f32>(
+                Domain::Vertex,
+                names::MASK,
+                mesh.values(Domain::Vertex, names::MASK),
+            ),
+            grouped: self.take::<i32>(
+                Domain::Face,
+                names::GROUP,
+                mesh.values(Domain::Face, names::GROUP),
+            ),
         }
     }
 
-    /// Takes values of another version of the same mesh. Returns the elements that have another one now. Those without a
-    /// value have the default one.
+    /// Takes the colors of vertices or corners. Returns the vertices that have another one now, or whose corners do.
     ///
     /// # Arguments
     ///
-    /// * `mesh` - The other version.
+    /// * `domain` - What has them.
+    /// * `new` - The new ones. `None` for no color.
+    pub fn take_colors(&mut self, domain: Domain, new: Option<&[Vec4]>) -> Vec<u32> {
+        let mut changed = self.take(domain, names::COLOR, new);
+        if domain == Domain::Corner {
+            let mut is_known = vec![false; self.mesh.count(Domain::Vertex)];
+            changed
+                .iter_mut()
+                .for_each(|corner| *corner = self.mesh.corner_vertex(*corner));
+            changed.retain(|vertex| !std::mem::replace(&mut is_known[*vertex as usize], true));
+        }
+        changed
+    }
+
+    /// Takes other values. Returns the elements that have another one now. Those without a value have the default one.
+    ///
+    /// # Arguments
+    ///
     /// * `domain` - What has the values.
     /// * `name` - The one of the values.
+    /// * `new` - The new ones, if there are some.
     fn take<T: AttributeValue + PartialEq>(
         &mut self,
-        mesh: &EditMesh,
         domain: Domain,
         name: &str,
+        new: Option<&[T]>,
     ) -> Vec<u32> {
-        let new = mesh.values::<T>(domain, name);
         let old = self.mesh.values::<T>(domain, name);
         if old.is_none() && new.is_none() {
             return Vec::new();
         }
         let value =
             |all: Option<&[T]>, index: u32| all.map_or(T::default(), |all| all[index as usize]);
-        let elements = 0..mesh.count(domain) as u32;
+        let elements = 0..self.mesh.count(domain) as u32;
         let changed = elements.filter(|index| value(old, *index) != value(new, *index));
         let changed: Vec<_> = changed.collect();
         match new {

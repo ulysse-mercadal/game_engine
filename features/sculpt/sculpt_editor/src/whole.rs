@@ -7,6 +7,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, Prepared};
 use engine_api::ecs::{Entity, Resource};
 use engine_api::{Assets, ResourceMap, SetComponent, Task};
+use glam::Vec4;
 use mesh_tools_types::hide_faces;
 use modeling_editor_types::{InSteps, Steps};
 use modeling_types::free_path;
@@ -215,7 +216,8 @@ pub fn edited(
     Ok(apply(mesh, topology, edit))
 }
 
-/// Gives what a sculpture is, without a face that the user points at, with a seed and a thickness of 0.
+/// Gives what a sculpture is, without a face that the user points at, with a seed, a thickness and a tolerance of 0, and no
+/// color.
 ///
 /// # Arguments
 ///
@@ -234,6 +236,8 @@ pub fn read<T>(mesh: &EditMesh, topology: &Topology, use_it: impl FnOnce(SculptI
         face: None,
         seed: 0,
         thickness: 0.0,
+        color: Vec4::ZERO,
+        tolerance: 0.0,
     })
 }
 
@@ -268,6 +272,7 @@ fn apply(mesh: &mut EditMesh, topology: &Topology, edit: SculptEdit) -> Option<E
             return Some(*object);
         }
         SculptEdit::Places(places) => mesh.positions_mut().copy_from_slice(&places),
+        SculptEdit::Colors(colors) => store(mesh, colors.domain, names::COLOR, colors.values),
     }
     None
 }

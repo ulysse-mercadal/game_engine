@@ -1,5 +1,6 @@
 //! What the user and AIs can do to sculpt.
 
+use crate::colors::{of_screen, on_screen};
 use crate::cursor::Cursor;
 use crate::detail::StrokeDetail;
 use crate::guards::{GuardInUse, guards_of};
@@ -197,7 +198,7 @@ impl Sculpt {
             brush: kind.id.to_owned(),
             strength: Some(settings.strength),
             spacing: Some(settings.spacing),
-            color: Some(Vec3::from(color.map(f32::from)) / 255.0),
+            color: Some(of_screen(color)),
             builds_up: Some(settings.builds_up),
             pen: Some(settings.pen),
             is_inverted: Some(settings.is_inverted),
@@ -275,10 +276,8 @@ impl Sculpt {
     /// * `all` - What the user chose.
     /// * `settings` - The same, for this brush only.
     fn color(&self, all: &SculptSettings, settings: &BrushSettings) -> [u8; 3] {
-        match self.color {
-            Some(color) => (color * 255.0).to_array().map(|level| level.round() as u8),
-            None => all.colors[settings.color_index()],
-        }
+        let chosen = all.colors[settings.color_index()];
+        self.color.map_or(chosen, on_screen)
     }
 
     /// The image of the brush, as it is laid on the mesh.
