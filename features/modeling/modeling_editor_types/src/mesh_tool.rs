@@ -1,4 +1,4 @@
-use crate::{Gizmo, Handle, Lesson, Operate, ToolSection, WorkOn};
+use crate::{Drawn, Gizmo, Handle, Lesson, Operate, ToolSection, WorkOn};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
@@ -41,15 +41,15 @@ pub trait MeshTool: Send + Sync {
         Vec::new()
     }
 
-    /// The settings of the operation of the tool, for the line of its [example](MeshToolLook::lesson). `None` if
-    /// it draws none.
+    /// What the line of its [example](MeshToolLook::lesson) gives. `None` if the tool draws none.
     ///
     /// # Arguments
     ///
+    /// * `mesh` - The mesh before the operation.
     /// * `places` - What the line goes through, in the world. The mesh is in the middle of the world.
     /// * `projection` - How the picture shows the world.
-    fn drawn(&self, places: &[Vec3], projection: &Projection) -> Option<Value> {
-        _ = (places, projection);
+    fn drawn(&self, mesh: &EditMesh, places: &[Vec3], projection: &Projection) -> Option<Drawn> {
+        _ = (mesh, places, projection);
         None
     }
 
@@ -88,8 +88,8 @@ pub struct MeshToolLook {
     /// What the tool does to a mesh. Its settings are in the panel of the tool, and the tool reads what the
     /// user chose in the [`ToolChoices`](crate::ToolChoices).
     pub operation: Option<ToolOperation>,
-    /// Shows how to use it. The tool of a plugin has to say what it [does](Self::does) and to have
-    /// [handles](MeshTool::handles) or a [line](MeshTool::drawn) for it.
+    /// Shows how to use it. The tool of a plugin gives its [handles](MeshTool::handles) or what its
+    /// [line](MeshTool::drawn) gives, and says what it [does](Self::does) if it changes the mesh.
     pub lesson: Option<Lesson>,
 }
 

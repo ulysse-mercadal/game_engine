@@ -2557,7 +2557,7 @@ fn the_example_of_a_tool_is_closed_and_comes_back() {
     assert!(is_there(&window));
     assert_eq!(is_kept(&window), Some(true));
     assert_eq!(counts(&mut window), [8, 12, 6]);
-    click(&mut window, "Mesurer");
+    click(&mut window, "Note libre");
     window.run_steps(1);
     assert!(!is_there(&window));
     no_message(&window);
@@ -2592,6 +2592,8 @@ fn every_tool_plays_its_example() {
         "Révolution",
         "Couteau",
         "Couper en deux",
+        "Faces libres",
+        "Mesurer",
     ];
     let mut window = hold_on_front("Border");
     click(&mut window, "Exemple de l'outil");
