@@ -79,13 +79,23 @@ impl Party {
     ///
     /// * `script` - Text of the script.
     fn new(script: &str) -> Self {
+        Self::at(ANY_PORT, script)
+    }
+
+    /// A server alone, at an address.
+    ///
+    /// # Arguments
+    ///
+    /// * `address` - Where it listens.
+    /// * `script` - Text of the script.
+    fn at(address: &str, script: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("game.lua"), script).unwrap();
         let mut party = Self {
             games: Vec::new(),
             folder,
         };
-        party.add(Launch::Host(ANY_PORT.to_owned()));
+        party.add(Launch::Host(address.to_owned()));
         party.run(1);
         party
     }
@@ -440,15 +450,21 @@ fn a_new_script_can_choose_another_transport() {
 }
 
 /// A party that plays over UDP, and another program that listens over TCP at the address of
-/// the server. Windows keeps some TCP ports for itself, even if they are free over UDP, so
-/// several parties may be needed.
+/// the server. The system chooses the port over TCP, because Windows keeps many of them for itself, even
+/// if they are free over UDP. The other way around happens too, so several ports may be needed.
 fn party_and_listener() -> (Party, TcpListener) {
-    let parties = (0..20).map(|_| Party::with_clients(EXAMPLE, 1));
-    let mut found = parties.filter_map(|party| {
-        let listener = TcpListener::bind(status(&party.games[0]).address).ok()?;
-        Some((party, listener))
-    });
-    found.next().expect("some port is free over TCP")
+    let mut taken = Vec::new();
+    for _ in 0..100 {
+        let listener = TcpListener::bind(ANY_PORT).unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let mut party = Party::at(&address, EXAMPLE);
+        if status(&party.games[0]).state == LinkState::Listening {
+            party.join();
+            return (party, listener);
+        }
+        taken.push(listener);
+    }
+    panic!("no port is free over both");
 }
 
 /// Another program listens at the address that the new transport needs. Nobody waits
