@@ -6,7 +6,9 @@ use bound::BoundCage;
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierBinding, ModifierBindings, ModifierLook, ModifierLooks};
+use modeling_editor_types::{
+    ModifierBinding, ModifierBindings, ModifierLook, ModifierLooks, group_field,
+};
 
 const COMPONENT: &str = "modifier.mesh_deform";
 
@@ -41,6 +43,6 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("cage", "Cage"))
         .field(FieldLook::hidden("rest"))
         .field(strength.decimals(2))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["cage"])
 }

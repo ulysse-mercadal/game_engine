@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
 const COMPONENT: &str = "modifier.normal_edit";
 
@@ -45,6 +45,6 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("object", "Object"))
         .field(FieldLook::new("mixing", "Mixing").variants(mixing))
         .field(strength.decimals(2))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["shape", "object", "strength"])
 }

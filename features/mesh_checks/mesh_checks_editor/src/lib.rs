@@ -1,9 +1,10 @@
 //! Shows what the user can look for in a mesh.
 
-use editor_api::ui_kit::Language;
-use editor_api::{EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
+use editor_api::ui_kit::{Language, tr};
+use editor_api::{EditorPlugin, EditorRegistrar, FieldLook, WorldView, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{CheckLook, CheckLooks};
+use engine_api::ecs::Value;
+use modeling_editor_types::{CheckLook, CheckLooks, group_names};
 
 #[derive(Default)]
 struct MeshChecksEditor;
@@ -50,7 +51,19 @@ fn looks() -> [CheckLook; 7] {
         CheckLook::new("check.inward_faces", "Faces turned inside", 50)
             .help("Faces that cannot be seen from outside. Shift+N turns them over."),
         CheckLook::new("check.group_weights", "Weights of a group", 60)
-            .help("Blue for the vertices that are not in the group, red for those that are fully in it. The first group, without a name.")
-            .field(FieldLook::new("group", "Group")),
+            .help("Blue for the vertices that are not in the group, red for those that are fully in it.")
+            .field(FieldLook::new("group", "Group").choices(groups)),
     ]
+}
+
+/// The groups of vertices. Nothing is for the first one of the mesh.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+fn groups(world: WorldView, _: &Value) -> Vec<(String, String)> {
+    let first = (String::new(), tr("First group").to_owned());
+    let names = group_names(world).into_iter();
+    let names = names.map(|name| (name.clone(), name));
+    [first].into_iter().chain(names).collect()
 }

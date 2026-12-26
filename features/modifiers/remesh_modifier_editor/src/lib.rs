@@ -55,4 +55,5 @@ fn look() -> ComponentLook {
         )
         .field(FieldLook::new("is_smooth", "Smooth shading"))
         .main(&["shape", "size"])
+        .group("Precision", &["flattens", "smallest_part"])
 }

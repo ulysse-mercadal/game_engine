@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
 const COMPONENT: &str = "modifier.surface_smooth";
 
@@ -39,6 +39,6 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("repeat", "Iterations").limits(0.0, 100.0))
         .field(FieldLook::new("axes", "Axes"))
         .field(FieldLook::new("keeps_volume", "Keep the volume"))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["strength", "repeat"])
 }

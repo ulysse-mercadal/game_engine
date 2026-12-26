@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_choices, group_field};
 
 const COMPONENT: &str = "modifier.weight_mix";
 
@@ -52,15 +52,15 @@ fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Merge)
         .named("Mix the weights")
         .added_elsewhere()
-        .field(FieldLook::new("group", "Group of vertices"))
-        .field(FieldLook::new("other", "Other group"))
+        .field(group_field())
+        .field(FieldLook::new("other", "Other group").choices(group_choices))
         .field(FieldLook::new("mix", "Mix").variants(mixes))
         .field(FieldLook::new("vertices", "Vertices").variants(which))
         .field(part("outside", "Weight outside of the group"))
         .field(part("other_outside", "Weight outside of the other group"))
         .field(FieldLook::new("normalizes", "Normalize"))
         .field(part("strength", "Strength"))
-        .field(FieldLook::new("mask", "Mask"))
+        .field(FieldLook::new("mask", "Mask").choices(group_choices))
         .main(&["group", "other", "mix"])
         .group(
             "Who is in the group",
