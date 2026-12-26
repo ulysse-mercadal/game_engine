@@ -115,6 +115,45 @@ impl Operation for CreaseVertices {
     }
 }
 
+/// Makes the skin that the skin modifier puts around the selected vertices thicker or thinner.
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "mesh.change_thickness")]
+pub struct ChangeThickness {
+    /// How many times as thick as it was.
+    pub times: f32,
+}
+
+impl Default for ChangeThickness {
+    fn default() -> Self {
+        Self { times: 1.0 }
+    }
+}
+
+impl Operation for ChangeThickness {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        Self {
+            times: gesture.typed.unwrap_or(gesture.scale),
+        }
+    }
+
+    fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        /// A skin without thickness has no inside.
+        const THINNEST: f32 = 1e-3;
+        if !self.times.is_finite() {
+            return Err(OperationError::new("the thickness is not a number"));
+        }
+        let selection = selected(mesh)?;
+        let mut mesh = mesh.clone();
+        let values = mesh.values_mut::<f32>(Domain::Vertex, names::THICKNESS);
+        for vertex in selection.elements(Domain::Vertex) {
+            let value = &mut values[vertex as usize];
+            let before = if *value > 0.0 { *value } else { 1.0 };
+            *value = (before * self.times).max(THINNEST);
+        }
+        Ok(mesh)
+    }
+}
+
 /// How much of the width of a bevel modifier the selected edges take, from 0 to 1.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "mesh.bevel_weight")]
