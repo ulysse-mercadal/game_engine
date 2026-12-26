@@ -1,6 +1,5 @@
 {
   "A mesh cannot be hooked to itself": "Un maillage ne peut pas être accroché à lui-même",
-  "Group of vertices": "Groupe de sommets",
   "Hook": "Crochet",
   "Hook to a new object": "Accrocher à un nouvel objet",
   "Hook to the other selected object": "Accrocher à l'autre objet sélectionné",
@@ -10,5 +9,9 @@
   "Radius": "Rayon",
   "Select another object too": "Sélectionnez aussi un autre objet",
   "Select vertices first": "Sélectionnez d'abord des sommets",
-  "Strength": "Force"
+  "Strength": "Force",
+  "the object is flat": "l'objet est aplati",
+  "the object is not there anymore": "l'objet n'est plus là",
+  "the object was flat when it was hooked": "l'objet était aplati quand il a été accroché",
+  "the object would be too far": "l'objet serait trop loin"
 }

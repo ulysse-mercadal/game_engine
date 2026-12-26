@@ -5,7 +5,6 @@
   "Copy data": "Copier des données",
   "Creases": "Plis",
   "Farthest": "Distance maximale",
-  "Group of vertices": "Groupe de sommets",
   "Groups of vertices": "Groupes de sommets",
   "How much": "Quantité",
   "Match with": "Correspondance",
@@ -25,5 +24,6 @@
   "UVs": "UV",
   "What to copy": "Ce qui est copié",
   "Where the objects are": "Selon la place des objets",
-  "Where to look": "Où chercher"
+  "Where to look": "Où chercher",
+  "both meshes need as many elements to find them by their number": "les deux maillages doivent avoir autant d'éléments pour les associer par leur numéro"
 }

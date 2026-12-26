@@ -128,8 +128,9 @@ impl AttachToBones {
             return Ok(Vec::new());
         }
         if is_below(world, holder, self.object) || !is_found(holder) {
-            let error = "other bones with the same names are next to this skeleton";
-            return Err(CommandError::new(error));
+            return Err(CommandError::new(
+                "other bones with the same names are next to this skeleton",
+            ));
         }
         let place = real_place(world, holder).inverse() * real_place(world, self.object);
         let transform = Transform::from_affine(&place);
@@ -281,8 +282,7 @@ fn shapes(world: &World, bones: &[Entity]) -> Result<Vec<BoneShape>, CommandErro
         let name = world.get::<Bone>(*bone).map(|bone| bone.name.clone());
         let name = name.unwrap_or_default();
         if !names.insert(name.clone()) {
-            let error = format!("several bones have the same name: {name}");
-            return Err(CommandError::new(error));
+            return Err(CommandError::new("several bones have the same name"));
         }
         Ok(BoneShape {
             name,

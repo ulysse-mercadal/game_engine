@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
 const COMPONENT: &str = "modifier.corrective_smooth";
 
@@ -40,6 +40,6 @@ fn look() -> ComponentLook {
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(0.0, 1_000.0))
         .field(FieldLook::new("keeps_borders", "Keep the borders"))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["factor", "repeat"])
 }

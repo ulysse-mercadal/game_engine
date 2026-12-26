@@ -1,6 +1,6 @@
 {
   "Cage": "Cage",
-  "Group of vertices": "Groupe de sommets",
   "Mesh cage": "Cage de maillage",
-  "Strength": "Force"
+  "Strength": "Force",
+  "the cage has too many vertices for this mesh: a simple shape is enough": "la cage a trop de sommets pour ce maillage : une forme simple suffit"
 }

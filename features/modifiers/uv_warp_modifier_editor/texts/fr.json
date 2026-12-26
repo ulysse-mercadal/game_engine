@@ -2,7 +2,6 @@
   "Center": "Centre",
   "Follow an object": "Suivre un objet",
   "From": "De",
-  "Group of vertices": "Groupe de sommets",
   "Move the UVs": "Déplacer les UV",
   "Offset": "Décalage",
   "Rotation": "Rotation",
@@ -13,5 +12,6 @@
   "UV map": "Carte UV",
   "X": "X",
   "Y": "Y",
-  "Z": "Z"
+  "Z": "Z",
+  "the other object is flat": "l'autre objet est aplati"
 }

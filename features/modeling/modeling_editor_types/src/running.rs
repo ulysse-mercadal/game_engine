@@ -88,7 +88,7 @@ pub fn apply_operation(
     let applied = kind.call(|kind| kind.apply(settings, base));
     let mut mesh = applied
         .ok_or_else(missing)?
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| tr(&error.to_string()).to_owned())?;
     if !mesh.positions().iter().all(|place| place.is_finite()) {
         return Err(tr("The mesh would be too large").to_owned());
     }

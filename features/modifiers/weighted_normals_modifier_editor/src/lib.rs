@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
 const COMPONENT: &str = "modifier.weighted_normals";
 
@@ -51,7 +51,7 @@ fn look() -> ComponentLook {
             "uses_strength",
             "Use the strength of the faces",
         ))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["by", "ratio", "keeps_sharp"])
         .group("Precision", &["closer_than"])
 }

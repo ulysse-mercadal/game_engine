@@ -12,8 +12,8 @@ use editor_api::{
     WorldView,
 };
 use egui_kittest::kittest::Queryable;
-use engine_api::ecs::{Component, ComponentDescriptor, Resource};
-use engine_api::{Manifest, SetComponent, Spawn, Task};
+use engine_api::ecs::{Component, ComponentDescriptor, Resource, World};
+use engine_api::{Command, CommandError, Manifest, SetComponent, Spawn, Task};
 use scene_types::{Name, Transform};
 use serde_json::json;
 use std::sync::Mutex;
@@ -36,6 +36,7 @@ impl EditorPlugin for Tools {
         registrar.action(ActionLook::<Leave>::new("Leave"));
         registrar.action(ActionLook::<Dig>::new("Dig"));
         registrar.action(ActionLook::<Broken>::new("Broken"));
+        registrar.action(ActionLook::<Flatten>::new("Flatten"));
         registrar.panel("test.lift", Place::Bottom, Lifter);
     }
 }
@@ -63,6 +64,27 @@ impl Action for Lift {
         place.translation.y += self.height;
         ctx.commands.run("Lift", SetComponent::new(lamp, &place));
         Ok(())
+    }
+}
+
+/// Asks for a change that cannot be made.
+#[derive(Component, Reflect, Clone, Debug, Default)]
+#[component(id = "test.flatten")]
+struct Flatten {}
+
+impl Action for Flatten {
+    fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
+        ctx.commands.run("Flatten", Flat);
+        Ok(())
+    }
+}
+
+/// A change that always fails.
+struct Flat;
+
+impl Command for Flat {
+    fn apply(self: Box<Self>, _: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        Err(CommandError::new("the object is flat"))
     }
 }
 
@@ -332,6 +354,14 @@ fn what_is_only_shown_does_not_add_up_nor_stay() {
     assert_eq!(height(&window), before + 1.0);
     undo(&mut window);
     assert_eq!(height(&window), before);
+}
+
+#[test]
+fn a_change_that_fails_says_why_in_the_language_of_the_user() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    let why = session.refused("run_actions", run_one("test.flatten", json!({})));
+    assert!(why.contains("l'objet est aplati"), "{why}");
 }
 
 #[test]

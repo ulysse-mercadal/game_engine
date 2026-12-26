@@ -428,3 +428,30 @@ fn an_ai_checks_a_mesh() {
     let why = fails(&mut session, "mesh.check", json!({ "kind": "check.moon" }));
     assert!(why.contains("check.moon"), "{why}");
 }
+
+/// A modifier only gets a group that a mesh has.
+#[test]
+fn a_group_of_vertices_is_one_that_exists() {
+    let mut session = Session::new();
+    let assign = json!({
+        "object": "$1", "kind": "mesh.assign_group", "settings": { "name": "Leg" },
+    });
+    let mask = |group: &str| {
+        json!({
+            "object": "$1", "kind": "modifier.mask", "settings": { "group": group },
+        })
+    };
+    let made = json!([
+        { "action": "mesh.add", "settings": { "kind": "mesh.add_cube", "name": "Body" } },
+        { "action": "mesh.select", "settings": { "object": "$1", "parts": "Vertices" } },
+        { "action": "mesh.operate", "settings": assign },
+        { "action": "modifier.add", "settings": mask("Leg") },
+        { "action": "modifier.add", "settings": mask("") },
+    ]);
+    run(&mut session, made);
+    let body = find(session.window.state().world(), "Body");
+    let mut wrong = mask("Arm");
+    wrong["object"] = json!(format!("{body:?}"));
+    let why = fails(&mut session, "modifier.add", wrong);
+    assert!(why.contains("Leg"), "{why}");
+}

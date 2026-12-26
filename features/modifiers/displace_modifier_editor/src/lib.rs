@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
 const COMPONENT: &str = "modifier.displace";
 
@@ -55,7 +55,7 @@ fn look() -> ComponentLook {
         )
         .field(FieldLook::new("detail", "Detail").limits(0.0, 8.0))
         .field(FieldLook::new("seed", "Seed"))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["pattern", "strength"])
         .group("Details", &["middle", "detail", "seed"])
 }

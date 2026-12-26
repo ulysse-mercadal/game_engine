@@ -264,8 +264,9 @@ impl Operation for SelectSimilarRegions {
                     continue;
                 }
                 if search.left.get() == 0 {
-                    let message = "the selected faces are too many to look for the same ones";
-                    return Err(OperationError::new(message));
+                    return Err(OperationError::new(
+                        "the selected faces are too many to look for the same ones",
+                    ));
                 }
                 for face in search.part(&region, start, is_free).into_iter().flatten() {
                     found[face as usize] = true;

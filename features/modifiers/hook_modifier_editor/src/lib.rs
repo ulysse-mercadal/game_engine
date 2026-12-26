@@ -9,7 +9,7 @@ use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
 use modeling_editor_types::{
-    ModifierBinding, ModifierBindings, ModifierLook, ModifierLooks, fade_field,
+    ModifierBinding, ModifierBindings, ModifierLook, ModifierLooks, fade_field, group_field,
 };
 use scene_editor_types::ViewMarks;
 
@@ -50,6 +50,6 @@ fn look() -> ComponentLook {
         .field(radius.starts_at(1.0).absent("No limit"))
         .field(fade_field())
         .field(strength.decimals(2))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["object"])
 }

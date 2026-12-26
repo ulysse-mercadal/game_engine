@@ -324,8 +324,9 @@ impl Operation for SelectNext {
         let domain = self.what.domain();
         let picked = picks(mesh, domain);
         let [.., before, last] = picked[..] else {
-            let message = "two elements must be picked one after the other";
-            return Err(OperationError::new(message));
+            return Err(OperationError::new(
+                "two elements must be picked one after the other",
+            ));
         };
         let topology = Topology::new(mesh);
         let lines = Lines { mesh, topology }.from(self.what, before).into_iter();

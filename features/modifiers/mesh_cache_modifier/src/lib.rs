@@ -78,11 +78,9 @@ impl Modifier for MeshCache {
         }
         let recording = Recording::new(places.file(&self.file)?)?;
         if recording.vertices() != mesh.positions().len() {
-            return Err(ModifierError::new(format!(
-                "the file is for {} vertices, and the mesh has {}",
-                recording.vertices(),
-                mesh.positions().len()
-            )));
+            return Err(ModifierError::new(
+                "the file is for a mesh with more or fewer vertices",
+            ));
         }
         let weights = group_weights(mesh, &self.group);
         let mut moved = mesh.clone();

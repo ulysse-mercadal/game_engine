@@ -119,7 +119,7 @@ impl Command for ReplacePixels {
         let mut assets = resource::<Assets>(world)?;
         let name = &self.image;
         let given = pixels_hash(&self.patches);
-        let missing = || CommandError::new(format!("the image `{name}` is not there anymore"));
+        let missing = || CommandError::new("the image is not there anymore");
         let mut swap = |patches: &mut [Patch]| {
             let changed = assets.edit(name, |image: &mut Image| swap_pixels(image, patches));
             changed.ok_or_else(missing)?
@@ -130,8 +130,9 @@ impl Command for ReplacePixels {
             .is_some_and(|it| it != pixels_hash(&self.patches))
         {
             swap(&mut self.patches)?;
-            let error = format!("the image `{name}` is not the one that was painted");
-            return Err(CommandError::new(error));
+            return Err(CommandError::new(
+                "the image is not the one that was painted",
+            ));
         }
         self.expected = Some(given);
         drop(assets);

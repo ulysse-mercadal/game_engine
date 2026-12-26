@@ -394,7 +394,7 @@ impl Editor {
     fn show(&mut self, command: Box<dyn Command>) -> Option<Box<dyn Command>> {
         let result = apply_safely(command, self.engine.world_mut());
         result
-            .inspect_err(|error| self.report("scene", error.to_string()))
+            .inspect_err(|error| self.report("scene", tr(&error.to_string()).to_owned()))
             .ok()
     }
 
@@ -471,7 +471,7 @@ impl Editor {
         for command in commands {
             match apply_safely(command, self.engine.world_mut()) {
                 Ok(inverse) => inverses.push(inverse),
-                Err(error) => self.report("scene", error.to_string()),
+                Err(error) => self.report("scene", tr(&error.to_string()).to_owned()),
             }
         }
         inverses.reverse();
@@ -530,7 +530,7 @@ impl Editor {
                 changed.retain(|entity| self.engine.world().is_alive(*entity));
                 self.selection.show(changed);
             }
-            Err(error) => self.report("scene", error.to_string()),
+            Err(error) => self.report("scene", tr(&error.to_string()).to_owned()),
         }
     }
 

@@ -58,9 +58,9 @@ impl<'a> Links<'a> {
         if self.matches == Match::Number {
             return match count == others {
                 true => Ok((0..count as u32).map(Mix::copy).collect()),
-                false => Err(ModifierError::new(format!(
-                    "both meshes need as many {domain}: {count} here, {others} there"
-                ))),
+                false => Err(ModifierError::new(
+                    "both meshes need as many elements to find them by their number",
+                )),
             };
         }
         Ok(match domain {
