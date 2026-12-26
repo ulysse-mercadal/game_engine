@@ -9,7 +9,6 @@ mod traits;
 
 pub use border::{SelectBorder, SelectHoles, SelectInside};
 pub use path::{SelectNext, SelectPath, SelectPrevious};
-pub(crate) use pattern::random;
 pub use pattern::{Alternate, SelectFlat, SelectMirrored, SelectRandom};
 pub use regions::SelectSimilarRegions;
 pub use similar::{
