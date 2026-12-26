@@ -1,15 +1,16 @@
+use crate::lessons;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Ui, Vec2};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::{Icon, SEPARATOR, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
-    Aimed, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolChoices,
-    ToolStep, WorkOn, sections,
+    Aimed, Drawn, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch,
+    ToolChoices, ToolStep, WorkOn, sections,
 };
-use scene_editor_types::ToolContext;
-use serde_json::json;
+use scene_editor_types::{Projection, ToolContext};
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 const ID: &str = "cut_tools.knife";
@@ -23,7 +24,7 @@ pub struct KnifeTool;
 /// What the user drew. Points are in the mesh.
 #[derive(Resource, Default)]
 #[resource(id = "cut_tools.knife")]
-struct Drawn {
+struct Lines {
     /// The mesh that they drew on. The lines are lost if it changes meanwhile.
     mesh: Arc<EditMesh>,
     /// The last one goes on.
@@ -40,21 +41,28 @@ impl MeshTool for KnifeTool {
             .does(OPERATION, &["lines", "eye", "direction"])
             .shortcut(KeyboardShortcut::new(Modifiers::NONE, Key::K))
             .only_on(WorkOn::Mesh)
+            .taught_by(lessons::KNIFE)
+    }
+
+    fn drawn(&self, _: &EditMesh, places: &[Vec3], projection: &Projection) -> Option<Drawn> {
+        let lines = [places.to_vec()];
+        let settings = settings(&lines, &Affine3A::IDENTITY, projection);
+        Some(Drawn::Settings(settings))
     }
 
     fn leave(&self, session: &mut ResourceMap) {
-        session.remove::<Drawn>();
+        session.remove::<Lines>();
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
         let Some(edited) = ctx.edited.clone() else {
             return ToolStep::Done;
         };
-        let drawn = ctx.tool.session.remove::<Drawn>();
+        let drawn = ctx.tool.session.remove::<Lines>();
         let drawn = drawn.filter(|drawn| Arc::ptr_eq(&drawn.mesh, &edited.mesh));
-        let mut drawn = drawn.unwrap_or_else(|| Drawn {
+        let mut drawn = drawn.unwrap_or_else(|| Lines {
             mesh: edited.mesh.clone(),
-            ..Drawn::default()
+            ..Lines::default()
         });
         let was_busy = drawn.is_started();
         if !was_busy {
@@ -69,7 +77,10 @@ impl MeshTool for KnifeTool {
             drawn.add(aimed.place, is_closed);
         }
         drawn.show(ui, ctx.tool, &edited, aimed);
-        ctx.hint(ui, &drawn.title(), help());
+        let modes = drawn.modes();
+        if !modes.is_empty() {
+            ctx.hint(ui, tr("Knife"), &modes);
+        }
         match end {
             Some(End::Accept) if was_busy => {
                 let action = drawn.cut(ctx.tool, &edited);
@@ -96,31 +107,21 @@ enum End {
     Cancel,
 }
 
-/// The keys and the buttons that the user can use.
-fn help() -> &'static str {
-    tr(
-        "Click to add points, twice to close. Enter cuts, right click starts another line. Shift: middles, \
-         Ctrl: anywhere, C: angles, Z: through.",
-    )
-}
-
-impl Drawn {
+impl Lines {
     /// Whether there is a point.
     fn is_started(&self) -> bool {
         self.lines.iter().any(|line| !line.is_empty())
     }
 
-    /// What the user reads for the tool, with its settings.
-    fn title(&self) -> String {
-        let mut title = tr("Knife").to_owned();
+    /// The names of the settings that the user turned on with the keys. Empty if there is none.
+    fn modes(&self) -> String {
         let settings = [
             (self.cuts_through, "Cut through the mesh"),
             (self.keeps_angles, "Keep angles"),
         ];
-        for (_, name) in settings.into_iter().filter(|(is_on, _)| *is_on) {
-            title = format!("{title}  {}", tr(name));
-        }
-        title
+        let on = settings.into_iter().filter(|(is_on, _)| *is_on);
+        let names: Vec<_> = on.map(|(_, name)| tr(name)).collect();
+        names.join(SEPARATOR)
     }
 
     /// Reads the keys and the right button of the mouse. Returns how the drawing ends, if it does.
@@ -258,20 +259,31 @@ impl Drawn {
     /// * `ctx` - Where the user works.
     /// * `edited` - The mesh.
     fn cut(&self, ctx: &mut ToolContext, edited: &MeshInView) -> Operate {
-        let to_mesh = edited.place.inverse();
-        let lines = self.lines.iter().filter(|line| line.len() > 1);
-        let lines: Vec<_> = lines.map(|line| json!({ "points": line })).collect();
-        let eye = ctx.projection.eye_place();
-        let mut settings = json!({
-            "lines": lines,
-            "eye": eye.map(|eye| to_mesh.transform_point3(eye)),
-            "direction": to_mesh.transform_vector3(ctx.projection.forward()),
-        });
+        let mut settings = settings(&self.lines, &edited.place, ctx.projection);
         let choices = ctx.session.get_or_default::<ToolChoices>();
         choices.fill(ID, &mut settings);
         settings[CUTS_THROUGH] = self.cuts_through.into();
         edited.operate(OPERATION, settings)
     }
+}
+
+/// The settings that cut along lines, as the user sees them.
+///
+/// # Arguments
+///
+/// * `lines` - The lines, in the mesh.
+/// * `place` - Where the object of the mesh is.
+/// * `projection` - How the view shows the world.
+fn settings(lines: &[Vec<Vec3>], place: &Affine3A, projection: &Projection) -> Value {
+    let to_mesh = place.inverse();
+    let lines = lines.iter().filter(|line| line.len() > 1);
+    let lines: Vec<_> = lines.map(|line| json!({ "points": line })).collect();
+    let eye = projection.eye_place();
+    json!({
+        "lines": lines,
+        "eye": eye.map(|eye| to_mesh.transform_point3(eye)),
+        "direction": to_mesh.transform_vector3(projection.forward()),
+    })
 }
 
 /// The closest place to the mouse that is at one of the angles that the user can keep.
@@ -294,7 +306,7 @@ mod tests {
 
     #[test]
     fn a_line_closes_on_its_first_point() {
-        let mut drawn = Drawn::default();
+        let mut drawn = Lines::default();
         for place in [Vec3::ZERO, Vec3::X, Vec3::X, Vec3::Y, Vec3::ZERO] {
             drawn.add(place, false);
         }

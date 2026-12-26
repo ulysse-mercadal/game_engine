@@ -6,7 +6,7 @@ mod model;
 mod part;
 
 pub use files::SourceFile;
-pub use images::{LightMap, decode_image, image_size};
+pub use images::{ColorMap, LightMap, decode_image, image_size};
 pub use model::{ImportedLight, ImportedModel, ImportedNode};
 pub use part::{ImportedAsset, ImportedComponent};
 

@@ -10,7 +10,10 @@ mod sculptor;
 mod settings;
 mod size;
 mod stroke_panel;
+mod symmetry_panel;
 mod target;
+mod texture;
+mod texture_panel;
 mod tool;
 mod trail;
 

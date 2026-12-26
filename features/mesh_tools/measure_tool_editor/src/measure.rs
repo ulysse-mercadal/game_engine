@@ -1,13 +1,15 @@
+use crate::lessons;
 use crate::ruler::{HeldPart, Part, Ruler, Rulers};
+use edit_mesh_types::EditMesh;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Ui};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use glam::Vec3;
 use modeling_editor_types::{
-    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep, readable_length,
+    Drawn, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep, readable_length,
     sections,
 };
-use scene_editor_types::ToolContext;
+use scene_editor_types::{Projection, ToolContext};
 
 /// Lays rulers in the view. The user drags for a new one, or moves the ends of another one. Its middle
 /// bends it, to read an angle.
@@ -22,6 +24,15 @@ impl MeshTool for MeasureTool {
             &sections::MEASURE,
             10,
         )
+        .taught_by(lessons::MEASURE)
+    }
+
+    fn drawn(&self, _: &EditMesh, places: &[Vec3], _: &Projection) -> Option<Drawn> {
+        let ruler = Ruler {
+            ends: [*places.first()?, *places.last()?],
+            bend: None,
+        };
+        Some(Drawn::Text(ruler.text()))
     }
 
     /// The rulers stay for the next time.
@@ -30,10 +41,6 @@ impl MeshTool for MeasureTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let help = tr(
-            "Drag to measure, from a corner to another. Drag the middle for an angle, Delete removes.",
-        );
-        ctx.hint(ui, tr("Measure"), help);
         let mut rulers = ctx.tool.session.get_or_default::<Rulers>().clone();
         let pointer = ui.input(|input| input.pointer.latest_pos());
         let step = match pointer {

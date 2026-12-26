@@ -49,14 +49,24 @@ fn add_ball(window: &mut Window) -> Entity {
 /// A ball in the middle of the view, that can be sculpted.
 fn open_ball() -> (Window, Entity) {
     let mut window = open();
-    let object = add_ball(&mut window);
-    ready(&mut window);
+    let object = show_ball(&mut window);
+    (window, object)
+}
+
+/// Puts a ball in the middle of the view, ready to be sculpted.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+fn show_ball(window: &mut Window) -> Entity {
+    let object = add_ball(window);
+    ready(window);
     window.hover_at(CENTER);
     window.run_steps(1);
-    press(&mut window, Modifiers::NONE, Key::F);
-    open_workspace(&mut window, SCULPTURE);
-    ready(&mut window);
-    (window, object)
+    press(window, Modifiers::NONE, Key::F);
+    open_workspace(window, SCULPTURE);
+    ready(window);
+    object
 }
 
 /// Waits until the mesh can be sculpted.
@@ -685,4 +695,114 @@ fn a_pen_that_is_pushed_softly_sculpts_less() {
     let [soft, hard, mouse] = [Some(0.3), Some(1.0), None].map(&mut touched);
     assert!(soft > 0.0 && hard > soft * 2.0, "{soft}, {hard}");
     assert_eq!(hard, mouse);
+}
+
+#[test]
+fn a_brush_does_the_same_around_an_axis_but_not_along_a_locked_one() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    click(&mut window, "Symétrie");
+    click_box(&mut window, "Verrouiller Y");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let (_, two) = change(&before, &mesh(&window, object));
+    let after = mesh(&window, object);
+    let mut heights = before.positions().iter().zip(after.positions());
+    assert!(heights.all(|(from, to)| from.y == to.y));
+    undo(&mut window);
+    click_box(&mut window, "Répéter Z");
+    let has = |field: &str| {
+        let field = window.query_by_role_and_label(Role::SpinButton, field);
+        field.is_some()
+    };
+    assert!(has("Distance Z") && !has("Distance X"));
+    click_box(&mut window, "Répéter Z");
+    click(&mut window, "Autour d’un axe");
+    write_number(&mut window, "Copies Y", "5");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let (_, ten) = change(&before, &mesh(&window, object));
+    assert!(ten > two * 2, "{ten}, {two}");
+}
+
+/// A project with an image that is light on the right of its middle, and one that is broken.
+fn with_images() -> Copy {
+    let copy = Copy::new();
+    let folder = copy.0.path().join("models");
+    let pixels = image::GrayImage::from_fn(8, 8, |x, _| {
+        image::Luma([if (4..7).contains(&x) { 255 } else { 0 }])
+    });
+    pixels.save(folder.join("half.png")).unwrap();
+    std::fs::write(folder.join("broken.png"), "not an image").unwrap();
+    copy
+}
+
+#[test]
+fn the_image_of_a_brush_makes_it_weaker_where_it_is_dark() {
+    let copy = with_images();
+    let mut window = copy.open();
+    let object = show_ball(&mut window);
+    let before = mesh(&window, object);
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let (_, all) = change(&before, &mesh(&window, object));
+    undo(&mut window);
+    click(&mut window, "Texture du pinceau");
+    assert!(window.query_by_label("Placer").is_none());
+    choose_image(&mut window, "half.png");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let after = mesh(&window, object);
+    let (_, half) = change(&before, &after);
+    assert!(half > 0 && half < all * 3 / 4, "{half}, {all}");
+    undo(&mut window);
+    assert_eq!(mesh(&window, object).positions(), before.positions());
+    choose_image(&mut window, "broken.png");
+    window.get_by_label("L'image ne peut pas être lue.");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    assert_eq!(change(&before, &mesh(&window, object)).1, all);
+}
+
+/// Chooses the image of the brush.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `image` - The name of its file.
+fn choose_image(window: &mut Window, image: &str) {
+    let field = window.get_by_role_and_label(Role::ComboBox, "Image");
+    field.click();
+    window.run_steps(2);
+    click(window, image);
+    ready(window);
+}
+
+#[test]
+fn an_ai_sculpts_with_an_image() {
+    let copy = with_images();
+    let window = copy.open();
+    let mut session = Session::of(copy, window);
+    let object = add_ball(&mut session.window);
+    let before = mesh(&session.window, object);
+    let stroke = |image: &str| {
+        json!([{
+            "action": "sculpt.sculpt",
+            "settings": {
+                "points": [[0.0, 41.0, 0.0]],
+                "radius": 0.5,
+                "eye": [0.0, 50.0, 0.0],
+                "texture": { "image": image },
+            },
+        }])
+    };
+    run(&mut session, stroke("models/half.png"));
+    let after = mesh(&session.window, object);
+    let moved = before.positions().iter().zip(after.positions());
+    let moved: Vec<_> = moved.filter(|(from, to)| from != to).collect();
+    assert!(!moved.is_empty() && moved.iter().all(|(from, _)| from.x > -0.1));
+    for (image, reason) in [
+        ("nothing", "introuvable"),
+        ("broken", "ne peut pas être lue"),
+    ] {
+        let image = format!("models/{image}.png");
+        let actions = json!({ "label": "Non", "actions": stroke(&image) });
+        let error = session.refused("run_actions", actions);
+        assert!(error.contains(reason), "{error}");
+    }
 }
