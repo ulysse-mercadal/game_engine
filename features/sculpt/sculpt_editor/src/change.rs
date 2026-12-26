@@ -9,7 +9,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Prep
 use engine_api::Task;
 use engine_api::ecs::{Component, Entity};
 use sculpt_editor_types::{SculptCommand, sculpt_commands};
-use sculpt_types::SculptInput;
+use sculpt_types::{SculptEdit, SculptInput};
 
 /// The most times that a command can be done at once.
 const MOST_TIMES: u32 = 100;
@@ -160,22 +160,24 @@ impl ChangeSculpture {
     ) -> Result<Changed, &'static str> {
         let mut mesh = mesh.clone();
         let mut object = None;
-        let corners = mesh.count(Domain::Corner);
+        let mut is_replaced = false;
         for time in 0..self.times {
             let edited = edited(&mut mesh, topology, |input| {
-                (command.change)(&SculptInput {
+                let edit = (command.change)(&SculptInput {
                     face,
                     seed: self.seed,
                     thickness,
                     ..input
-                })
+                })?;
+                is_replaced = matches!(edit, SculptEdit::Mesh(_) | SculptEdit::Split { .. });
+                Ok(edit)
             });
             match edited {
                 Err(reason) if time == 0 => return Err(reason),
                 Err(_) => break,
                 Ok(piece) => object = piece,
             }
-            if object.is_some() || mesh.count(Domain::Corner) != corners {
+            if is_replaced {
                 break;
             }
         }
