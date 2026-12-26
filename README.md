@@ -249,6 +249,11 @@ The tab `Mesh` makes the faces again. Ctrl+R gives a surface of small squares th
 size, for more detail everywhere or after a shape was stretched. The mask, the groups and the colors of the vertices
 follow. Another command makes one side the reflection of the other.
 
+`Dynamic detail`, in the same tab, lets the brushes cut the faces that are too large below them and merge those that are
+too small, so that a detail always has enough faces. Their size is measured on the screen, in the scene or as a part of
+the brush. The brush `Density` only changes the faces, and another command gives the same size to all of them. The brushes
+that smooth, or that hold the surface as it was at the start, keep the faces.
+
 The tools of the toolbar work on a part of the view, all through the mesh: they protect it, hide it, put it in a group,
 cut it off, or flatten what is beside a line. The user draws a box, a lasso, a line or a polygon:
 
@@ -290,7 +295,8 @@ A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor
 vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.
 
 A dense mesh is cut in pieces of `SculptSurface`, so a stroke takes a time that depends on the size of the brush.
-Only what moved goes to the graphics card, and the mesh is written once, at the end of the stroke.
+Only what moved goes to the graphics card, and the mesh is written once, at the end of the stroke. A stroke that changes
+the faces works on a `FineSurface`, made of triangles that can come and go, until it ends.
 
 ### Texture coordinates
 

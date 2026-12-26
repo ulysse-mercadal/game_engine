@@ -13,10 +13,21 @@ pub struct Mesh {
     indices: Vec<u32>,
     /// The lowest and highest corners of a box around the vertices.
     bounds: Option<[Vec3; 2]>,
-    /// How many times [`move_vertices`](Self::move_vertices) changed it.
+    /// How many times its vertices changed.
     edits: u64,
     /// The last of these edits that changed each page of the vertices. Empty if there was none.
     pages: Vec<u64>,
+}
+
+/// A change of a mesh.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MeshChange {
+    /// The places of some vertices.
+    Moves(Vec<VertexMove>),
+    /// All of some vertices, by their place in the list.
+    Vertices(Vec<(u32, Vertex)>),
+    /// All of it.
+    Whole(Mesh),
 }
 
 /// How many vertices follow each other in a page. Those who follow a mesh take whole pages.
@@ -95,20 +106,91 @@ impl Mesh {
     ///
     /// Panics if the mesh does not have one of them.
     pub fn move_vertices(&mut self, moves: impl IntoIterator<Item = VertexMove>) {
-        self.edits += 1;
-        self.pages.resize(self.vertices.len().div_ceil(PAGE), 0);
+        self.start_edit();
         for (index, [position, normal]) in moves {
-            let index = index as usize;
-            let vertex = &mut self.vertices[index];
-            vertex.position = position.to_array();
-            vertex.normal = normal.to_array();
-            self.pages[index / PAGE] = self.edits;
-            let [low, high] = self.bounds.unwrap_or([position, position]);
-            self.bounds = Some([low.min(position), high.max(position)]);
+            let vertex = Vertex {
+                position: position.to_array(),
+                normal: normal.to_array(),
+                ..self.vertices[index as usize]
+            };
+            self.put(index, vertex);
         }
     }
 
-    /// How many times [`move_vertices`](Self::move_vertices) changed it.
+    /// The same as [`move_vertices`](Self::move_vertices), for vertices that also have other texture coordinates.
+    ///
+    /// # Arguments
+    ///
+    /// * `changes` - The place of each vertex in the list, with what it becomes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have one of them.
+    pub fn change_vertices(&mut self, changes: impl IntoIterator<Item = (u32, Vertex)>) {
+        self.start_edit();
+        for (index, vertex) in changes {
+            self.put(index, vertex);
+        }
+    }
+
+    /// Makes a change. Returns what changes it back, or `None` without doing anything if a vertex does not exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `change` - The change.
+    pub fn change(&mut self, change: MeshChange) -> Option<MeshChange> {
+        match change {
+            MeshChange::Moves(moves) => {
+                let before = self.known(moves.iter().map(|(index, _)| *index))?;
+                let before = before.into_iter().map(|(index, vertex)| {
+                    let look = [vertex.position, vertex.normal].map(Vec3::from);
+                    (index, look)
+                });
+                let before = before.collect();
+                self.move_vertices(moves);
+                Some(MeshChange::Moves(before))
+            }
+            MeshChange::Vertices(changes) => {
+                let before = self.known(changes.iter().map(|(index, _)| *index))?;
+                self.change_vertices(changes);
+                Some(MeshChange::Vertices(before))
+            }
+            MeshChange::Whole(mesh) => Some(MeshChange::Whole(std::mem::replace(self, mesh))),
+        }
+    }
+
+    /// Some vertices as they are now, or `None` if one of them does not exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `indices` - Their places in the list.
+    fn known(&self, indices: impl Iterator<Item = u32>) -> Option<Vec<(u32, Vertex)>> {
+        let vertices = indices.map(|index| Some((index, *self.vertices.get(index as usize)?)));
+        vertices.collect()
+    }
+
+    /// Starts to change the vertices.
+    fn start_edit(&mut self) {
+        self.edits += 1;
+        self.pages.resize(self.vertices.len().div_ceil(PAGE), 0);
+    }
+
+    /// Changes a vertex, as a part of the last edit.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Its place in the list.
+    /// * `vertex` - What it becomes.
+    fn put(&mut self, index: u32, vertex: Vertex) {
+        let index = index as usize;
+        self.vertices[index] = vertex;
+        self.pages[index / PAGE] = self.edits;
+        let position = Vec3::from(vertex.position);
+        let [low, high] = self.bounds.unwrap_or([position, position]);
+        self.bounds = Some([low.min(position), high.max(position)]);
+    }
+
+    /// How many times its vertices changed.
     pub fn edits(&self) -> u64 {
         self.edits
     }

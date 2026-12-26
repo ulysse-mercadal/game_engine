@@ -15,6 +15,7 @@ mod delete;
 mod dissolve;
 mod drawing;
 mod duplicate;
+mod even;
 mod extrude;
 mod faces;
 mod fill;
@@ -65,6 +66,7 @@ pub use deform::{PushPull, Randomize, Shear, ToSphere};
 pub use delete::{Delete, Removed};
 pub use dissolve::Dissolve;
 pub use duplicate::{Duplicate, Split};
+pub use even::EvenDetail;
 pub use extrude::{Extrude, ExtrudeEdges, ExtrudeFaces, ExtrudeVertices};
 pub use faces::{
     Beautify, ChangeDiagonal, ConnectPairs, Flip, GridFill, MakeConsistent, Poke, ReverseUvs,
@@ -171,6 +173,7 @@ impl LogicPlugin for MeshOperations {
             DissolveDegenerate,
             DissolveFlat,
             Duplicate,
+            EvenDetail,
             Extrude,
             ExtrudeEdges,
             ExtrudeVertices,

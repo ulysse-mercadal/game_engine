@@ -1,4 +1,5 @@
 use crate::brush_panel::missing_field;
+use crate::settings::SculptSettings;
 use crate::target::Target;
 use editor_api::egui::{ScrollArea, Ui};
 use editor_api::ui_kit::{Block, Button, Icon, Theme, tr};
@@ -117,6 +118,11 @@ impl Panel for RemakePanel {
             missing_field(ui, ctx, missing);
         }
         ScrollArea::vertical().show(ui, |ui| {
+            let id = ui.scope_id().with("detail");
+            Block::new(id, Icon::Grid, tr("Dynamic detail")).show(ui, |ui| {
+                let settings = ctx.session.get_or_default::<SculptSettings>();
+                settings.detail.ui(ui);
+            });
             for remake in remakes(ctx) {
                 let shown = remake.shown;
                 let id = ui.scope_id().with(shown.operation);

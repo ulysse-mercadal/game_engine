@@ -1,5 +1,5 @@
 use glam::Vec3;
-use scene_types::{Mesh, MeshError, Vertex};
+use scene_types::{Mesh, MeshChange, MeshError, Vertex};
 
 /// The front of triangles must be on the side of the normals. Some triangles at the
 /// poles of a sphere are flat, so they have no front and are left out.
@@ -70,4 +70,29 @@ fn vertices_can_move_in_place() {
         (index, [vertex.position, vertex.normal].map(Vec3::from))
     }));
     assert_eq!(mesh, same);
+}
+
+#[test]
+fn a_change_can_be_changed_back() {
+    let mut mesh = Mesh::cuboid(Vec3::ONE);
+    let before = mesh.clone();
+    let other = Vertex {
+        uv: [0.25, 0.75],
+        ..mesh.vertices()[3]
+    };
+    let far = [Vec3::splat(9.0), Vec3::Y];
+    let changes = [
+        MeshChange::Moves(vec![(2, far)]),
+        MeshChange::Vertices(vec![(3, other)]),
+        MeshChange::Whole(Mesh::sphere(1.0, 4)),
+    ];
+    for change in changes {
+        let back = mesh.change(change).unwrap();
+        assert_ne!(mesh, before);
+        mesh.change(back).unwrap();
+        assert_eq!(mesh, before);
+    }
+    let edits = mesh.edits();
+    assert_eq!(mesh.change(MeshChange::Moves(vec![(1000, far)])), None);
+    assert_eq!(mesh.edits(), edits);
 }

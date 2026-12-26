@@ -1,8 +1,7 @@
 use edit_mesh_types::EditMesh;
 use engine_api::ecs::{Entity, Resource, World};
 use engine_api::{Assets, Command, CommandError};
-use glam::Vec3;
-use scene_types::{Mesh, VertexMove};
+use scene_types::{Mesh, MeshChange};
 use std::ops::DerefMut;
 use std::sync::Arc;
 
@@ -47,13 +46,12 @@ impl Command for SculptObject {
     }
 }
 
-/// Moves vertices of what is drawn for the object that the user sculpts, much faster than when its
-/// mesh is replaced.
+/// Moves what is drawn for the object that the user sculpts, much faster than when its mesh is replaced.
 #[derive(Clone, Debug, Default)]
 pub struct MoveDrawn {
-    /// For each mesh of the renderer, by name, the vertices to move.
-    pub meshes: Vec<(String, Vec<VertexMove>)>,
-    /// What is drawn is this from now on. It is unknown if a vertex to move is not there.
+    /// What to change in meshes of the renderer, by name.
+    pub meshes: Vec<(String, MeshChange)>,
+    /// What is drawn is this from now on. It is unknown if something to change is not there.
     pub look: SculptLook,
 }
 
@@ -64,9 +62,8 @@ impl Command for MoveDrawn {
         let mut assets = assets.ok_or_else(|| CommandError::new("the plugin is gone"))?;
         let mut look = std::mem::replace(&mut current.look, self.look);
         let mut meshes = Vec::with_capacity(self.meshes.len());
-        for (name, moves) in self.meshes {
-            let before = assets.edit(&name, |mesh: &mut Mesh| replace(mesh, moves));
-            match before.flatten() {
+        for (name, change) in self.meshes {
+            match change_drawn(&mut assets, &name, change) {
                 Some(before) => meshes.push((name, before)),
                 None => {
                     current.look = SculptLook::Unknown;
@@ -88,18 +85,20 @@ fn current(world: &World) -> Result<impl DerefMut<Target = MeshInSculpt>, Comman
     current.ok_or_else(|| CommandError::new("the plugin is gone"))
 }
 
-/// Moves vertices. Returns what moves them back, or `None` without doing anything if one of them does not exist.
+/// Changes a mesh of the renderer. Returns what changes it back, or `None` if something is not there. One that is replaced
+/// is sent to the card again, as it can have another size.
 ///
 /// # Arguments
 ///
-/// * `mesh` - What the renderer has.
-/// * `moves` - Its vertices, each with its new place.
-fn replace(mesh: &mut Mesh, moves: Vec<VertexMove>) -> Option<Vec<VertexMove>> {
-    let before = moves.iter().map(|(index, _)| {
-        let vertex = mesh.vertices().get(*index as usize)?;
-        Some((*index, [vertex.position, vertex.normal].map(Vec3::from)))
-    });
-    let before = before.collect::<Option<_>>()?;
-    mesh.move_vertices(moves);
-    Some(before)
+/// * `assets` - Where the renderer finds the meshes.
+/// * `name` - The one of the mesh.
+/// * `change` - The change.
+fn change_drawn(assets: &mut Assets, name: &str, change: MeshChange) -> Option<MeshChange> {
+    let MeshChange::Whole(mesh) = change else {
+        return assets.edit(name, |old: &mut Mesh| old.change(change))?;
+    };
+    let nothing = Mesh::new(Vec::new(), Vec::new()).ok()?;
+    let before = assets.edit(name, |old: &mut Mesh| std::mem::replace(old, nothing))?;
+    assets.insert(name, mesh);
+    Some(MeshChange::Whole(before))
 }

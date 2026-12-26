@@ -19,7 +19,7 @@ use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
 use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{FalloffShape, falloffs};
-use sculpt_editor_types::{AreaTool, OwnUnit, PlaneUse, SculptBrushKind};
+use sculpt_editor_types::{AreaTool, DetailUse, OwnUnit, PlaneUse, SculptBrushKind};
 use sculpt_types::{Footprint, Mark, Reach, SculptSymmetry};
 
 /// The settings of the current brush.
@@ -79,14 +79,19 @@ impl Panel for BrushPanel {
                 caption(ui, tr(kind.help));
                 brush_fields(ui, &kind, settings);
             });
-            Block::new(id.with("falloff"), Icon::Curve, tr("Falloff")).show(ui, |ui| {
-                let own = settings.of_mut(&kind);
-                let has_falloff = !matches!(kind.mark, Some(Mark::Group));
-                if has_falloff && !matches!(kind.footprint, Footprint::Wide(_)) {
-                    falloff_fields(ui, ctx.extensions, own);
-                }
-                border_fields(ui, &kind, own);
-            });
+            if kind.detail == DetailUse::Only {
+                Block::new(id.with("detail"), Icon::Grid, tr("Size of the faces"))
+                    .show(ui, |ui| settings.detail.size_fields(ui));
+            } else {
+                Block::new(id.with("falloff"), Icon::Curve, tr("Falloff")).show(ui, |ui| {
+                    let own = settings.of_mut(&kind);
+                    let has_falloff = !matches!(kind.mark, Some(Mark::Group));
+                    if has_falloff && !matches!(kind.footprint, Footprint::Wide(_)) {
+                        falloff_fields(ui, ctx.extensions, own);
+                    }
+                    border_fields(ui, &kind, own);
+                });
+            }
             if kind.reach != Reach::Start {
                 let own = settings.of_mut(&kind);
                 let summary = pen_summary(&kind, own);
@@ -100,15 +105,17 @@ impl Panel for BrushPanel {
                     .closed(&summary)
                     .show(ui, |ui| trail_fields(ui, &kind, own));
             }
-            let own = settings.of_mut(&kind);
-            let summary = texture_panel::summary(&own.texture);
-            let block = Block::new(id.with("texture"), Icon::Texture, tr("Brush texture"));
-            block.closed(&summary).show(ui, |ui| {
-                texture_panel::fields(ui, &kind, &files, own);
-                if is_broken {
-                    caption(ui, tr("The image cannot be read."));
-                }
-            });
+            if kind.detail != DetailUse::Only {
+                let own = settings.of_mut(&kind);
+                let summary = texture_panel::summary(&own.texture);
+                let block = Block::new(id.with("texture"), Icon::Texture, tr("Brush texture"));
+                block.closed(&summary).show(ui, |ui| {
+                    texture_panel::fields(ui, &kind, &files, own);
+                    if is_broken {
+                        caption(ui, tr("The image cannot be read."));
+                    }
+                });
+            }
             if !kind.own.is_empty() {
                 Block::new(id.with("own"), Icon::Options, tr("Only this brush")).show(ui, |ui| {
                     own_fields(ui, &kind, settings.of_mut(&kind));
@@ -199,7 +206,7 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
         radius_field(ui, kind, settings);
     }
     let own = settings.of_mut(kind);
-    if !matches!(kind.mark, Some(Mark::Group)) {
+    if has_strength(kind) {
         number_field(ui, tr("Strength"), &mut own.strength, &level());
     }
     if let Some(ways) = kind.ways {
@@ -210,12 +217,21 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
             own.is_inverted = chosen == 1;
         }
     }
-    if kind.mark.is_none() {
+    if kind.mark.is_none() && kind.detail != DetailUse::Only {
         number_field(ui, tr("Smoothing"), &mut own.smoothing, &level());
     }
     if has_size {
         measure_fields(ui, kind, settings);
     }
+}
+
+/// Whether a brush does more or less than it could.
+///
+/// # Arguments
+///
+/// * `kind` - The brush.
+fn has_strength(kind: &SculptBrushKind) -> bool {
+    !matches!(kind.mark, Some(Mark::Group)) && kind.detail != DetailUse::Only
 }
 
 /// How the brush gets weaker from its center, with a picture of it.
