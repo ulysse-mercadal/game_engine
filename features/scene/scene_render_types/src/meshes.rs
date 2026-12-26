@@ -1,4 +1,4 @@
-use crate::{GpuImage, GpuMaterial, ImageKey, MaterialKey};
+use crate::{GpuImage, GpuMaterial, ImageKey, Level, MaterialKey};
 use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::{Entity, Resource};
 use glam::Vec3;
@@ -17,6 +17,9 @@ pub struct SceneMeshes {
     pub entities: Arc<Vec<Entity>>,
     /// Around each instance, in the world.
     pub bounds: Arc<Vec<Sphere>>,
+    /// Which [version](GpuMesh::levels) of its mesh each instance shows. The last ones can be left out: they show the
+    /// whole mesh.
+    pub levels: Vec<u8>,
     pub batches: Vec<Batch>,
     pub uploads: Uploads,
 }
@@ -57,9 +60,12 @@ pub struct Batch {
 pub struct GpuMesh {
     /// Holds [`Vertex`](scene_types::Vertex).
     pub vertices: Buffer,
-    /// Holds `u32`.
+    /// Holds `u32`: those of the whole mesh, then those of its lighter versions.
     pub indices: Buffer,
+    /// Of the whole mesh.
     pub index_count: u32,
+    /// The whole mesh, then its lighter versions. Empty while there are none.
+    pub levels: Arc<[Level]>,
     /// Around the vertices.
     pub bounds: Sphere,
     /// The [origin](engine_api::Assets::origin) of the asset, which stays the same while its vertices change in
@@ -67,6 +73,46 @@ pub struct GpuMesh {
     pub revision: u64,
     /// How many [edits](scene_types::Mesh::edits) of the asset are in the vertices.
     pub edits: u64,
+}
+
+impl GpuMesh {
+    /// The triangles of a version, as a part of the indices.
+    ///
+    /// # Arguments
+    ///
+    /// * `level` - Which one. 0 is the whole mesh.
+    pub fn triangles(&self, level: u8) -> Range<u32> {
+        let level = self.levels.get(usize::from(level));
+        level.map_or(0..self.index_count, |level| level.indices.clone())
+    }
+}
+
+impl SceneMeshes {
+    /// Which version of its mesh an instance shows.
+    ///
+    /// # Arguments
+    ///
+    /// * `instance` - Its place among the [instances](Self::instances).
+    pub fn level(&self, instance: u32) -> u8 {
+        self.levels.get(instance as usize).copied().unwrap_or(0)
+    }
+
+    /// Cuts instances where the version to show changes. Gives each part with its version.
+    ///
+    /// # Arguments
+    ///
+    /// * `instances` - Their places among the [instances](Self::instances).
+    pub fn by_level(&self, instances: Range<u32>) -> impl Iterator<Item = (Range<u32>, u8)> {
+        let mut start = instances.start;
+        std::iter::from_fn(move || {
+            let level = (start < instances.end).then(|| self.level(start))?;
+            let mut next = start + 1..instances.end;
+            let end = next.find(|it| self.level(*it) != level);
+            let part = start..end.unwrap_or(instances.end);
+            start = part.end;
+            Some((part, level))
+        })
+    }
 }
 
 #[repr(C)]
