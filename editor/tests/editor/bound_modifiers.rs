@@ -234,3 +234,35 @@ fn bones_bend_a_mesh_among_its_modifiers() {
     let world = session.window.state().world();
     assert_eq!(world.sources::<ChildOf>(cube).len(), 1);
 }
+
+#[test]
+fn an_object_stays_on_the_vertex_that_it_is_attached_to() {
+    let mut session = Session::new();
+    let cube = add_cube(
+        &mut session,
+        "One",
+        json!({ "translation": [2.0, 0.0, 0.0] }),
+    );
+    let hat = add_cube(
+        &mut session,
+        "Hat",
+        json!({ "translation": [0.0, 5.0, 0.0] }),
+    );
+    let attach = json!({
+        "mesh": format!("{cube:?}"), "objects": all([hat]), "vertices": [0],
+    });
+    run(&mut session, &[("mesh.attach_objects", attach)]);
+    let start = place(&session, hat).translation;
+    assert!(start.abs_diff_eq(glam::Vec3A::Y * 5.0, 1e-4), "{start}");
+    let settings = json!({ "kind": "Bend", "factor": 1.0 });
+    let old = shown(&mut session, cube).position(0);
+    add(&mut session, cube, "modifier.deform", settings);
+    let moved = shown(&mut session, cube).position(0) - old;
+    session.window.run_steps(2);
+    let now = place(&session, hat).translation;
+    assert!(moved.length() > 0.1);
+    assert!(
+        (now - start).abs_diff_eq(moved.into(), 1e-4),
+        "{now} {moved}"
+    );
+}
