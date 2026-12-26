@@ -4,13 +4,13 @@ use crate::hierarchy::name;
 use crate::orbit::Side;
 use crate::picking::bounds;
 use editor_api::egui::{
-    Align2, Color32, FontId, Id, Popup, Pos2, Rect, Role, Sense, Shape, Ui, UiBuilder, Vec2,
-    WidgetInfo, pos2, vec2,
+    Align2, Color32, FontId, Id, Pos2, Rect, Role, Sense, Shape, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 use editor_api::egui::{Margin, RichText, StrokeKind};
 use editor_api::ui_kit::{
-    Button, ButtonKind, CHEVRON, Icon, SMALL, Theme, empty_state, error_details, line_text,
-    line_top, semibold, size, tr, tr_with, view,
+    Button, ButtonKind, Icon, SMALL, Theme, empty_state, error_details, line_text, line_top,
+    semibold, size, tr, tr_with, view,
 };
 use editor_api::{Level, Outline, PanelContext};
 use engine_api::ecs::{Entity, catch_panic};
@@ -18,42 +18,6 @@ use glam::Vec3;
 use scene_editor_types::Projection;
 
 const PILL_HEIGHT: f32 = 28.0;
-
-/// A button on the image, that opens a menu. The caller shows the menu.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw it.
-/// * `icon` - The icon.
-/// * `label` - The current choice, that is written on it.
-/// * `name` - What it chooses, for screen readers.
-pub fn menu_button(ui: &mut Ui, icon: Icon, label: &str, name: &str) -> editor_api::egui::Response {
-    let theme = Theme::of(ui);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), semibold(12.0), theme.text);
-    let space = vec2(galley.size().x + 63.0, PILL_HEIGHT);
-    let (area, response) = ui.allocate_exact_size(space, Sense::click());
-    response.widget_info(|| {
-        let mut info = WidgetInfo::labeled(Role::ComboBox, true, name);
-        info.current_text_value = Some(label.to_owned());
-        info
-    });
-    pill(ui, area, theme.panel);
-    if response.hovered() || Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response)) {
-        pill(ui, area.shrink(2.0), theme.button);
-    }
-    if response.has_focus() {
-        let (radius, kind) = (area.height() / 2.0, StrokeKind::Inside);
-        ui.painter().rect_stroke(area, radius, theme.focus(), kind);
-    }
-    icon.paint(ui, area.left_center() + vec2(20.0, 0.0), SMALL, theme.text);
-    let place = pos2(area.left() + 33.0, line_top(ui, &galley, area.center().y));
-    ui.painter().galley(place, galley, theme.text);
-    let chevron = area.right_center() - vec2(17.0, 0.0);
-    Icon::ChevronDown.paint(ui, chevron, CHEVRON, theme.secondary);
-    response
-}
 
 /// Turns something on the image on and off.
 ///
