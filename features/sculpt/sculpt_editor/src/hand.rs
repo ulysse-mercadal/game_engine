@@ -1,5 +1,5 @@
 use crate::actions::Sculpt;
-use crate::change_mask::ChangeMask;
+use crate::change::ChangeSculpture;
 use crate::cursor::{Cursor, draw, draw_others};
 use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, SculptSettings};
@@ -16,7 +16,7 @@ use paint_editor_types::{
     Adjusted, Adjusting, Move, draw_circles, is_pressed, pen_moves, resizing,
 };
 use scene_editor_types::ToolContext;
-use sculpt_editor_types::{SculptBrushKind, mask_changes, sculpt_brushes};
+use sculpt_editor_types::{SculptBrushKind, sculpt_brushes, sculpt_commands};
 use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
 use std::sync::Arc;
 
@@ -108,6 +108,9 @@ impl Hand<'_, '_> {
         self.check_stroke(ui);
         if self.sculpting.stroke.is_none() && !self.follow_mesh() {
             self.sculpting.waiting = None;
+            if self.ctx.view.hover_pos().is_some() {
+                self.run_shortcuts(ui, None);
+            }
             ui.ctx().request_repaint();
             return std::mem::take(&mut self.sculpting.is_held);
         }
@@ -402,8 +405,7 @@ impl Hand<'_, '_> {
     fn held_kind(&self, is_quick: bool) -> Option<SculptBrushKind> {
         let mut all = sculpt_brushes(self.ctx.extensions).into_iter();
         let current = self.settings.kind(self.ctx.extensions)?;
-        let is_wanted =
-            |kind: &SculptBrushKind| kind.is_quick && kind.mask.is_some() == current.mask.is_some();
+        let is_wanted = |kind: &SculptBrushKind| kind.id == current.with_shift;
         let quick = is_quick.then(|| all.find(is_wanted)).flatten();
         Some(quick.unwrap_or(current))
     }
@@ -664,11 +666,26 @@ impl Hand<'_, '_> {
             });
         }
         self.settings.size_mut(kind).grow(resizing(ui));
-        for change in mask_changes(self.ctx.extensions) {
-            let shortcut = change.shortcut;
-            if shortcut.is_some_and(|shortcut| starts(ui, shortcut)) {
-                self.ctx.commands.act_late(&ChangeMask::new(&change));
+        self.run_shortcuts(ui, Some(pointer));
+    }
+
+    /// Does the commands whose shortcuts were just pressed.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - What has the keyboard.
+    /// * `pointer` - Where the mouse is, if the surface is ready. Otherwise the last face that it was on counts.
+    fn run_shortcuts(&mut self, ui: &Ui, pointer: Option<Pos2>) {
+        for command in sculpt_commands(self.ctx.extensions) {
+            let shortcut = command.shortcut;
+            if !shortcut.is_some_and(|shortcut| starts(ui, shortcut)) {
+                continue;
             }
+            let cursor = pointer.and_then(|place| self.cursor(place, &BrushSize::default()));
+            let last = self.sculptor.pointed(self.target.object);
+            let face = cursor.map(|cursor| cursor.face).or(last);
+            let change = ChangeSculpture::new(&command, face);
+            self.ctx.commands.act_late(&change);
         }
     }
 
@@ -702,6 +719,7 @@ impl Hand<'_, '_> {
         }
         match cursor {
             Some(cursor) => {
+                self.sculptor.point(cursor.face);
                 let others = self.others(&cursor);
                 draw_others(&painter, self.ctx.projection, &others);
                 draw(&painter, self.ctx.projection, &cursor, strength);

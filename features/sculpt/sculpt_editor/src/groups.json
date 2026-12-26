@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "nodes": {
+    "depth": { "kind": "overlay.depth" },
+    "groups": {
+      "kind": "sculpt.groups",
+      "inputs": { "color": "below.color", "depth": "depth.depth" }
+    }
+  },
+  "output": "groups.color"
+}

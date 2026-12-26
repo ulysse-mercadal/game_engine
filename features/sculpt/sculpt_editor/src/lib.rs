@@ -3,10 +3,10 @@
 mod actions;
 mod brush_panel;
 mod brushes_panel;
-mod change_mask;
+mod change;
+mod command_menu;
 mod cursor;
 mod hand;
-mod mask_menu;
 mod plane;
 mod sculptor;
 mod settings;
@@ -21,14 +21,14 @@ mod trail;
 
 use brush_panel::BrushPanel;
 use brushes_panel::BrushesPanel;
+use command_menu::{CommandMenus, CommandPanel};
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{EditorPlugin, EditorRegistrar, Place, Workspace, export_editor_plugin};
 use engine_api::Manifest;
-use mask_menu::{MaskButton, MaskPanel};
 use paint_editor_types::Falloffs;
 use render_api::Pipeline;
 use scene_editor_types::{ViewButtons, ViewOverlay, ViewOverlays, ViewTools};
-use sculpt_editor_types::{MaskChanges, SculptBrushes};
+use sculpt_editor_types::{SculptBrushes, SculptCommands};
 use std::sync::Arc;
 use tool::SculptTool;
 
@@ -38,7 +38,7 @@ const WORKSPACE: &str = "sculpt";
 const BRUSHES: &str = "sculpt.brushes";
 /// Id of the panel with the settings of the current brush.
 const BRUSH: &str = "sculpt.brush";
-/// Id of the panel with what changes the mask.
+/// Id of the panel with what changes a whole sculpture.
 const MASK: &str = "sculpt.mask";
 
 #[derive(Default)]
@@ -54,7 +54,7 @@ impl EditorPlugin for SculptEditor {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.extension_point::<SculptBrushes>();
-        registrar.extension_point::<MaskChanges>();
+        registrar.extension_point::<SculptCommands>();
         registrar.extension_point::<Falloffs>();
         registrar.workspace(
             Workspace::new(WORKSPACE, "Sculpture", Icon::Bump)
@@ -68,21 +68,26 @@ impl EditorPlugin for SculptEditor {
         );
         registrar.workspace_panel(BRUSHES, BrushesPanel::default());
         registrar.workspace_panel(BRUSH, BrushPanel);
-        registrar.workspace_panel(MASK, MaskPanel);
-        registrar.provide::<ViewButtons>(Box::new(MaskButton));
-        registrar.provide::<ViewOverlays>(Box::new(shown_mask()));
+        registrar.workspace_panel(MASK, CommandPanel);
+        registrar.provide::<ViewButtons>(Box::new(CommandMenus));
+        for overlay in overlays() {
+            registrar.provide::<ViewOverlays>(Box::new(overlay));
+        }
         registrar.provide::<ViewTools>(Box::new(SculptTool));
         actions::register(registrar);
-        registrar.action(change_mask::look());
+        registrar.action(change::look());
     }
 }
 
-/// What is protected, darker on the mesh.
-fn shown_mask() -> ViewOverlay {
-    let pipeline = Pipeline::from_text(include_str!("mask.json"));
-    ViewOverlay {
-        label: "Mask",
+/// What is drawn over a sculpture: the groups of faces in color, then what is protected, darker.
+fn overlays() -> [ViewOverlay; 2] {
+    let all = [
+        ("Face groups", include_str!("groups.json")),
+        ("Mask", include_str!("mask.json")),
+    ];
+    all.map(|(label, pipeline)| ViewOverlay {
+        label,
         is_shown_at_first: true,
-        pipeline: Arc::new(pipeline.expect("the file of the plugin is valid")),
-    }
+        pipeline: Arc::new(Pipeline::from_text(pipeline).expect("the file of the plugin is valid")),
+    })
 }

@@ -19,7 +19,7 @@ use engine_api::Extensions;
 use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{FalloffShape, falloffs};
 use sculpt_editor_types::{OwnUnit, PlaneUse, SculptBrushKind};
-use sculpt_types::{Footprint, Reach};
+use sculpt_types::{Footprint, Mark, Reach};
 
 /// The settings of the current brush.
 pub struct BrushPanel;
@@ -55,7 +55,8 @@ impl Panel for BrushPanel {
             });
             Block::new(id.with("falloff"), Icon::Curve, tr("Falloff")).show(ui, |ui| {
                 let own = settings.of_mut(&kind);
-                if !matches!(kind.footprint, Footprint::Wide(_)) {
+                let has_falloff = !matches!(kind.mark, Some(Mark::Group));
+                if has_falloff && !matches!(kind.footprint, Footprint::Wide(_)) {
                     falloff_fields(ui, ctx.extensions, own);
                 }
                 border_fields(ui, &kind, own);
@@ -140,7 +141,9 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
         radius_field(ui, kind, settings);
     }
     let own = settings.of_mut(kind);
-    number_field(ui, tr("Strength"), &mut own.strength, &level());
+    if !matches!(kind.mark, Some(Mark::Group)) {
+        number_field(ui, tr("Strength"), &mut own.strength, &level());
+    }
     if let Some(ways) = kind.ways {
         let label = tr("Way");
         let current = usize::from(own.is_inverted);
@@ -149,7 +152,7 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
             own.is_inverted = chosen == 1;
         }
     }
-    if kind.mask.is_none() {
+    if kind.mark.is_none() {
         number_field(ui, tr("Smoothing"), &mut own.smoothing, &level());
     }
     if has_size {

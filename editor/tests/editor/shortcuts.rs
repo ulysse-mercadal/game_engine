@@ -20,6 +20,9 @@ const LEFT_TO_THE_MESH: [&str; 6] = [
 /// What the menus do to objects, and that the workspace of modeling does by itself.
 const SAME_IN_MODELING: [&str; 1] = ["Supprimer"];
 
+/// What the menus do to objects, and that the keys do to the faces of a sculpture.
+const LEFT_TO_THE_SCULPTURE: [&str; 1] = ["Masquer ou afficher"];
+
 /// The keys of each tool of the view, as it is now.
 ///
 /// The tools that share their workspaces also have the keys that go from one to the other.
@@ -107,6 +110,7 @@ fn check(window: &mut Window, mode: &str, left: &[&str]) {
         assert!(found.is_empty(), "{tool}, {mode}: {found:#?}");
         let expected: &[&str] = match tool {
             "Modeling" => left,
+            "Sculpt" => &LEFT_TO_THE_SCULPTURE,
             _ => &[],
         };
         let expected: HashSet<_> = expected.iter().map(|it| (*it).to_owned()).collect();

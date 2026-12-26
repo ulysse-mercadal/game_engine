@@ -128,7 +128,7 @@ fn pen_values<'a>(
     if method != Method::Anchored {
         values.push(("Radius", &mut pen.radius));
     }
-    if kind.mask.is_none() {
+    if kind.mark.is_none() {
         values.push(("Smoothing", &mut pen.smoothing));
     }
     if !matches!(kind.footprint, Footprint::Wide(_)) {

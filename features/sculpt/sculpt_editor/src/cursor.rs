@@ -16,6 +16,8 @@ pub struct Cursor {
     pub radius: f32,
     /// Where the surface looks.
     pub normal: Vec3,
+    /// The face of the mesh.
+    pub face: u32,
 }
 
 impl Cursor {
@@ -44,6 +46,7 @@ impl Cursor {
             center,
             radius: size.in_scene(projection.length_at(center)?),
             normal: (turn * hit.normal).normalize_or_zero(),
+            face: hit.face,
         })
     }
 
