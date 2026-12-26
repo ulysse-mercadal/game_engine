@@ -1,6 +1,8 @@
 use crate::around::{middle_along_groups, middle_around};
+use crate::sculpture::neighbors;
+use crate::{MeshColors, SculptEdit};
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Vec3, Vec4};
 use mesh_tools_types::in_parallel;
 use std::sync::{Arc, OnceLock};
 
@@ -13,8 +15,20 @@ const PASS: f32 = 0.5;
 /// How many passes there are between two places that a filter can go back to.
 const STEP: usize = 10;
 
-/// Changes a whole surface. It gives the new place of each vertex, as if nothing was protected.
-pub type FilterEffect = fn(&FilterInput) -> Vec<Vec3>;
+/// Gives the new place of each vertex, as if nothing was protected.
+pub type ShapeFilter = fn(&FilterInput) -> Vec<Vec3>;
+
+/// Gives the new color of a vertex or of a corner, as if it was not protected.
+pub type ColorFilter = fn(&ColorFilterInput) -> Vec4;
+
+/// What a filter changes in a whole surface.
+#[derive(Clone, Copy, Debug)]
+pub enum FilterEffect {
+    /// The places of the vertices.
+    Shape(ShapeFilter),
+    /// Their colors.
+    Color(ColorFilter),
+}
 
 /// How a filter goes from nothing to its amount.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,12 +62,26 @@ pub struct FilterInput<'a> {
     smooth: &'a OnceLock<Vec<Vec3>>,
 }
 
+/// A vertex whose color a filter changes, or a corner if it has its own. Each color is as [`names::COLOR`](edit_mesh_types::names::COLOR) says.
+#[derive(Clone, Copy, Debug)]
+pub struct ColorFilterInput {
+    /// After the passes before this one.
+    pub now: Vec4,
+    /// The mean of the vertices at the other end of the edges, or `now` if there are none.
+    pub around: Vec4,
+    /// The one that the user paints with, that hides all that is below.
+    pub chosen: Vec4,
+    pub amount: f32,
+}
+
 /// What a filter does and to what, whatever its amount.
 #[derive(Clone, Debug)]
 pub struct SculptFilter {
     pub effect: FilterEffect,
     pub way: FilterWay,
     pub center: Vec3,
+    /// See [`ColorFilterInput::chosen`].
+    pub color: Vec4,
     pub seed: u32,
     /// The directions that a vertex can go along.
     pub axes: [bool; 3],
@@ -67,18 +95,34 @@ pub struct SculptFilter {
 
 /// A filter whose amount can change, such as while the user moves the mouse.
 pub struct FilterWork {
+    ground: Ground,
+    state: State,
+}
+
+/// What a filter works on, whatever its amount.
+struct Ground {
     filter: SculptFilter,
     mesh: Arc<EditMesh>,
     topology: Arc<Topology>,
     size: f32,
+    /// See [`smoothed`](FilterInput::smoothed).
+    smooth: OnceLock<Vec<Vec3>>,
+}
+
+/// What a filter changes, with the passes that are done.
+enum State {
+    Shape(ShapeFilter, Passes<Shape>),
+    Color(ColorFilter, Passes<MeshColors>),
+}
+
+/// What a filter gives pass after pass.
+struct Passes<T> {
     /// Before the filter, then after each [`STEP`] passes.
-    kept: Vec<Shape>,
+    kept: Vec<T>,
     /// How many whole passes are done.
     done: usize,
     /// After them.
-    now: Shape,
-    /// See [`smoothed`](FilterInput::smoothed).
-    smooth: OnceLock<Vec<Vec3>>,
+    now: T,
 }
 
 /// A surface while it changes.
@@ -113,6 +157,67 @@ impl Shape {
     }
 }
 
+impl<T: Clone> Passes<T> {
+    /// What there is before the first pass.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - It.
+    fn new(start: T) -> Self {
+        Self {
+            kept: vec![start.clone()],
+            done: 0,
+            now: start,
+        }
+    }
+
+    /// What there is with an amount. This is the same whatever the amounts before.
+    ///
+    /// # Arguments
+    ///
+    /// * `way` - How the filter goes there.
+    /// * `amount` - The amount.
+    /// * `pass` - Does a pass, with its own amount.
+    /// * `next` - Makes what the next pass starts from.
+    fn go_to<U>(
+        &mut self,
+        way: FilterWay,
+        amount: f32,
+        pass: impl Fn(&T, f32) -> U,
+        next: impl Fn(U) -> T,
+    ) -> U {
+        if way == FilterWay::AtOnce {
+            return pass(&self.now, amount);
+        }
+        let passes = amount.max(0.0) * PASSES;
+        self.go_through(passes.floor() as usize, |now| next(pass(now, PASS)));
+        pass(&self.now, passes.fract() * PASS)
+    }
+
+    /// Does whole passes, or takes them back. This starts again from what was kept before, for the user not to wait when
+    /// they go back.
+    ///
+    /// # Arguments
+    ///
+    /// * `whole` - How many there are then.
+    /// * `pass` - Does one more.
+    fn go_through(&mut self, whole: usize, pass: impl Fn(&T) -> T) {
+        if whole < self.done {
+            let step = whole / STEP;
+            self.kept.truncate(step + 1);
+            self.now = self.kept[step].clone();
+            self.done = step * STEP;
+        }
+        while self.done < whole {
+            self.now = pass(&self.now);
+            self.done += 1;
+            if self.done.is_multiple_of(STEP) {
+                self.kept.push(self.now.clone());
+            }
+        }
+    }
+}
+
 impl FilterWork {
     /// A filter that did nothing yet.
     ///
@@ -127,69 +232,62 @@ impl FilterWork {
         let [low, high] = places.fold([far, -far], |[low, high], place| {
             [low.min(*place), high.max(*place)]
         });
-        let now = Shape::new(mesh.positions().to_vec(), &mesh, &topology);
+        let state = match filter.effect {
+            FilterEffect::Shape(effect) => {
+                let start = Shape::new(mesh.positions().to_vec(), &mesh, &topology);
+                State::Shape(effect, Passes::new(start))
+            }
+            FilterEffect::Color(effect) => State::Color(effect, Passes::new(MeshColors::of(&mesh))),
+        };
         Self {
-            filter,
-            size: (high - low).length() / 2.0,
-            kept: vec![now.clone()],
-            done: 0,
-            now,
-            smooth: OnceLock::new(),
-            mesh,
-            topology,
+            ground: Ground {
+                filter,
+                size: (high - low).length() / 2.0,
+                smooth: OnceLock::new(),
+                mesh,
+                topology,
+            },
+            state,
         }
     }
 
-    /// Where each vertex is with an amount. This is the same whatever the amounts before.
+    /// What the surface becomes with an amount: where its vertices are, or their colors. This is the same whatever the
+    /// amounts before.
     ///
     /// # Arguments
     ///
     /// * `amount` - The amount. 1 is what a user usually wants at most.
-    pub fn go_to(&mut self, amount: f32) -> Vec<Vec3> {
-        if self.filter.way == FilterWay::AtOnce {
-            return self.pass(amount);
-        }
-        let passes = amount.max(0.0) * PASSES;
-        self.go_through(passes.floor() as usize);
-        match passes.fract() {
-            0.0 => self.now.places.clone(),
-            rest => self.pass(rest * PASS),
-        }
-    }
-
-    /// Does whole passes, or takes them back. This starts again from the last places that were kept before, for the user
-    /// not to wait when they go back.
-    ///
-    /// # Arguments
-    ///
-    /// * `whole` - How many there are then.
-    fn go_through(&mut self, whole: usize) {
-        if whole < self.done {
-            let step = whole / STEP;
-            self.kept.truncate(step + 1);
-            self.now = self.kept[step].clone();
-            self.done = step * STEP;
-        }
-        while self.done < whole {
-            self.now = Shape::new(self.pass(PASS), &self.mesh, &self.topology);
-            self.done += 1;
-            if self.done.is_multiple_of(STEP) {
-                self.kept.push(self.now.clone());
+    pub fn go_to(&mut self, amount: f32) -> SculptEdit {
+        let ground = &self.ground;
+        let way = ground.filter.way;
+        match &mut self.state {
+            State::Shape(effect, passes) => {
+                let pass = |now: &Shape, amount| ground.moved(*effect, now, amount);
+                let next = |places| Shape::new(places, &ground.mesh, &ground.topology);
+                SculptEdit::Places(passes.go_to(way, amount, pass, next))
+            }
+            State::Color(effect, passes) => {
+                let pass = |now: &MeshColors, amount| ground.colored(*effect, now, amount);
+                SculptEdit::Colors(passes.go_to(way, amount, pass, |colors| colors))
             }
         }
     }
+}
 
+impl Ground {
     /// Where each vertex is after another pass. Those that would be nowhere stay where they are.
     ///
     /// # Arguments
     ///
+    /// * `effect` - What the filter does.
+    /// * `now` - The surface before it.
     /// * `amount` - The one of this pass.
-    fn pass(&self, amount: f32) -> Vec<Vec3> {
-        let new = (self.filter.effect)(&FilterInput {
+    fn moved(&self, effect: ShapeFilter, now: &Shape, amount: f32) -> Vec<Vec3> {
+        let new = effect(&FilterInput {
             mesh: &self.mesh,
             topology: &self.topology,
-            places: &self.now.places,
-            normals: &self.now.normals,
+            places: &now.places,
+            normals: &now.normals,
             groups: &self.filter.groups,
             center: self.filter.center,
             size: self.size,
@@ -201,10 +299,40 @@ impl FilterWork {
         let axes = Vec3::from(self.filter.axes.map(|is_on| f32::from(u8::from(is_on))));
         let kept = self.filter.to_axes.inverse() * Mat3::from_diagonal(axes) * self.filter.to_axes;
         in_parallel(new.len(), |vertex| {
-            let place = self.now.places[vertex];
+            let place = now.places[vertex];
             let motion = (new[vertex] - place) * self.filter.free[vertex];
             let new = place + if is_whole { motion } else { kept * motion };
             if new.is_finite() { new } else { place }
+        })
+    }
+
+    /// The colors after another pass. What would have none keeps its own.
+    ///
+    /// # Arguments
+    ///
+    /// * `effect` - What the filter does.
+    /// * `colors` - The colors before it.
+    /// * `amount` - The one of this pass.
+    fn colored(&self, effect: ColorFilter, colors: &MeshColors, amount: f32) -> MeshColors {
+        let means = colors.by_vertex(&self.mesh, &self.topology);
+        colors.changed(&self.mesh, |vertex, now| {
+            let around = neighbors(&self.mesh, &self.topology, vertex);
+            let around = around.map(|next| means[next as usize]);
+            let (sum, count) = around.fold((Vec4::ZERO, 0.0), |(sum, count), color| {
+                (sum + color, count + 1.0)
+            });
+            let new = effect(&ColorFilterInput {
+                now,
+                around: if count > 0.0 { sum / count } else { now },
+                chosen: self.filter.color,
+                amount,
+            });
+            let new = now + (new - now) * self.filter.free[vertex as usize];
+            if new.is_finite() {
+                new.clamp(Vec4::ZERO, Vec4::ONE)
+            } else {
+                now
+            }
         })
     }
 }

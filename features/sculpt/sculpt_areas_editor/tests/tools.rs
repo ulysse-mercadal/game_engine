@@ -40,6 +40,8 @@ fn done(
             face: None,
             seed: 0,
             thickness: 0.0,
+            color: glam::Vec4::ZERO,
+            tolerance: 0.0,
         },
         area: &Area::new(outline, camera, &SculptSymmetry::NONE),
         is_opposite: state.is_opposite,

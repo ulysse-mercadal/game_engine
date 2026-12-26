@@ -1,7 +1,7 @@
 use editor_api::ui_kit::Icon;
 use glam::Vec3;
 use sculpt_editor_types::SculptFilterKind;
-use sculpt_types::{FilterInput, FilterWay};
+use sculpt_types::{FilterEffect, FilterInput, FilterWay};
 
 /// How much of what the smoothing takes away comes back from the shape before the filter, and from the place before the
 /// pass.
@@ -20,7 +20,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::ByPasses,
-        effect: smooth,
+        effect: FilterEffect::Shape(smooth),
     },
     SculptFilterKind {
         id: "sculpt.filter_smooth_surface",
@@ -30,7 +30,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::ByPasses,
-        effect: smooth_surface,
+        effect: FilterEffect::Shape(smooth_surface),
     },
     SculptFilterKind {
         id: "sculpt.filter_relax",
@@ -40,7 +40,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::ByPasses,
-        effect: relax,
+        effect: FilterEffect::Shape(relax),
     },
     SculptFilterKind {
         id: "sculpt.filter_relax_groups",
@@ -50,7 +50,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::ByPasses,
-        effect: relax_groups,
+        effect: FilterEffect::Shape(relax_groups),
     },
 ];
 

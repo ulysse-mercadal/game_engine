@@ -1,13 +1,14 @@
+use crate::colors::{cover, of_screen};
 use crate::filter::{FilterSculpture, MOST};
+use crate::filter_settings::Filtered;
 use crate::hand::Hand;
 use crate::size::BrushSize;
 use crate::whole::read;
 use crate::whole_view::WholeChange;
 use editor_api::egui::{Pos2, Ui};
 use editor_api::ui_kit::tr;
-use glam::Vec3;
 use sculpt_editor_types::SculptFilterKind;
-use sculpt_types::{FilterWay, FilterWork};
+use sculpt_types::{FilterWay, FilterWork, SculptEdit};
 
 /// How far the mouse goes on the screen for an amount of 1.
 const WIDTH: f32 = 200.0;
@@ -45,12 +46,12 @@ impl Filtering {
         self.action.filter == kind.id
     }
 
-    /// Makes the filter as strong as the mouse says. Returns where each vertex is then, or `None` if nothing changes.
+    /// Makes the filter as strong as the mouse says. Returns what the surface becomes, or `None` if nothing changes.
     ///
     /// # Arguments
     ///
     /// * `place` - Where the mouse is.
-    pub fn go_to(&mut self, place: Pos2) -> Option<Vec<Vec3>> {
+    pub fn go_to(&mut self, place: Pos2) -> Option<SculptEdit> {
         let amount = (place.x - self.start.x) / WIDTH * self.strength;
         let least = match self.way {
             FilterWay::ByPasses => 0.0,
@@ -77,6 +78,10 @@ impl Hand<'_, '_> {
         let is_taken = self.draw_whole(ui, |hand, place| hand.start_filter(kind, place));
         if !is_taken {
             self.point(ui);
+            let pointer = self.ctx.view.hover_pos();
+            if let Some(pointer) = pointer.filter(|_| kind.changes_colors()) {
+                self.color_keys(ui, pointer);
+            }
         }
         is_taken
     }
@@ -88,7 +93,11 @@ impl Hand<'_, '_> {
     /// * `kind` - The filter.
     /// * `place` - Where the button went down.
     fn start_filter(&mut self, kind: &SculptFilterKind, place: Pos2) -> Option<WholeChange> {
-        let only_group_of = match self.settings.filter.is_group_only {
+        let filtered = match kind.changes_colors() {
+            true => Filtered::Color,
+            false => Filtered::Shape,
+        };
+        let only_group_of = match self.settings.filter(filtered).is_group_only {
             true => Some(self.cursor(place, &BrushSize::default())?.face),
             false => None,
         };
@@ -97,11 +106,13 @@ impl Hand<'_, '_> {
         let pivot = pivot.map(|pivot| space.to_world.transform_point3(pivot));
         let view = self.view();
         self.sculpting.count = self.sculpting.count.wrapping_add(1);
-        let settings = &self.settings.filter;
+        let settings = self.settings.filter(filtered);
+        let color = of_screen(self.settings.colors[0]);
         let action = FilterSculpture {
             object: Some(self.target.object),
             filter: kind.id.to_owned(),
             amount: 0.0,
+            color: kind.changes_colors().then_some(color),
             axes: settings.axes,
             axes_of: settings.axes_of,
             view,
@@ -111,7 +122,10 @@ impl Hand<'_, '_> {
         };
         let mesh = &self.target.mesh;
         let topology = self.sculptor.clay()?.surface.topology().clone();
-        let filter = read(mesh, &topology, |input| action.held(kind, space, &input));
+        let color = cover(action.color, self.ctx.session);
+        let filter = read(mesh, &topology, |input| {
+            action.held(kind, space, color, &input)
+        });
         Some(WholeChange::Filter(Filtering {
             action,
             way: kind.way,
