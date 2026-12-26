@@ -50,9 +50,14 @@ fn brightness(place: vec2f) -> f32 {
 /// * `size` - The size of a pixel.
 fn neighbors(place: vec2f, size: vec2f) -> mat3x3f {
     var around: mat3x3f;
-    for (var index = 0; index < 9; index++) {
-        let offset = vec2f(f32(index % 3 - 1), f32(index / 3 - 1));
-        around[index / 3][index % 3] = brightness(place + offset * size);
+    let right = vec2f(size.x, 0.0);
+    for (var row = 0; row < 3; row++) {
+        let middle = place + vec2f(0.0, f32(row - 1) * size.y);
+        around[row] = vec3f(
+            brightness(middle - right),
+            brightness(middle),
+            brightness(middle + right),
+        );
     }
     return around;
 }
@@ -104,7 +109,9 @@ fn find_end(edge: Edge, direction: f32) -> End {
     for (var step = 0; step < 9; step++) {
         end.distance += STEPS[step];
         let place = edge.place + edge.along * direction * end.distance;
-        end.difference = brightness(place) - edge.brightness;
+        let near = brightness(place - edge.across / 2.0);
+        let far = brightness(place + edge.across / 2.0);
+        end.difference = (near + far) / 2.0 - edge.brightness;
         if abs(end.difference) >= edge.contrast / 4.0 {
             break;
         }
@@ -130,7 +137,8 @@ fn shift_along(edge: Edge, middle: f32) -> f32 {
     return 0.5 - closest / (before.distance + after.distance);
 }
 
-/// The same for a pixel that is not like those around it, such as a thin line.
+/// The same for a pixel that is not like those around it, such as a thin line. There is
+/// nothing to do on a straight edge.
 ///
 /// # Arguments
 ///
@@ -143,7 +151,9 @@ fn shift_alone(around: mat3x3f, contrast: f32) -> f32 {
         average += dot(around[row], weights[row]) / 12.0;
     }
     let part = smoothstep(0.0, 1.0, abs(average - around[1].y) / contrast);
-    return part * part * SOFTNESS;
+    let bends = vec2f(bend(around), bend(transpose(around)));
+    let is_bent = saturate(4.0 * min(bends.x, bends.y) / max(max(bends.x, bends.y), 0.001));
+    return part * part * is_bent * SOFTNESS;
 }
 
 /// Removes the stairs of the edges from a finished image, the way FXAA does: follows each

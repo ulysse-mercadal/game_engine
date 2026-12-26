@@ -1009,34 +1009,36 @@ fn edges_have_no_stairs() {
         let [smooth, stairs] = [true, false].map(&mut set);
         let large = studio.render_in(SIZE.map(|side| side * TIMES));
         let [smooth, stairs] = [&smooth, &stairs].map(|it| distance(it, &large, TIMES as usize));
-        assert!(smooth * 2.0 < stairs, "{smooth} {stairs}");
+        assert!(smooth * 3.0 < stairs, "{smooth} {stairs}");
     });
 }
 
-/// Nothing changes where there is no edge.
+/// Even when the light changes along it, and next to something dark.
 #[test]
-fn a_flat_image_stays_as_it_is() {
+fn a_straight_edge_stays_sharp() {
     with_every_api(|studio| {
-        studio.camera(Vec3::Z * 5.0);
-        studio.sun(Vec3::new(-1.0, -1.0, -1.0), 3.0);
+        studio.darken();
+        studio.camera(Vec3::Z * 4.0);
         studio.material("white", matte(Vec3::ONE));
-        let place = Transform {
-            scale: Vec3::splat(30.0),
-            ..Transform::at(Vec3::Z * -40.0)
+        let wall = Transform {
+            scale: Vec3::new(20.0, 1.0, 1.0),
+            ..Transform::default()
         };
-        studio.object("ball", "white", place);
+        studio.object("cube", "white", wall);
+        let lamp = PointLight {
+            intensity: PointLight::lumens(3.0),
+            ..PointLight::default()
+        };
+        let place = Transform::at(Vec3::new(-2.0, 0.0, 1.5));
+        studio.engine.world_mut().spawn((lamp, place)).unwrap();
         let smooth = studio.render();
         let values = [("smooth_edges", Value::Bool(false))];
         let world = studio.engine.world();
         studio.renderer.set_parameters(world, values).unwrap();
-        let plain = studio.render();
-        let middle = |image: &[[u8; 4]]| {
-            let rows = image.chunks(SIZE[0] as usize).skip(50).take(20);
-            rows.flat_map(|row| row[70..90].to_vec())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(middle(&smooth), middle(&plain));
-        assert_ne!(smooth, plain);
+        let sharp = studio.render();
+        let parts = smooth.as_flattened().iter().zip(sharp.as_flattened());
+        let most = parts.map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(most.is_some_and(|most| most < 20), "{most:?}");
     });
 }
 
