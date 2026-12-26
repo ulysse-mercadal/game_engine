@@ -547,6 +547,8 @@ reads. Its setting `size` is the height of this texture, and the width is twice 
   graphics card.
 - `light` does the same for lights.
 - `forward` brings the node `forward.lit`, which draws all of that.
+- `shader_pass` finishes the image with shaders of the project: `tonemap.wgsl` fits the light in what a screen
+  shows, then `smooth_edges.wgsl` removes the stairs of the edges. The parameter `smooth_edges` turns this off.
 
 Passes never read the world. They ask for data by type, and the renderer only runs the
 extractors that provide it. Meshes and materials are assets: components hold their name,
