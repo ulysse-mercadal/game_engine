@@ -1,8 +1,7 @@
-use crate::shared::chance;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::Icon;
 use glam::Vec3;
-use mesh_tools_types::{in_parallel, parts};
+use mesh_tools_types::{in_parallel, parts, random_part};
 use sculpt_editor_types::{CommandChange, CommandKind, CommandMenu, SculptCommand};
 use sculpt_types::{SculptEdit, SculptInput, depth};
 
@@ -60,7 +59,7 @@ pub const ALL: [SculptCommand; 15] = [
         },
     ),
     at_random("sculpt.mask_random", "At random, by vertex", |input| {
-        each(input, |vertex, _| chance(vertex, input.seed))
+        each(input, |vertex, _| random_part(vertex, input.seed))
     }),
     at_random(
         "sculpt.mask_random_groups",
@@ -69,14 +68,14 @@ pub const ALL: [SculptCommand; 15] = [
             each(input, |vertex, _| {
                 let faces = input.topology.vertex_faces(vertex);
                 let group = faces.map(|face| input.groups[face as usize]).max();
-                chance(group.unwrap_or(0) as u32, input.seed)
+                random_part(group.unwrap_or(0) as u32, input.seed)
             })
         },
     ),
     at_random("sculpt.mask_random_parts", "At random, by part", |input| {
         let parts = parts(input.mesh);
         each(input, |vertex, _| {
-            chance(parts[vertex as usize], input.seed)
+            random_part(parts[vertex as usize], input.seed)
         })
     }),
 ];

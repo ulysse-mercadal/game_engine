@@ -175,6 +175,7 @@ pub fn editor(project: &Project) -> Editor {
         &sculpt_areas_editor::EDITOR_PLUGIN,
         &sculpt_brushes_editor::EDITOR_PLUGIN,
         &sculpt_commands_editor::EDITOR_PLUGIN,
+        &sculpt_filters_editor::EDITOR_PLUGIN,
         &sculpt_guards_editor::EDITOR_PLUGIN,
         &sculpt_editor::EDITOR_PLUGIN,
         &paint_editor::EDITOR_PLUGIN,

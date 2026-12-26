@@ -124,7 +124,7 @@ pub fn summary(symmetry: &SculptSymmetry) -> String {
 /// * `ui` - What draws it.
 /// * `label` - What they are for.
 /// * `axes` - Whether each one is on.
-fn axes(ui: &mut Ui, label: &str, axes: &mut [bool; 3]) {
+pub fn axes(ui: &mut Ui, label: &str, axes: &mut [bool; 3]) {
     let field = |ui: &mut Ui| axis_toggles(ui, label, axes.map(Some));
     if let Some(axis) = Property::new(label).show(ui, field).0 {
         axes[axis] = !axes[axis];

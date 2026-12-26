@@ -2,6 +2,7 @@
 
 mod area_tool;
 mod command;
+mod filter;
 mod guard;
 
 use editor_api::ui_kit::Icon;
@@ -12,6 +13,7 @@ pub use area_tool::{AreaChange, AreaOption, AreaShape, AreaTool, SculptAreaTools
 pub use command::{
     CommandChange, CommandKind, CommandMenu, SculptCommand, SculptCommands, sculpt_commands,
 };
+pub use filter::{SculptFilterKind, SculptFilters, sculpt_filters};
 pub use guard::{GuardFamily, GuardValue, SculptGuardKind, SculptGuards, sculpt_guards};
 
 engine_api::extension_point! {

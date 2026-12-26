@@ -90,7 +90,7 @@ impl Hand<'_, '_> {
     /// # Arguments
     ///
     /// * `ui` - What has the keyboard.
-    fn point(&mut self, ui: &Ui) {
+    pub fn point(&mut self, ui: &Ui) {
         let Some(pointer) = self.ctx.view.hover_pos() else {
             return;
         };

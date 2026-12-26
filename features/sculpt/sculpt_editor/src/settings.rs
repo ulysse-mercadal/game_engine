@@ -1,4 +1,5 @@
 use crate::area_settings::AreaSettings;
+use crate::filter_settings::FilterSettings;
 use crate::guards::GuardInUse;
 use crate::size::BrushSize;
 use crate::target::Space;
@@ -7,7 +8,9 @@ use crate::trail::TrailSettings;
 use engine_api::Extensions;
 use engine_api::ecs::Resource;
 use paint_editor_types::{Adjusting, FalloffShape, falloffs};
-use sculpt_editor_types::{OwnUnit, SculptBrushKind, sculpt_brushes};
+use sculpt_editor_types::{
+    AreaTool, OwnUnit, SculptBrushKind, SculptFilterKind, area_tools, sculpt_brushes,
+};
 use sculpt_types::{Footprint, PenUse, Reach, SculptBrush, SculptPlane, SculptSymmetry};
 use std::collections::HashMap;
 use std::iter::repeat;
@@ -33,9 +36,22 @@ pub struct SculptSettings {
     /// What all the brushes leave as it is.
     pub guards: Vec<GuardInUse>,
     pub adjusting: Option<Adjusting>,
+    pub held: Held,
     pub area: AreaSettings,
+    pub filter: FilterSettings,
     /// The thickness of what is copied into another object, in meters.
     pub thickness: f32,
+}
+
+/// What the user holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Held {
+    #[default]
+    Brush,
+    /// A tool that works on a part of the view, by id.
+    Area(String),
+    /// The current filter of the shape.
+    Filter,
 }
 
 /// What the user can change for each brush.
@@ -82,7 +98,9 @@ impl Default for SculptSettings {
             },
             guards: Vec::new(),
             adjusting: None,
+            held: Held::default(),
             area: AreaSettings::default(),
+            filter: FilterSettings::default(),
             thickness: 0.1,
         }
     }
@@ -198,6 +216,30 @@ impl BrushSettings {
 }
 
 impl SculptSettings {
+    /// The tool that the user holds for a part of the view. `None` for something else.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins provide.
+    pub fn held_area(&self, extensions: &Extensions) -> Option<AreaTool> {
+        let Held::Area(id) = &self.held else {
+            return None;
+        };
+        area_tools(extensions).into_iter().find(|it| it.id == id)
+    }
+
+    /// The filter that the user holds. `None` for something else.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins provide.
+    pub fn held_filter(&self, extensions: &Extensions) -> Option<SculptFilterKind> {
+        match self.held {
+            Held::Filter => self.filter.kind(extensions),
+            Held::Brush | Held::Area(_) => None,
+        }
+    }
+
     /// The current brush, or `None` while no plugin has one.
     ///
     /// # Arguments

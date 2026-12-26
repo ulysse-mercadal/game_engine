@@ -1,10 +1,11 @@
-use crate::actions::Sculpt;
+use crate::actions::{Sculpt, Sculpted};
 use crate::change::ChangeSculpture;
 use crate::cursor::{Cursor, draw, draw_others};
+use crate::filter_view::Filtering;
 use crate::gesture::Gesture;
 use crate::guards::guards_of;
 use crate::sculptor::Sculptor;
-use crate::settings::{ALL_AT_ONCE, SculptSettings};
+use crate::settings::{ALL_AT_ONCE, Held, SculptSettings};
 use crate::size::BrushSize;
 use crate::target::Target;
 use crate::texture::{BrushImages, BrushTexture, Found, View, can_follow};
@@ -38,14 +39,16 @@ pub struct Sculpting {
     /// Where the button went down beside the surface, with the keys that were held. The stroke starts where the mouse
     /// meets it.
     waiting: Option<(Pos2, Modifiers)>,
-    /// The button that is down is for the brush.
-    is_held: bool,
+    /// The button that is down is for the brush or the filter.
+    pub is_held: bool,
     /// How hard the user pushes the pen, from 0 to 1. 1 for a mouse.
     pressure: f32,
     /// The part of the view that the user is drawing.
     pub gesture: Option<Gesture>,
-    /// How many strokes were started.
-    count: u32,
+    /// The filter that the user makes stronger.
+    pub filtering: Option<Filtering>,
+    /// How many strokes and filters were started.
+    pub count: u32,
 }
 
 /// A stroke that goes on.
@@ -80,7 +83,12 @@ struct Active {
 impl Sculpting {
     /// Whether the user is in the middle of a stroke, or of drawing a part of the view.
     pub fn is_busy(&self) -> bool {
-        self.stroke.is_some() || self.gesture.is_some()
+        self.is_moving() || self.gesture.is_some()
+    }
+
+    /// Whether the surface is not the one of the mesh for now.
+    fn is_moving(&self) -> bool {
+        self.stroke.is_some() || self.filtering.is_some()
     }
 
     /// Forgets a stroke that cannot go on, such as when nothing is selected anymore. Returns whether there was one.
@@ -88,7 +96,8 @@ impl Sculpting {
         self.is_held = false;
         self.waiting = None;
         self.gesture = None;
-        self.stroke.take().is_some()
+        let is_filtering = self.filtering.take().is_some();
+        self.stroke.take().is_some() || is_filtering
     }
 }
 
@@ -113,15 +122,20 @@ impl Hand<'_, '_> {
         let shown = SculptObject(Some(self.target.object));
         self.ctx.commands.hold(shown);
         self.check_stroke(ui);
-        let is_ready = self.sculpting.stroke.is_some() || self.follow_mesh();
+        self.check_filter(ui);
+        let is_ready = self.sculpting.is_moving() || self.follow_mesh();
         self.take_tools(ui);
-        if let Some(tool) = self.settings.area.held(self.ctx.extensions) {
+        if let Some(tool) = self.settings.held_area(self.ctx.extensions) {
             if !is_ready {
                 ui.ctx().request_repaint();
             }
             return self.draw_area(ui, &tool);
         }
         self.sculpting.gesture = None;
+        let filter = self.settings.held_filter(self.ctx.extensions);
+        if let Some(filter) = filter.filter(|_| is_ready) {
+            return self.draw_filter(ui, &filter);
+        }
         if !is_ready {
             self.sculpting.waiting = None;
             if self.ctx.view.hover_pos().is_some() {
@@ -164,13 +178,16 @@ impl Hand<'_, '_> {
         if self.ctx.view.hover_pos().is_none() || is_busy {
             return;
         }
-        let area = &mut self.settings.area;
+        let settings = &mut *self.settings;
         for tool in area_tools(self.ctx.extensions) {
             let is_pressed = |key: Key| is_pressed(ui, Modifiers::NONE, key);
             if tool.key.is_some_and(is_pressed) {
-                let is_held = area.tool.as_deref() == Some(tool.id);
-                area.tool = (!is_held).then(|| tool.id.to_owned());
-                area.shape = tool.shapes[0];
+                let tool_held = Held::Area(tool.id.to_owned());
+                settings.held = match settings.held == tool_held {
+                    true => Held::Brush,
+                    false => tool_held,
+                };
+                settings.area.shape = tool.shapes[0];
             }
         }
     }
@@ -668,7 +685,12 @@ impl Hand<'_, '_> {
         let Some(active) = self.sculpting.stroke.take() else {
             return;
         };
-        if let Some(sculpted) = self.sculptor.keep(&active.action) {
+        if let Some([before, after]) = self.sculptor.keep() {
+            let sculpted = Sculpted {
+                action: active.action.clone(),
+                before,
+                after,
+            };
             sculpted.give(self.ctx.session);
             self.ctx.commands.act_late(&active.action);
         }

@@ -1,0 +1,35 @@
+use editor_api::ui_kit::Icon;
+use engine_api::Extensions;
+use sculpt_types::{FilterEffect, FilterWay};
+
+engine_api::extension_point! {
+    /// What changes the shape of a whole sculpture, as much as the user moves the mouse.
+    pub SculptFilters("sculpt.filters"): SculptFilterKind
+}
+
+/// A change of a whole surface that is more or less strong, such as smoothing it.
+#[derive(Clone, Copy, Debug)]
+pub struct SculptFilterKind {
+    /// A stable name, prefixed by the plugin.
+    pub id: &'static str,
+    pub label: &'static str,
+    /// What it does, in a few words.
+    pub help: &'static str,
+    pub icon: Icon,
+    /// The one with the smallest number comes first.
+    pub order: i32,
+    pub way: FilterWay,
+    pub effect: FilterEffect,
+}
+
+/// Every filter, the first one to show first.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins provide.
+pub fn sculpt_filters(extensions: &Extensions) -> Vec<SculptFilterKind> {
+    let all = extensions.get::<SculptFilters>();
+    let mut all: Vec<_> = all.filter_map(|filter| filter.call(|it| *it)).collect();
+    all.sort_by_key(|it| (it.order, it.id));
+    all
+}
