@@ -1,6 +1,10 @@
 use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings};
+use crate::stroke_panel::{
+    measure_fields, pen_fields, pen_summary, radius_field, trail_fields, trail_summary,
+};
 use crate::target::{Missing, Target};
+use crate::trail::Method;
 use editor_api::egui::{Pos2, ScrollArea, Sense, Shape, Stroke, Ui, vec2};
 use editor_api::ui_kit::{
     Block, Button, ButtonKind, Icon, Number, Property, Theme, axis_toggles, caption, check_row,
@@ -9,7 +13,7 @@ use editor_api::ui_kit::{
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
 use modeling_editor_types::MakeMeshEditable;
-use paint_editor_types::{FalloffShape, RADIUS, falloffs};
+use paint_editor_types::{FalloffShape, falloffs};
 use sculpt_editor_types::{OwnUnit, PlaneUse, SculptBrushKind};
 use sculpt_types::{Footprint, Reach};
 
@@ -47,6 +51,19 @@ impl Panel for BrushPanel {
                 }
                 border_fields(ui, &kind, own);
             });
+            if kind.reach != Reach::Start {
+                let own = settings.of_mut(&kind);
+                let summary = pen_summary(&kind, own);
+                let block = Block::new(id.with("pen"), Icon::Pen, tr("Pressure of the pen"));
+                block
+                    .closed(&summary)
+                    .show(ui, |ui| pen_fields(ui, &kind, own));
+                let summary = trail_summary(&kind, own);
+                let block = Block::new(id.with("stroke"), Icon::Smear, tr("Stroke"));
+                block
+                    .closed(&summary)
+                    .show(ui, |ui| trail_fields(ui, &kind, own));
+            }
             if !kind.own.is_empty() {
                 Block::new(id.with("own"), Icon::Options, tr("Only this brush")).show(ui, |ui| {
                     own_fields(ui, &kind, settings.of_mut(&kind));
@@ -98,21 +115,10 @@ fn missing_field(ui: &mut Ui, ctx: &mut PanelContext, missing: Missing) {
 /// * `kind` - The brush.
 /// * `settings` - What the user chose.
 fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettings) {
-    let size = Number {
-        range: f64::from(*RADIUS.start())..=f64::from(*RADIUS.end()),
-        decimals: 0,
-        speed: 1.0,
-        unit: "px",
-        ..Number::default()
-    };
-    let spacing = Number {
-        range: 1.0..=100.0,
-        decimals: 0,
-        speed: 0.5,
-        unit: "%",
-        ..Number::default()
-    };
-    number_field(ui, tr("Radius"), &mut settings.radius, &size);
+    let has_size = settings.of(kind).trail.method != Method::Anchored;
+    if has_size {
+        radius_field(ui, kind, settings);
+    }
     let own = settings.of_mut(kind);
     number_field(ui, tr("Strength"), &mut own.strength, &level());
     if let Some(ways) = kind.ways {
@@ -124,10 +130,8 @@ fn brush_fields(ui: &mut Ui, kind: &SculptBrushKind, settings: &mut SculptSettin
         }
     }
     number_field(ui, tr("Smoothing"), &mut own.smoothing, &level());
-    if kind.reach != Reach::Start {
-        let mut percent = own.spacing * 100.0;
-        number_field(ui, tr("Spacing"), &mut percent, &spacing);
-        own.spacing = percent / 100.0;
+    if has_size {
+        measure_fields(ui, kind, settings);
     }
 }
 

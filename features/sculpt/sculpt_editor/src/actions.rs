@@ -1,5 +1,6 @@
 //! What the user and AIs can do to sculpt.
 
+use crate::cursor::Cursor;
 use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings};
 use crate::target::{Space, Target};
@@ -14,7 +15,7 @@ use engine_api::{ResourceMap, Task};
 use glam::Vec3;
 use paint_editor_types::falloffs;
 use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
-use sculpt_types::{DabPlace, SculptBrush, SculptPlane, SculptStroke, SculptSurface};
+use sculpt_types::{DabPlace, PenUse, SculptBrush, SculptPlane, SculptStroke, SculptSurface};
 use std::sync::Arc;
 
 /// Adds all of them.
@@ -53,6 +54,10 @@ pub struct Sculpt {
     pub radius: f32,
     /// The same for each point, in order, if it changes along the stroke. The last ones take the radius.
     pub radii: Vec<f32>,
+    /// How hard the user pushed a pen at each point, from 0 to 1, in order. The last ones take 1, as a mouse does.
+    pub pressures: Vec<f32>,
+    /// What gets weaker with these pressures. Without it, what the user chose for this brush.
+    pub pen: Option<PenUse>,
     /// Where the user looks from, in the world. What they do not see then counts less.
     pub eye: Option<Vec3>,
     /// How much it does at its center, or what the user chose for this brush.
@@ -60,6 +65,9 @@ pub struct Sculpt {
     /// Between two points, as a part of the width of the brush: each one does less if they are closer. Without it, what
     /// the user chose for this brush.
     pub spacing: Option<f32>,
+    /// Goes on from what the stroke just did when it comes back to the same place, so that the relief gets wider. Only for
+    /// most of the brushes that add volume. Without it, what the user chose for this brush.
+    pub builds_up: Option<bool>,
     /// Does the opposite: digs instead of raising. Without it, what the user chose for this brush: the ones that make
     /// creases dig.
     pub is_inverted: Option<bool>,
@@ -101,9 +109,12 @@ impl Default for Sculpt {
             points: Vec::new(),
             radius: 0.1,
             radii: Vec::new(),
+            pressures: Vec::new(),
+            pen: None,
             eye: None,
             strength: None,
             spacing: None,
+            builds_up: None,
             is_inverted: None,
             falloff: None,
             hardness: None,
@@ -141,6 +152,8 @@ impl Sculpt {
             brush: kind.id.to_owned(),
             strength: Some(settings.strength),
             spacing: Some(settings.spacing),
+            builds_up: Some(settings.builds_up),
+            pen: Some(settings.pen),
             is_inverted: Some(settings.is_inverted),
             hardness: Some(settings.hardness),
             smoothing: Some(settings.smoothing),
@@ -153,6 +166,29 @@ impl Sculpt {
             mirror_z,
             ..Self::default()
         }
+    }
+
+    /// Goes to another point.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursor` - Where the brush is.
+    /// * `pressure` - How hard the user pushes the pen.
+    pub fn go_to(&mut self, cursor: &Cursor, pressure: f32) {
+        self.points.push(cursor.center);
+        self.radii.push(cursor.radius);
+        self.pressures.push(pressure);
+    }
+
+    /// Forgets the last points.
+    ///
+    /// # Arguments
+    ///
+    /// * `count` - How many are left.
+    pub fn go_back(&mut self, count: usize) {
+        self.points.truncate(count);
+        self.radii.truncate(count);
+        self.pressures.truncate(count);
     }
 
     /// Where the brush is at one of the points, in the world.
@@ -169,6 +205,10 @@ impl Sculpt {
             drag: center - self.points[0],
             turn: self.turn,
             view: self.eye.map_or(Vec3::ZERO, |eye| eye - center),
+            pressure: self
+                .pressures
+                .get(index)
+                .map_or(1.0, |it| it.clamp(0.0, 1.0)),
         }
     }
 
@@ -184,6 +224,8 @@ impl Sculpt {
         let mut settings = settings.unwrap_or_default().of(kind);
         settings.strength = self.strength.unwrap_or(settings.strength);
         settings.spacing = self.spacing.unwrap_or(settings.spacing);
+        settings.builds_up = self.builds_up.unwrap_or(settings.builds_up);
+        settings.pen = self.pen.unwrap_or(settings.pen);
         settings.falloff = self.falloff.clone().unwrap_or(settings.falloff);
         settings.is_inverted = self.is_inverted.unwrap_or(settings.is_inverted);
         settings.hardness = self.hardness.unwrap_or(settings.hardness);
