@@ -41,7 +41,6 @@ use editor_api::{
 use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
-use last_operation::OperationPanel;
 use modeling_editor_types::{
     MODELING, MenuActions, MeshTools, ModifierBindings, ModifierLooks, OperationLooks,
 };
@@ -55,7 +54,6 @@ use toolbar::EditModes;
 use tools_panel::ToolsPanel;
 
 const TOOLS: &str = "modeling.tools";
-const OPERATION: &str = "modeling.operation";
 const TOOL: &str = "modeling.tool";
 const MODIFIERS: &str = "modeling.modifiers";
 
@@ -77,7 +75,6 @@ impl EditorPlugin for ModelingEditor {
         modifier_actions::register(registrar);
         registrar.workspace(workspace());
         registrar.workspace_panel(TOOLS, ToolsPanel);
-        registrar.workspace_panel(OPERATION, OperationPanel::default());
         registrar.workspace_panel(TOOL, ToolPanel::default());
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);
         registrar.extension_point::<OperationLooks>();

@@ -55,7 +55,7 @@ fn held_tool(ui: &mut Ui, ctx: &mut PanelContext) {
     let Some(tool) = found.next().or(tools.first()) else {
         return;
     };
-    let does = tool.operation(ctx.world, ctx.extensions, ctx.session);
+    let does = tool.operation(ctx.extensions, ctx.session);
     let does = does.filter(|_| work_on == WorkOn::Mesh || tool.look.draws_shapes);
     let (label, icon) = match &does {
         Some((shape, _)) if tool.look.draws_shapes => (
@@ -136,12 +136,13 @@ fn selection(ui: &mut Ui, ctx: &mut PanelContext, own: OwnTool) -> bool {
     let effects = Mode::effects(own);
     if !effects.is_empty() {
         let label = tr("Effect");
+        let effect = state.effects.get(&own).copied().unwrap_or_default();
         let names: Vec<_> = effects.iter().map(|(_, name)| tr(name)).collect();
-        let current = effects.iter().position(|(mode, _)| *mode == state.effect);
+        let current = effects.iter().position(|(mode, _)| *mode == effect);
         let current = names[current.unwrap_or(0)];
         let field = |ui: &mut Ui| choice(ui, label, Some(current), &names);
         if let (Some(chosen), _) = Property::new(label).show(ui, field) {
-            state.effect = effects[chosen].0;
+            state.effects.insert(own, effects[chosen].0);
         }
     }
     if own == OwnTool::Circle {

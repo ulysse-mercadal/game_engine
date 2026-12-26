@@ -133,7 +133,7 @@ impl Adding<'_> {
             ui,
             tr(match place {
                 AddPlace::Center => {
-                    "The mesh is there at once. Its settings are in \"Last operation\"."
+                    "The mesh is there at once. Its settings are in the panel \"Tool\"."
                 }
                 AddPlace::Mouse => "Choose a type, then draw its base and its height in the view.",
             }),

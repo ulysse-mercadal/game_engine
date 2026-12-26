@@ -1,7 +1,7 @@
 //! The tools of the view, and the one that the user holds.
 
 use crate::keys;
-use crate::operations::{Choice, choices};
+use crate::operations::{Choice, choices, look};
 use crate::own_tool::OwnTool;
 use crate::pick::Picker;
 use crate::state::{Edited, Modeling};
@@ -111,26 +111,22 @@ impl Tool {
     ///
     /// # Arguments
     ///
-    /// * `world` - The scene, which has the operations.
     /// * `extensions` - What the plugins bring to the editor.
     /// * `session` - What has the choices, and the shape that the user draws.
     pub fn operation(
         &self,
-        world: WorldView,
         extensions: &Extensions,
         session: &mut ResourceMap,
     ) -> Option<(Choice, &'static str)> {
-        let shape = session
-            .get::<ShapeToDraw>()
-            .filter(|_| self.look.draws_shapes);
+        let shape = session.get::<ShapeToDraw>();
+        let shape = shape.filter(|_| self.look.draws_shapes);
         let (choice, id) = match (&self.kind, shape) {
             (Kind::Operation(choice), _) => ((**choice).clone(), self.look.id),
             (_, Some(shape)) => {
-                let is_shape = |choice: &Choice| {
-                    choice.look.id() == shape.kind && choice.entry.menu == Some(&ADD)
-                };
-                let choice = choices(world, extensions).into_iter().find(is_shape)?;
-                (choice, shape.kind)
+                let look = look(extensions, shape.kind)?;
+                let mut entries = look.entries.iter();
+                let entry = entries.find(|entry| entry.menu == Some(&ADD))?.clone();
+                (Choice { look, entry }, shape.kind)
             }
             _ => (Choice::of_tool(extensions, &self.look)?, self.look.id),
         };
@@ -205,11 +201,14 @@ pub fn use_tools(
     }
     hold(ctx.extensions, ctx.session, held);
     state.own_tool = OwnTool::Select;
+    let own = tool.and_then(Tool::own);
+    let effect = own.and_then(|own| state.effects.get(&own));
+    state.effect = effect.copied().unwrap_or_default();
     state.held_operation = None;
     match tool.map(|tool| &tool.kind) {
         Some(Kind::Own(own)) => state.own_tool = *own,
         Some(Kind::Operation(_)) => {
-            let does = tool.and_then(|it| it.operation(ctx.world, ctx.extensions, ctx.session));
+            let does = tool.and_then(|it| it.operation(ctx.extensions, ctx.session));
             state.held_operation = does.map(|(choice, _)| choice);
         }
         Some(Kind::Plugin) | None => {}

@@ -273,7 +273,7 @@ fn start_circle(ui: &Ui, ctx: &ToolContext, state: &mut Modeling) {
         state.area = Some(Area::Brush {
             radius: state.circle,
             stroke: None,
-            held: Some(ui.input(|input| Mode::of_circle(input, state.effect))),
+            held: Some(ui.input(|input| Mode::of_box(input, state.effect))),
         });
     }
 }

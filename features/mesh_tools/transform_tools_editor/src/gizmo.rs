@@ -55,10 +55,9 @@ impl MeshTool for GizmoTool {
         };
         let look = MeshToolLook::new(id, label, icon, &sections::TRANSFORM, order).selects();
         match self {
-            Self::Move => look.does("mesh.move", &["offset"]),
+            Self::Move | Self::All => look.does("mesh.move", &["offset"]),
             Self::Rotate => look.does("mesh.rotate", &["angle", "axis", "center", "stretch"]),
             Self::Resize => look.does("mesh.resize", &["factors", "center"]),
-            Self::All => look,
         }
     }
 

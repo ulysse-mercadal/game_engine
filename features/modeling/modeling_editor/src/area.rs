@@ -88,18 +88,6 @@ impl Mode {
         }
     }
 
-    /// What a circle does when the user presses the button of the mouse.
-    ///
-    /// # Arguments
-    ///
-    /// * `input` - What the user does.
-    /// * `effect` - What it does without keys, if a circle can.
-    pub fn of_circle(input: &InputState, effect: Self) -> Self {
-        let can = |(known, _): &(Self, &str)| *known == effect;
-        let can = Self::effects(OwnTool::Circle).iter().any(can);
-        Self::of_box(input, if can { effect } else { Self::Replace })
-    }
-
     /// For a drag with the right button and these keys. `None` if it is not a lasso.
     ///
     /// # Arguments

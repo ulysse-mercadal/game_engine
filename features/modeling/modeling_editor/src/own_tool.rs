@@ -6,7 +6,7 @@ use modeling_editor_types::{MeshToolLook, WorkOn, sections};
 const BY_CLICK: &str = "By click";
 
 /// A tool of the workspace.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OwnTool {
     /// A click selects, and a drag draws a box. It is what the user has without a tool.
     Select,
@@ -58,9 +58,9 @@ impl OwnTool {
         match self {
             Self::Select => None,
             Self::Grab => Some("Click to select, or drag something to move it."),
-            Self::Circle => {
-                Some("Drag to select: Shift adds, Ctrl removes. The wheel changes the size.")
-            }
+            Self::Circle => Some(
+                "Drag to select: Shift adds, Ctrl removes. The wheel changes the size meanwhile.",
+            ),
             Self::Lasso => Some("Drag around what to select: Shift adds, Ctrl removes."),
             Self::Cursor => {
                 Some("Click to place the cursor. Shift and a right click do it without the tool.")
