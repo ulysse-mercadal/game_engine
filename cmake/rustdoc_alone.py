@@ -2,7 +2,8 @@
 """Runs rustdoc with a folder for each crate, for a check of the documentation that nobody reads.
 
 All crates usually go to the same folder. Each one then waits for the others, and writes the search
-index of all of them again, which takes most of the time when there are many.
+index of all of them again, which takes most of the time when there are many. Here a crate goes to
+`<output>/<crate>/<crate>`.
 
 The real rustdoc is in the environment variable ENGINE_RUSTDOC.
 """
@@ -21,7 +22,15 @@ def alone(arguments):
     crate = arguments[arguments.index("--crate-name") + 1]
     output = arguments.index("-o") + 1
     folder = os.path.join(arguments[output], crate)
+    leave_page(folder)
     return [*arguments[:output], folder, *arguments[output + 1 :]]
+
+
+def leave_page(folder):
+    """Puts an empty page where Cargo looks for the one of the crate, or it would always start again."""
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "index.html"), "w", encoding="utf-8"):
+        pass
 
 
 rustdoc = os.environ["ENGINE_RUSTDOC"]

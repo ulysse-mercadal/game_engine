@@ -67,6 +67,7 @@ list(JOIN ENGINE_RUSTFLAGS "${SEPARATOR}" ENGINE_RUSTFLAGS)
 # Windows cannot run the script, and takes longer.
 if(UNIX)
     find_program(RUSTDOC_EXECUTABLE rustdoc HINTS "${CARGO_BIN_DIR}" REQUIRED)
+    find_program(PYTHON_EXECUTABLE python3 REQUIRED)
     set(RUSTDOC_ALONE
         "RUSTDOC=${CMAKE_CURRENT_LIST_DIR}/rustdoc_alone.py"
         "ENGINE_RUSTDOC=${RUSTDOC_EXECUTABLE}")
