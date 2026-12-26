@@ -3,12 +3,16 @@ use crate::settings::{BrushSettings, SculptSettings};
 use crate::stroke_panel::{
     measure_fields, pen_fields, pen_summary, radius_field, trail_fields, trail_summary,
 };
+use crate::symmetry_panel;
 use crate::target::{Missing, Target};
+use crate::texture::BrushImages;
+use crate::texture_panel;
 use crate::trail::Method;
+use asset_editor_types::FileChoices;
 use editor_api::egui::{Pos2, ScrollArea, Sense, Shape, Stroke, Ui, vec2};
 use editor_api::ui_kit::{
-    Block, Button, ButtonKind, Icon, Number, Property, Theme, axis_toggles, caption, check_row,
-    choice, number, segments, tr,
+    Block, Button, ButtonKind, Icon, Number, Property, Theme, caption, check_row, choice, number,
+    segments, tr,
 };
 use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
@@ -37,6 +41,11 @@ impl Panel for BrushPanel {
         let Some(kind) = settings.kind(ctx.extensions) else {
             return caption(ui, tr("No plugin has a brush."));
         };
+        let image = settings.of(&kind).texture.image;
+        let files = FileChoices::read(ui, ctx, [&*image]);
+        let images = ctx.session.get_or_default::<BrushImages>();
+        let is_broken = images.find(ctx.world, &image).is_broken();
+        let settings = ctx.session.get_or_default::<SculptSettings>();
         ScrollArea::vertical().show(ui, |ui| {
             let id = ui.scope_id();
             let title = tr(kind.label);
@@ -64,6 +73,15 @@ impl Panel for BrushPanel {
                     .closed(&summary)
                     .show(ui, |ui| trail_fields(ui, &kind, own));
             }
+            let own = settings.of_mut(&kind);
+            let summary = texture_panel::summary(&own.texture);
+            let block = Block::new(id.with("texture"), Icon::Texture, tr("Brush texture"));
+            block.closed(&summary).show(ui, |ui| {
+                texture_panel::fields(ui, &kind, &files, own);
+                if is_broken {
+                    caption(ui, tr("The image cannot be read."));
+                }
+            });
             if !kind.own.is_empty() {
                 Block::new(id.with("own"), Icon::Options, tr("Only this brush")).show(ui, |ui| {
                     own_fields(ui, &kind, settings.of_mut(&kind));
@@ -76,8 +94,10 @@ impl Panel for BrushPanel {
                     plane::fields(ui, &kind, &mut settings.of_mut(&kind).plane);
                 });
             }
-            Block::new(id.with("symmetry"), Icon::Symmetry, tr("Symmetry")).show(ui, |ui| {
-                symmetry_field(ui, &mut settings.symmetry);
+            let summary = symmetry_panel::summary(&settings.symmetry);
+            let block = Block::new(id.with("symmetry"), Icon::Symmetry, tr("Symmetry"));
+            block.closed(&summary).show(ui, |ui| {
+                symmetry_panel::fields(ui, &mut settings.symmetry);
             });
         });
     }
@@ -231,20 +251,6 @@ fn curve(ui: &mut Ui, shape: &FalloffShape) {
     let line = Stroke::new(1.5, theme.green_text);
     ui.painter().add(Shape::line(points.collect(), line));
     ui.add_space(4.0);
-}
-
-/// The axes that have two sides.
-///
-/// # Arguments
-///
-/// * `ui` - What draws it.
-/// * `symmetry` - Whether each one has.
-fn symmetry_field(ui: &mut Ui, symmetry: &mut [bool; 3]) {
-    let label = tr("Mirror");
-    let field = |ui: &mut Ui| axis_toggles(ui, label, symmetry.map(Some));
-    if let Some(axis) = Property::new(label).show(ui, field).0 {
-        symmetry[axis] = !symmetry[axis];
-    }
 }
 
 /// A number from 0 to 1.

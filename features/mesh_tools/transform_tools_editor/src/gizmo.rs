@@ -1,9 +1,12 @@
+use crate::lessons;
 use crate::selected::{Known, Selected};
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
+use glam::Vec3;
 use modeling_editor_types::{
-    Gizmo, MeshTool, MeshToolContext, MeshToolLook, ToolStep, on_screen, sections, use_handles,
+    Gizmo, Handle, MeshTool, MeshToolContext, MeshToolLook, ToolStep, on_screen, sections,
+    use_handles,
 };
 use scene_editor_types::ToolSettings;
 
@@ -27,20 +30,6 @@ impl GizmoTool {
             Self::All => None,
         }
     }
-
-    /// How to use it, in English.
-    fn help(self) -> &'static str {
-        match self {
-            Self::Move => "Drag an arrow to move along an axis, or the center to go anywhere.",
-            Self::Rotate => {
-                "Drag a circle to turn around an axis, or the large one to turn in the view."
-            }
-            Self::Resize => {
-                "Drag a point to resize along an axis, or the circle to resize everything."
-            }
-            Self::All => "Arrows move, circles turn, points resize along an axis.",
-        }
-    }
 }
 
 impl MeshTool for GizmoTool {
@@ -57,6 +46,20 @@ impl MeshTool for GizmoTool {
             Self::Rotate => look.does("mesh.rotate", &["angle", "axis", "center", "stretch"]),
             Self::Resize => look.does("mesh.resize", &["factors", "center"]),
         }
+        .taught_by(match self {
+            Self::Move => lessons::MOVE,
+            Self::Rotate => lessons::ROTATE,
+            Self::Resize => lessons::RESIZE,
+            Self::All => lessons::ALL,
+        })
+    }
+
+    fn handles(&self, gizmo: &Gizmo, _: [Vec3; 2]) -> Vec<Handle> {
+        let mut handles = gizmo.handles_of(self.operation());
+        if *self == Self::Move {
+            handles.push(gizmo.middle());
+        }
+        handles
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -64,7 +67,6 @@ impl MeshTool for GizmoTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        ctx.hint(ui, tr(self.look().label), tr(self.help()));
         let is_local = ctx.tool.session.get_or_default::<ToolSettings>().is_local;
         let Some(selected) = Selected::of(ctx) else {
             return ToolStep::Waits;
@@ -80,10 +82,7 @@ impl MeshTool for GizmoTool {
             is_local,
             grows_local: is_local || ctx.edited.is_none(),
         };
-        let mut handles = gizmo.handles_of(self.operation());
-        if *self == Self::Move {
-            handles.push(gizmo.middle());
-        }
+        let handles = self.handles(&gizmo, [selected.center; 2]);
         use_handles(ui, ctx, &handles)
     }
 }

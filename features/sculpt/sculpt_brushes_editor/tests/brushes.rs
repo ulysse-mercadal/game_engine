@@ -3,7 +3,9 @@ use glam::Vec3;
 use mesh_testing::grid;
 use sculpt_brushes_editor::brushes;
 use sculpt_editor_types::{OwnUnit, SculptBrushKind};
-use sculpt_types::{DabPlace, PenUse, Reach, SculptBrush, SculptStroke, SculptSurface};
+use sculpt_types::{
+    DabPlace, PenUse, Reach, SculptBrush, SculptStroke, SculptSurface, SculptSymmetry,
+};
 
 /// How large the brushes are.
 const RADIUS: f32 = 4.0;
@@ -47,7 +49,7 @@ fn held(kind: &SculptBrushKind, strength: f32) -> SculptBrush {
         reads_start: kind.reads_start,
         builds_up: kind.defaults.builds_up || !kind.can_build_up,
         pen: PenUse::default(),
-        symmetry: [false; 3],
+        symmetry: SculptSymmetry::NONE,
     }
 }
 
@@ -124,6 +126,18 @@ fn heights(id: &str, strength: f32) -> [f32; 2] {
     ]
 }
 
+/// A symmetry that only mirrors.
+///
+/// # Arguments
+///
+/// * `axes` - Along which axes.
+fn mirror(axes: [bool; 3]) -> SculptSymmetry {
+    SculptSymmetry {
+        mirror: axes,
+        ..SculptSymmetry::NONE
+    }
+}
+
 #[test]
 fn every_brush_changes_what_it_touches_and_nothing_else() {
     let mesh = ground(0.6);
@@ -150,7 +164,7 @@ fn every_brush_has_a_symmetry() {
     let mesh = grid_around(24);
     for kind in brushes() {
         let brush = SculptBrush {
-            symmetry: [true, false, false],
+            symmetry: mirror([true, false, false]),
             ..held(&kind, 0.5)
         };
         let sculpted = stroke(&mesh, brush);
@@ -220,6 +234,29 @@ fn a_layer_does_not_go_above_its_height() {
     assert!(
         (height * 0.5..=height * 1.001).contains(&highest),
         "{highest}"
+    );
+}
+
+#[test]
+fn a_layer_keeps_its_height_along_a_locked_axis() {
+    let mut mesh = ground(0.0);
+    for position in mesh.positions_mut() {
+        position.y = position.x * 3.0;
+    }
+    let brush = SculptBrush {
+        symmetry: SculptSymmetry {
+            locked: [true, false, false],
+            ..SculptSymmetry::NONE
+        },
+        ..held(&kind("sculpt.layer"), 1.0)
+    };
+    let once = moves(&mesh, &stroke(&mesh, brush));
+    let highest = once.iter().map(|it| it.y.abs()).fold(0.0, f32::max);
+    let expected = brush.own[0] / 10_f32.sqrt();
+    assert!(once.iter().all(|it| it.x == 0.0));
+    assert!(
+        (expected * 0.3..=expected * 1.001).contains(&highest),
+        "{highest}, not {expected}"
     );
 }
 

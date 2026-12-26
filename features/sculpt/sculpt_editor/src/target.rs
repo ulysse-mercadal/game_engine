@@ -6,7 +6,7 @@ use engine_api::ecs::Entity;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Ray;
 use scene_types::{DrawnMeshes, GlobalTransform, MeshInstance};
-use sculpt_types::DabPlace;
+use sculpt_types::{DabPlace, SculptSymmetry};
 use std::sync::Arc;
 
 /// The mesh that the user sculpts.
@@ -126,6 +126,24 @@ impl Space {
         length / self.scale
     }
 
+    /// The same symmetry in the mesh. An object can be larger along an axis than along another one.
+    ///
+    /// # Arguments
+    ///
+    /// * `symmetry` - The one that the user chose, in meters.
+    pub fn symmetry(&self, symmetry: SculptSymmetry) -> SculptSymmetry {
+        SculptSymmetry {
+            distance: symmetry.distance / self.meters(),
+            ..symmetry
+        }
+    }
+
+    /// How many meters a length of 1 along each axis of the mesh is.
+    pub fn meters(&self) -> Vec3 {
+        let axes = Vec3::AXES.map(|axis| self.to_world.transform_vector3(axis).length());
+        Vec3::from(axes)
+    }
+
     /// The same place of a brush in the mesh.
     ///
     /// # Arguments
@@ -142,5 +160,21 @@ impl Space {
             view: turned(place.view).normalize_or_zero(),
             pressure: place.pressure,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_repeated_is_as_far_along_each_axis_of_a_stretched_object() {
+        let sizes = Vec3::new(2.0, 1.0, 0.5);
+        let space = Space::new(Affine3A::from_scale(sizes)).unwrap();
+        let chosen = SculptSymmetry {
+            distance: Vec3::new(1.0, 2.0, 3.0),
+            ..SculptSymmetry::NONE
+        };
+        assert_eq!(space.symmetry(chosen).distance * sizes, chosen.distance);
     }
 }

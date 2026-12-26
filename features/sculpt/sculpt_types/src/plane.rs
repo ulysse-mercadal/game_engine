@@ -1,7 +1,7 @@
 use crate::dab::DabPlace;
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
-use glam::Vec3;
+use glam::{Mat3, Vec3};
 
 /// How a brush finds the plane that it pushes the surface to, and along which it does everything else.
 #[derive(Reflect, Clone, Copy, Debug, PartialEq)]
@@ -73,22 +73,22 @@ impl SculptPlane {
     ///
     /// * `below` - The one of the surface.
     /// * `place` - Where the brush is.
-    /// * `side` - 1 or -1 for each axis.
+    /// * `turn` - How the side of the symmetry is turned.
     /// * `planes` - Those of the times before. It gets this one.
     pub(crate) fn follow(
         &self,
         below: [Vec3; 2],
         place: &DabPlace,
-        side: Vec3,
+        turn: Mat3,
         planes: &mut Option<Planes>,
     ) -> [Vec3; 2] {
         let normal = match self.facing {
             Facing::Surface => below[0],
             Facing::View if place.view == Vec3::ZERO => below[0],
             Facing::View => place.view,
-            Facing::X => Vec3::X * side,
-            Facing::Y => Vec3::Y * side,
-            Facing::Z => Vec3::Z * side,
+            Facing::X => turn.x_axis,
+            Facing::Y => turn.y_axis,
+            Facing::Z => turn.z_axis,
         };
         let new = [normal, below[1]];
         let Planes { first, last } = planes.unwrap_or(Planes {
