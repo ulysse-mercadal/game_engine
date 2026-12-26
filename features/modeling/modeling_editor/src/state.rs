@@ -1,6 +1,8 @@
 use crate::area::Area;
 use crate::drag::Drag;
 use crate::object_drag::ObjectDrag;
+use crate::operations::Choice;
+use crate::own_tool::OwnTool;
 use crate::pick::Cage;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::WorldView;
@@ -26,6 +28,8 @@ pub struct Modeling {
     pub drag: Option<Drag>,
     pub object_drag: Option<ObjectDrag>,
     pub area: Option<Area>,
+    /// The radius of the circle that selects, on the screen.
+    pub circle: f32,
     /// The left button of the mouse is for a tool that a plugin brings, instead of selecting.
     pub has_tool: bool,
     /// The user is in the middle of something with this tool.
@@ -35,15 +39,18 @@ pub struct Modeling {
     /// The button of the mouse that ended something is not released yet.
     pub ignores_mouse: bool,
     pub cage: Cage,
-    /// The left button of the mouse puts the cursor somewhere, instead of selecting.
-    pub places_cursor: bool,
+    /// The button of the mouse went down while a menu was open: it only closes it.
+    pub closes_menu: bool,
+    /// The tool of the workspace that the user holds.
+    pub own_tool: OwnTool,
+    /// The operation that the user holds as a tool.
+    pub held_operation: Option<Choice>,
+    /// What the user drags follows the mouse once it is selected.
+    pub grabs: bool,
     /// The button of the mouse that was pressed for the cursor, until it is released.
     pub cursor_button: Option<PointerButton>,
     /// What to select once an operation is done.
     pub awaited: Option<Awaited>,
-    /// Where the buttons at the top of the view end, on the screen. They take several lines when it is
-    /// narrow.
-    pub bar_bottom: f32,
     /// Pixels in a point of the screen.
     pub scale: f32,
 }
@@ -57,15 +64,18 @@ impl Default for Modeling {
             drag: None,
             object_drag: None,
             area: None,
+            circle: 25.0,
             has_tool: false,
             is_tool_busy: false,
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),
-            places_cursor: false,
+            closes_menu: false,
+            own_tool: OwnTool::Select,
+            held_operation: None,
+            grabs: false,
             cursor_button: None,
             awaited: None,
-            bar_bottom: 0.0,
             scale: 1.0,
         }
     }

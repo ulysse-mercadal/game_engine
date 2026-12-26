@@ -1,4 +1,4 @@
-use crate::KeptSettings;
+use crate::{KeptSettings, MeshToolLook, WorkOn};
 use edit_mesh_types::Domain;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton};
 use editor_api::ui_kit::Icon;
@@ -60,6 +60,8 @@ pub struct OperationEntry {
     /// The operations to try in place of this one when its key is pressed again while the mouse moves.
     /// The first one that can be done starts.
     pub again: &'static [&'static str],
+    /// The tool that starts the operation where the user drags the mouse, if there is one.
+    pub tool: Option<MeshToolLook>,
 }
 
 /// What an operation works on, apart from the selection.
@@ -280,6 +282,7 @@ impl OperationEntry {
             given: Vec::new(),
             result: None,
             again: &[],
+            tool: None,
         }
     }
 
@@ -400,6 +403,18 @@ impl OperationEntry {
         self
     }
 
+    /// Also makes it a tool that the user holds: a click selects as without a tool, and a drag starts the
+    /// operation. Its keys are those of the entry.
+    ///
+    /// # Arguments
+    ///
+    /// * `look` - How the user finds the tool.
+    #[must_use]
+    pub fn held_as(mut self, look: MeshToolLook) -> Self {
+        self.tool = Some(look.only_on(WorkOn::Mesh).selects());
+        self
+    }
+
     /// See [`result`](Self::result).
     ///
     /// # Arguments
@@ -426,6 +441,8 @@ pub mod menus {
         KeyboardShortcut::new(modifiers, key)
     }
 
+    /// Shapes to start from. They are in the window that adds a mesh, not in the bar, and have a setting `at`
+    /// for where they go: `center`, `turn` in degrees, `scale` and `stretch`.
     pub const ADD: OperationMenu =
         OperationMenu::new("modeling.add", "Add", 0).opened_with(&[key(Modifiers::SHIFT, Key::A)]);
     /// What is done to whole objects.

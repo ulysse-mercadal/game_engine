@@ -70,6 +70,26 @@ impl Motion {
         }
     }
 
+    /// The same movement, from where the user pressed the mouse instead of where it is now.
+    ///
+    /// # Arguments
+    ///
+    /// * `pressed` - Where they pressed it.
+    /// * `projection` - How the view shows the world.
+    #[must_use]
+    pub fn started_at(mut self, pressed: Pos2, projection: &Projection) -> Self {
+        let moved = self.pointer - pressed;
+        self.start = pressed;
+        self.pointer = pressed;
+        self.move_by(moved, projection);
+        self
+    }
+
+    /// Whether it ends when the user releases the button of the mouse.
+    pub fn is_held(&self) -> bool {
+        self.is_held
+    }
+
     /// Forgets how the mouse moved, for the next part of an operation.
     ///
     /// # Arguments

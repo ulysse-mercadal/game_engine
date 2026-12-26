@@ -4,7 +4,9 @@ use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use editor_api::{FieldKind, FieldLook};
-use modeling_editor_types::{Given, OperationEntry, OperationLook, Target, menus};
+use modeling_editor_types::{
+    Given, MeshToolLook, OperationEntry, OperationLook, Target, menus, sections,
+};
 
 /// The setting that changes what is around the selection.
 pub const SPREAD: &str = "spread";
@@ -128,16 +130,33 @@ fn resize() -> OperationLook {
 }
 
 fn push() -> OperationLook {
-    let entry = mesh("Push along the normals").shortcut(Modifiers::ALT, Key::S);
+    let tool = MeshToolLook::new(
+        "mesh_operations.push",
+        "Along normals",
+        Icon::AlongNormals,
+        &sections::DEFORM,
+        50,
+    );
+    let entry = mesh("Push along the normals")
+        .shortcut(Modifiers::ALT, Key::S)
+        .held_as(tool);
     OperationLook::new("mesh.push_along_normals")
         .field(length("distance", "Distance"))
         .entry(entry.follows_mouse())
 }
 
 fn extrude() -> OperationLook {
+    let tool = MeshToolLook::new(
+        "mesh_operations.extrude",
+        "Extrude",
+        Icon::Extrude,
+        &sections::BUILD,
+        10,
+    );
+    let entry = mesh("Extrude").key(Key::E).held_as(tool);
     OperationLook::new("mesh.extrude")
         .field(length("offset", "Distance"))
-        .entry(mesh("Extrude").key(Key::E).follows_mouse())
+        .entry(entry.follows_mouse())
 }
 
 fn duplicate() -> OperationLook {
@@ -149,10 +168,19 @@ fn duplicate() -> OperationLook {
 
 fn smooth() -> OperationLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
+    let tool = MeshToolLook::new(
+        "mesh_operations.smooth",
+        "Smooth out",
+        Icon::Smooth,
+        &sections::DEFORM,
+        10,
+    );
+    let held = OperationEntry::hidden("Smooth the vertices").held_as(tool);
     OperationLook::new("mesh.smooth")
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
         .entry(OperationEntry::new("Smooth the vertices", &menus::VERTEX))
+        .entry(held.follows_mouse())
 }
 
 fn smooth_in_place() -> OperationLook {
@@ -223,12 +251,30 @@ fn bevel_vertices() -> OperationLook {
 }
 
 fn bevel_edges() -> OperationLook {
-    let entry = edge("Bevel edges").shortcut(Modifiers::COMMAND, Key::B);
+    let tool = MeshToolLook::new(
+        "mesh_operations.bevel",
+        "Chamfer",
+        Icon::Bevel,
+        &sections::BUILD,
+        30,
+    );
+    let entry = edge("Bevel edges")
+        .shortcut(Modifiers::COMMAND, Key::B)
+        .held_as(tool);
     bevel_fields(OperationLook::new("mesh.bevel_edges")).entry(entry.follows_mouse())
 }
 
 fn loop_cut() -> OperationLook {
-    let entry = edge("Loop cut").shortcut(Modifiers::COMMAND, Key::R);
+    let tool = MeshToolLook::new(
+        "mesh_operations.loop_cut",
+        "Loop",
+        Icon::LoopCut,
+        &sections::CUT,
+        10,
+    );
+    let entry = edge("Loop cut")
+        .shortcut(Modifiers::COMMAND, Key::R)
+        .held_as(tool);
     OperationLook::new("mesh.loop_cut")
         .field(FieldLook::new("edge", "Edge"))
         .field(FieldLook::new("cuts", "Cuts").limits(1.0, 500.0))
@@ -253,7 +299,14 @@ fn bridge() -> OperationLook {
 }
 
 fn inset() -> OperationLook {
-    let entry = face("Inset").key(Key::I);
+    let tool = MeshToolLook::new(
+        "mesh_operations.inset",
+        "Inset",
+        Icon::Inset,
+        &sections::BUILD,
+        20,
+    );
+    let entry = face("Inset").key(Key::I).held_as(tool);
     OperationLook::new("mesh.inset")
         .field(length("thickness", "Thickness").at_least(0.0))
         .field(length("depth", "Depth"))

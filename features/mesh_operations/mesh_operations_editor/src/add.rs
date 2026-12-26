@@ -2,49 +2,50 @@
 
 use crate::change::length;
 use editor_api::FieldLook;
+use editor_api::ui_kit::Icon;
 use modeling_editor_types::{OperationEntry, OperationLook, menus};
 
 /// How to show the operations that add a shape.
 pub fn looks() -> Vec<OperationLook> {
     let looks = vec![
-        shape("mesh.add_plane", "Plane").field(size()),
-        shape("mesh.add_cube", "Cube").field(size()),
-        shape("mesh.add_circle", "Circle")
+        shape("mesh.add_plane", "Plane", Icon::Plane).field(size()),
+        shape("mesh.add_cube", "Cube", Icon::Cube).field(size()),
+        shape("mesh.add_circle", "Circle", Icon::Circle)
             .field(radius("radius", "Radius"))
             .field(sides("vertices", "Vertices"))
             .field(FieldLook::new("is_filled", "Filled")),
-        shape("mesh.add_sphere", "Sphere")
+        shape("mesh.add_sphere", "Sphere", Icon::Sphere)
             .field(radius("radius", "Radius"))
             .field(sides("segments", "Segments"))
             .field(FieldLook::new("rings", "Rings").limits(2.0, 1000.0)),
-        shape("mesh.add_icosphere", "Icosphere")
+        shape("mesh.add_icosphere", "Icosphere", Icon::Icosphere)
             .field(radius("radius", "Radius"))
             .field(FieldLook::new("cuts", "Cuts").limits(0.0, 7.0)),
-        shape("mesh.add_round_cube", "Round cube")
+        shape("mesh.add_round_cube", "Round cube", Icon::RoundCube)
             .field(radius("radius", "Radius"))
             .field(FieldLook::new("segments", "Segments").limits(1.0, 200.0)),
-        shape("mesh.add_cylinder", "Cylinder")
+        shape("mesh.add_cylinder", "Cylinder", Icon::Cylinder)
             .field(radius("radius", "Radius"))
             .field(height())
             .field(sides("vertices", "Vertices")),
-        shape("mesh.add_cone", "Cone")
+        shape("mesh.add_cone", "Cone", Icon::Cone)
             .field(radius("radius", "Radius"))
             .field(radius("top_radius", "Radius at the top"))
             .field(height())
             .field(sides("vertices", "Vertices")),
-        shape("mesh.add_torus", "Torus")
+        shape("mesh.add_torus", "Torus", Icon::Torus)
             .field(radius("radius", "Radius"))
             .field(radius("thickness", "Thickness"))
             .field(sides("segments", "Segments"))
             .field(sides("sides", "Sides")),
-        shape("mesh.add_knot", "Knot")
+        shape("mesh.add_knot", "Knot", Icon::Knot)
             .field(radius("radius", "Radius"))
             .field(radius("thickness", "Thickness"))
             .field(FieldLook::new("turns", "Turns").limits(1.0, 20.0))
             .field(FieldLook::new("loops", "Loops").limits(1.0, 20.0))
             .field(sides("segments", "Segments"))
             .field(sides("sides", "Sides")),
-        shape("mesh.add_grid", "Grid")
+        shape("mesh.add_grid", "Grid", Icon::Grid)
             .field(size())
             .field(FieldLook::new("columns", "Columns").limits(1.0, 1000.0))
             .field(FieldLook::new("rows", "Rows").limits(1.0, 1000.0)),
@@ -58,8 +59,9 @@ pub fn looks() -> Vec<OperationLook> {
 ///
 /// * `operation` - The id of its settings.
 /// * `label` - What the user reads.
-fn shape(operation: &'static str, label: &'static str) -> OperationLook {
-    OperationLook::new(operation).entry(OperationEntry::new(label, &menus::ADD))
+/// * `icon` - The icon of the shape.
+fn shape(operation: &'static str, label: &'static str, icon: Icon) -> OperationLook {
+    OperationLook::new(operation).entry(OperationEntry::new(label, &menus::ADD).icon(icon))
 }
 
 /// Where a shape goes in the mesh.

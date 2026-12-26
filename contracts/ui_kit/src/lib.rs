@@ -33,7 +33,9 @@ mod toggles;
 mod tree;
 mod vector;
 
-pub use button::{Button, ButtonKind, TOOL_BUTTON, icon_button, tool_button, tool_toggle};
+pub use button::{
+    Button, ButtonKind, TOOL_BUTTON, icon_button, tool_button, tool_line, tool_toggle,
+};
 pub use check::{check_box, check_row};
 pub use choice::{choice, small_choice, tool_choice};
 pub use color::{ColorPair, PairChange, color, color_code};
@@ -43,7 +45,9 @@ pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};
 pub use language::{Language, add_texts, language, set_language, tr, tr_with};
 pub use list::{ItemAction, ListAction, ListItems, list_buttons, next_line};
-pub use menu::{Entry, context_menu, menu, menu_at, menu_at_pointer};
+pub use menu::{
+    Entry, context_menu, menu, menu_at, menu_at_pointer, window_at_pointer, window_below,
+};
 pub use number::{Edited, Number, number};
 pub use paint::{Truncated, line_text, line_top, text_width};
 pub use press::is_pressed_on;
@@ -52,8 +56,8 @@ pub use readings::{Reading, readings};
 pub use state::{badge, caption, empty_state, error_details, placeholder};
 pub use text::{Written, search, text, write_over};
 pub use theme::{Category, DARK, LIGHT, Theme, size, view};
-pub use tile::Tile;
-pub use toggles::axis_toggles;
+pub use tile::{Tile, icon_tile};
+pub use toggles::{axis_toggles, segments};
 pub use tree::{RowResponse, TreeRow};
 pub use vector::vector;
 

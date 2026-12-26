@@ -1,6 +1,7 @@
 //! The workspace where the user makes and changes meshes. What can be done to them comes from
 //! other plugins: operations and modifiers.
 
+mod add_mesh;
 mod area;
 mod cursor;
 mod cursor_tool;
@@ -22,10 +23,12 @@ mod objects;
 mod operation_panel;
 mod operations;
 mod outline;
+mod own_tool;
 mod pick;
 mod state;
 mod tool;
 mod toolbar;
+mod tools_panel;
 mod wires;
 
 use asset_editor_types::AssetKinds;
@@ -47,7 +50,9 @@ use scene_editor_types::{ViewMarks, ViewOverlay, ViewOverlays, ViewTools};
 use std::sync::Arc;
 use tool::ModelingTool;
 use toolbar::EditModes;
+use tools_panel::ToolsPanel;
 
+const TOOLS: &str = "modeling.tools";
 const OPERATION: &str = "modeling.operation";
 const MODIFIERS: &str = "modeling.modifiers";
 
@@ -68,6 +73,7 @@ impl EditorPlugin for ModelingEditor {
         mesh_actions::register(registrar);
         modifier_actions::register(registrar);
         registrar.workspace(workspace());
+        registrar.workspace_panel(TOOLS, ToolsPanel);
         registrar.workspace_panel(OPERATION, OperationPanel::default());
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);
         registrar.extension_point::<OperationLooks>();
@@ -97,10 +103,11 @@ fn workspace() -> Workspace {
         .with_own_tools()
         .with_common_actions()
         .panel("scene.viewport", Place::Center)
+        .panel(TOOLS, Place::Left)
         .panel("scene.hierarchy", Place::Left)
-        .split_panel(OPERATION, Place::Below("scene.hierarchy"), 0.45)
         .panel(MODIFIERS, Place::Right)
         .panel("inspector.entity", Place::Right)
+        .split_panel(OPERATION, Place::Below(MODIFIERS), 0.4)
 }
 
 /// The vertices, the edges and the faces of the mesh that the user edits.

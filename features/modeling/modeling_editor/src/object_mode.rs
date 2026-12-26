@@ -1,15 +1,14 @@
 //! What the user does to the objects without leaving the workspace.
 
+use crate::add_mesh::add_by_key;
 use crate::keys::{self, is_pressed};
 use crate::menus::{Line, bar, button, buttons, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::{Kind, ObjectDrag};
-use crate::operations::choices;
 use crate::state::Modeling;
-use editor_api::ActionSettings;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Entry, Icon, menu, tr};
-use modeling_editor_types::{AddMesh, WorkOn, menus};
+use modeling_editor_types::{WorkOn, menus};
 use scene_editor_types::{DeleteObjects, DuplicateObjects, ToolContext};
 
 /// What the user can do to objects without leaving the workspace.
@@ -87,10 +86,9 @@ pub const OBJECT_ENTRIES: [ObjectEntry; 6] = [
 /// * `state` - What the user is doing.
 /// * `is_over` - Whether the mouse is over the view, and the keys are for it.
 pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, is_over: bool) {
-    let mut choices = choices(ctx.world, ctx.extensions);
-    let add = menus::ADD;
-    choices.retain(|choice| choice.entry.menu.is_some_and(|menu| menu.id == add.id));
-    let lines = Line::all(choices, ctx.extensions, WorkOn::Objects);
+    add_by_key(ui, ctx, None, is_over);
+    let mut lines = Line::all(Vec::new(), ctx.extensions, WorkOn::Objects);
+    lines.retain(|line| !line.is_in(&menus::ADD));
     let mut bar = bar(ui, ctx.view.rect);
     let all = lines.iter().cloned();
     let (of_object, others): (Vec<_>, Vec<_>) = all.partition(|line| line.is_in(&menus::OBJECT));
@@ -108,7 +106,6 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
             chosen = entries(ui, &of_object, menus::OBJECT.id).or(chosen.take());
         });
     }
-    state.bar_bottom = bar.min_rect().bottom();
     if is_over {
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
     }
@@ -121,17 +118,8 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
     let chosen = menus_at_pointer(ui, &lines, is_over)
         .or(chosen)
         .or_else(by_key);
-    match chosen {
-        Some(Line::Operation(choice)) => {
-            let settings = choice.settings(ctx.world, None);
-            ctx.commands.act(&AddMesh {
-                kind: choice.look.id().to_owned(),
-                settings: ActionSettings(settings.unwrap_or_default()),
-                ..AddMesh::default()
-            });
-        }
-        Some(Line::Action(action)) => ctx.commands.request(action.request),
-        None => {}
+    if let Some(Line::Action(action)) = chosen {
+        ctx.commands.request(action.request);
     }
     let by_key = OBJECT_ENTRIES.iter();
     let mut by_key = by_key.filter(|entry| is_over && is_pressed(ui, entry.shortcuts));

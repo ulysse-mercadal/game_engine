@@ -28,7 +28,14 @@ impl EditorPlugin for TransformToolsEditor {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         registrar.provide::<MeshTools>(Box::new(CageTool));
-        registrar.provide::<MeshTools>(Box::new(GizmoTool));
+        for tool in [
+            GizmoTool::Move,
+            GizmoTool::Rotate,
+            GizmoTool::Resize,
+            GizmoTool::All,
+        ] {
+            registrar.provide::<MeshTools>(Box::new(tool));
+        }
         registrar.provide::<MeshTools>(Box::new(SpinTool));
     }
 }
