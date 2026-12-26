@@ -255,7 +255,7 @@ fn faces_are_clicked_then_extruded() {
     assert!(((high - low).element_sum() - 4.0).abs() < 1e-4);
     let last = window.state_mut().session().get::<LastOperation>();
     assert_eq!(last.unwrap().label, "Extrude");
-    click_at(&mut window, pos2(1080.0, 780.0));
+    click_at(&mut window, pos2(320.0, 300.0));
     assert_eq!(selected(&mut window, Domain::Face), 0);
     no_message(&window);
 }
@@ -664,7 +664,8 @@ fn what_cannot_be_done_is_not_accepted() {
     assert_eq!(left, 0);
 }
 
-/// The title of a modifier or of a group in the panel, which comes after the hierarchy.
+/// The title of a modifier or of a group in the panel, which comes after the hierarchy. A window comes after
+/// both.
 ///
 /// # Arguments
 ///
@@ -1337,7 +1338,8 @@ fn choose_with_the_mouse(window: &mut Window, name: &str) {
     let mouse = window.query_by_role_and_label(Role::RadioButton, "À la souris");
     mouse.expect("the window is open").click();
     window.run_steps(3);
-    click(window, name);
+    title(window, name).click();
+    window.run_steps(3);
 }
 
 /// Draws a cube in the view: its base with the mouse held, then its height.
@@ -1674,7 +1676,7 @@ fn an_operation_is_held_as_a_tool() {
     assert_eq!(counts(&mut window), [16, 28, 14]);
     undo(&mut window);
     assert_eq!(counts(&mut window), [12, 20, 10]);
-    click_at(&mut window, pos2(1080.0, 780.0));
+    click_at(&mut window, pos2(320.0, 300.0));
     assert_eq!(selected(&mut window, Domain::Face), 0);
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::Escape);
@@ -2343,4 +2345,22 @@ fn what_is_wrong_in_a_mesh_is_found_again_when_it_changes() {
     assert!(window.query_by_label("Rien n'a été trouvé.").is_some());
     look_for(&mut window, "Aucune analyse");
     assert!(window.query_by_label("Rien n'a été trouvé.").is_none());
+}
+
+/// The settings of what was just done are over the view, whatever the tab beside it.
+#[test]
+fn cuts_are_chosen_after_a_subdivision() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    open_tab(&mut window, "Modificateurs");
+    click(&mut window, "Arêtes");
+    click(&mut window, "Subdiviser");
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [26, 48, 24]);
+    write_number(&mut window, "Coupes", "3");
+    finish_tasks(&mut window);
+    assert_eq!(counts(&mut window), [98, 192, 96]);
+    undo(&mut window);
+    assert_eq!(counts(&mut window), [26, 48, 24]);
+    no_message(&window);
 }

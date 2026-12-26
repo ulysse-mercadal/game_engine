@@ -14,6 +14,7 @@ mod projection;
 mod screen;
 mod state;
 mod tool;
+mod view_box;
 mod view_button;
 
 pub use actions::{
@@ -34,4 +35,5 @@ pub use projection::{Projection, Ray};
 pub use screen::distance_to_line;
 pub use state::{is_any_active, is_any_visible, is_hidden, is_inactive, set_active, set_hidden};
 pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ToolView, ViewTool, ViewTools};
+pub use view_box::{ViewBox, ViewBoxes};
 pub use view_button::{ViewBar, ViewButton, ViewButtons, view_menu_button};
