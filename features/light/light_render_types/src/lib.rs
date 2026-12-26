@@ -26,7 +26,7 @@ pub const TABLE_WIDTH: u32 = 2048;
 pub struct SceneLights {
     /// Holds a [`LightsUniform`].
     pub buffer: Buffer,
-    /// Holds each [`LightUniform`], those that reach everything first. `Rgba32Uint`.
+    /// Holds each [`LightUniform`], those to look at everywhere first. `Rgba32Uint`.
     pub lights: TextureView,
     /// Holds two numbers for each cell of the [`GRID`]: where its lights start and end in the numbers that follow
     /// those of all the cells. `R32Uint`.
@@ -67,7 +67,7 @@ pub struct GridUniform {
     pub start: f32,
     /// How many slices there are for each unit of the same.
     pub scale: f32,
-    /// How many lights reach everything.
+    /// How many lights to look at everywhere.
     pub suns: u32,
     pub padding: u32,
 }

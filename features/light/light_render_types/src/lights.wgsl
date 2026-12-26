@@ -22,7 +22,7 @@ struct Lights {
     start: f32,
     /// How many slices there are for each unit of the same.
     scale: f32,
-    /// How many lights reach everything. They are the first ones.
+    /// How many lights to look at everywhere. They are the first ones.
     suns: u32,
     shadows: array<Shadow, 40>,
 }
@@ -44,7 +44,7 @@ const LIGHT_PIXELS = 4u;
 struct Around {
     /// The first of them in the cells.
     first: u32,
-    /// How many there are, with those that reach everything.
+    /// How many there are, with those to look at everywhere.
     count: u32,
 }
 
