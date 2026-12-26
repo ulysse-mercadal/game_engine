@@ -21,17 +21,22 @@ fn fragment(in: Fragment, @builtin(front_facing) is_front: bool) -> @location(0)
     let side = front * unit(in.normal);
     let eye = towards_eye(view, in.position);
     var color = point.emission + settings.ambient * point.color * point.occlusion;
-    for (var i = 0u; i < lights.count; i++) {
-        if (lights.all[i].layers & in.layer) == 0u {
+    let around = lights_around(in.position);
+    for (var i = 0u; i < around.count; i++) {
+        let light = light_around(around, i);
+        if (light.layers & in.layer) == 0u {
             continue;
         }
-        let light = incoming(lights.all[i], in.position);
-        var received = light.color * reflected(point, light, eye);
+        let ray = incoming(light, in.position);
+        if all(ray.color <= vec3f(0.0)) {
+            continue;
+        }
+        var received = ray.color * reflected(point, ray, eye);
         if any(received > vec3f(0.0)) {
-            received *= through_mask(lights.all[i], in.position, width);
+            received *= through_mask(light, in.position, width);
         }
         if any(received > vec3f(0.0)) {
-            color += received * lit_part(lights.all[i], in.position, side);
+            color += received * lit_part(light, in.position, side);
         }
     }
     return vec4f(min(color, vec3f(65504.0)), 1.0);

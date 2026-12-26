@@ -11,6 +11,9 @@ use render_api::wgpu::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// How many masks a frame can have. Each one takes almost 3 MB on the card.
+const MAX_MASKS: usize = 64;
+
 /// The masks of a frame. Lights can share the same one.
 pub struct Masks<'a> {
     assets: Option<&'a Assets>,
@@ -26,14 +29,19 @@ impl<'a> Masks<'a> {
     /// # Arguments
     ///
     /// * `assets` - The assets, where the masks are.
-    /// * `names` - Names of the masks that lights use.
+    /// * `names` - Names of the masks that lights use, the most useful first. Past [`MAX_MASKS`], lights have none.
     /// * `old` - The layers of the frame before.
     pub fn new<'n>(
         assets: Option<&'a Assets>,
         names: impl Iterator<Item = &'n String>,
         old: &[u64],
     ) -> Self {
-        let used: BTreeMap<_, _> = names.filter_map(|name| find(assets, name)).collect();
+        let mut used = BTreeMap::new();
+        for (revision, mask) in names.filter_map(|name| find(assets, name)) {
+            if used.len() < MAX_MASKS {
+                used.insert(revision, mask);
+            }
+        }
         Self {
             assets,
             layers: choose_layers(old, &used.keys().copied().collect()),
