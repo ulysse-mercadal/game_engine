@@ -1,7 +1,7 @@
 use edit_mesh_types::{Domain, EditMesh, MeshPart, Topology, names};
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 use mesh_testing::{ball, cube, grid};
-use scene_types::{Mesh, Vertex};
+use scene_types::{Mesh, MeshChange, Vertex};
 use sculpt_types::{DrawnSource, DrawnSurface, SculptSurface};
 use std::collections::BTreeMap;
 
@@ -176,4 +176,37 @@ fn the_values_of_the_faces_go_to_their_triangles() {
         }
     };
     assert_eq!(values, drawn.of_faces(new));
+}
+
+/// Two faces can have different colors at the same vertex, and get the same one once it is painted.
+#[test]
+fn what_is_drawn_follows_the_colors() {
+    let by_corner = |mut mesh: EditMesh| {
+        let colors = (0..mesh.count(Domain::Corner)).map(|corner| match corner % 3 {
+            0 => Vec4::ONE,
+            _ => Vec4::W,
+        });
+        let colors = colors.collect();
+        mesh.set_values(Domain::Corner, names::COLOR, colors)
+            .unwrap();
+        mesh
+    };
+    for mesh in [ball(12), mixed(ball(12)), by_corner(ball(12))] {
+        let mut surface = SculptSurface::new(&mesh);
+        let parts = mesh.parts_to_move(|_| true);
+        let drawn = DrawnSurface::new(&surface, &sources(&parts));
+        let vertices = surface.within(Vec3::X, 0.9);
+        let red = Vec4::new(0.5, 0.0, 0.0, 0.5);
+        let colored = vertices.iter().flat_map(|vertex| surface.colored(*vertex));
+        let colors: Vec<_> = colored.map(|element| (element, red)).collect();
+        surface.set_colors(&colors);
+        let changes = drawn.recolor(&surface, &vertices).into_iter();
+        let expected = surface.mesh().parts_to_move(|_| true);
+        for ((part, changes), expected) in parts.into_iter().zip(changes).zip(expected) {
+            let mut mesh = part.mesh;
+            assert!(!changes.is_empty());
+            mesh.change(MeshChange::Colors(changes)).unwrap();
+            assert_eq!(mesh.vertices(), expected.mesh.vertices());
+        }
+    }
 }

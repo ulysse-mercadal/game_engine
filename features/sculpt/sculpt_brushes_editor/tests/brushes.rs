@@ -1,10 +1,10 @@
-use edit_mesh_types::EditMesh;
-use glam::Vec3;
+use edit_mesh_types::{Domain, EditMesh, names};
+use glam::{Vec3, Vec4};
 use mesh_testing::grid;
 use sculpt_brushes_editor::brushes;
 use sculpt_editor_types::{DetailUse, OwnUnit, SculptBrushKind};
 use sculpt_types::{
-    DabPlace, PenUse, Reach, SculptBrush, SculptStroke, SculptSurface, SculptSymmetry,
+    DabPlace, Mark, Paint, PenUse, Reach, SculptBrush, SculptStroke, SculptSurface, SculptSymmetry,
 };
 
 /// How large the brushes are.
@@ -52,6 +52,7 @@ fn held(kind: &SculptBrushKind, strength: f32) -> SculptBrush {
         own,
         reads_start: kind.reads_start,
         builds_up: kind.defaults.builds_up || !kind.can_build_up,
+        paint: Paint::default(),
         pen: PenUse::default(),
         symmetry: SculptSymmetry::NONE,
     }
@@ -435,4 +436,270 @@ fn twisting_goes_the_way_of_the_mouse() {
         let turned = surface.position(ahead.unwrap() as u32);
         assert!(turned.z * view.y < -0.2, "{turned}");
     }
+}
+
+const RED: Vec4 = Vec4::new(1.0, 0.0, 0.0, 1.0);
+const BLUE: Vec4 = Vec4::new(0.0, 0.0, 1.0, 1.0);
+
+/// Flat ground with red on the left and blue on the right.
+fn two_colors() -> EditMesh {
+    let mut mesh = grid_around(24);
+    let colors = mesh.positions().iter();
+    let colors = colors.map(|place| if place.x < 0.0 { RED } else { BLUE });
+    let colors: Vec<_> = colors.collect();
+    mesh.set_values(Domain::Vertex, names::COLOR, colors)
+        .unwrap();
+    mesh
+}
+
+/// The color of the vertex at a place.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `x` - How far to the right it is, in a line below the middle of the strokes.
+fn color_at(mesh: &EditMesh, x: f32) -> Vec4 {
+    let place = Vec3::new(x, 0.0, 1.0);
+    let mut places = mesh.positions().iter();
+    let vertex = places.position(|it| it.distance(place) < 1e-3).unwrap();
+    mesh.values::<Vec4>(Domain::Vertex, names::COLOR).unwrap()[vertex]
+}
+
+#[test]
+fn paint_covers_as_much_as_the_strength() {
+    let green = Paint {
+        color: Vec3::Y,
+        ..Paint::WHITE
+    };
+    let own = [1.0, 0.0];
+    for id in ["paint_soft", "paint_hard", "paint_square", "airbrush"] {
+        let kind = kind(&format!("sculpt.{id}"));
+        for strength in [1.0, 0.5] {
+            let brush = SculptBrush {
+                paint: green,
+                own,
+                ..held(&kind, strength)
+            };
+            let painted = stroke(&grid_around(24), brush);
+            let middle = color_at(&painted, 0.0);
+            let expected = Vec4::new(0.0, strength, 0.0, strength);
+            assert!(middle.distance(expected) < 0.05, "{id}: {middle}");
+            assert_eq!(color_at(&painted, 12.0), Vec4::ZERO, "{id}");
+        }
+    }
+}
+
+/// One touch does as much as a whole stroke if the brush touches the surface once.
+#[test]
+fn paint_covers_as_much_at_once() {
+    let brush = SculptBrush {
+        share: 1.0,
+        ..held(&kind("sculpt.paint_hard"), 1.0)
+    };
+    let mut surface = SculptSurface::new(&grid_around(24));
+    let place = DabPlace {
+        center: Vec3::Z,
+        radius: RADIUS,
+        ..DabPlace::default()
+    };
+    SculptStroke::new(brush).touch(&mut surface, place);
+    let color = color_at(surface.mesh(), 0.0);
+    assert!(color.w > 0.9, "{color}");
+}
+
+/// A little of the flow of a hard brush covers less than all of it, and a wet one takes colors along.
+#[test]
+fn flow_and_wet_paint_change_what_is_laid() {
+    let kind = kind("sculpt.paint_hard");
+    let painted = |own: [f32; 2]| {
+        let brush = SculptBrush {
+            own,
+            ..held(&kind, 1.0)
+        };
+        color_at(&stroke(&two_colors(), brush), 2.0)
+    };
+    let [all, little, wet] = [[1.0, 0.0], [0.1, 0.0], [1.0, 1.0]].map(painted);
+    assert!(all.distance(Vec4::ONE) < 1e-3, "{all}");
+    assert!(little.x > 0.1 && little.x < 0.9, "{little}");
+    assert!(wet.x > 0.05 && wet.z < 0.95 && wet.y < 1e-3, "{wet}");
+}
+
+#[test]
+fn what_blends_or_smears_brings_colors_to_the_other_side() {
+    let blending = ["blend_soft", "blend_hard", "blend_square", "smear", "blur"];
+    for id in blending {
+        let kind = kind(&format!("sculpt.{id}"));
+        let color = color_at(&stroke(&two_colors(), held(&kind, 1.0)), 0.0);
+        assert!(color.x > 0.05 && color.z < 0.95, "{id}: {color}");
+        assert!(
+            (color.x + color.z - 1.0).abs() < 1e-3 && color.w > 0.999,
+            "{id}"
+        );
+        let mask_is_kept = |mut mesh: EditMesh| {
+            let free = mesh.values_mut::<f32>(Domain::Vertex, names::MASK);
+            free.fill(1.0);
+            stroke(&mesh, held(&kind, 1.0)) == mesh
+        };
+        assert!(mask_is_kept(two_colors()), "{id}");
+    }
+}
+
+/// Also where the brush of one side meets the one of the other.
+#[test]
+fn colors_have_a_symmetry_and_leave_the_shape() {
+    let mut mesh = grid_around(24);
+    let rings = mesh.positions().iter();
+    let rings = rings.map(|place| match place.length() as u32 % 3 {
+        0 => RED,
+        1 => BLUE * 0.5,
+        _ => Vec4::ZERO,
+    });
+    let rings = rings.collect();
+    mesh.set_values(Domain::Vertex, names::COLOR, rings)
+        .unwrap();
+    let colors = |mesh: &EditMesh| {
+        let colors = mesh.values::<Vec4>(Domain::Vertex, names::COLOR);
+        colors.unwrap().to_vec()
+    };
+    let marks = |kind: &SculptBrushKind| matches!(kind.mark, Some(Mark::Paint(_) | Mark::Color(_)));
+    for kind in brushes().filter(marks) {
+        let brush = SculptBrush {
+            symmetry: mirror([true, false, false]),
+            ..held(&kind, 1.0)
+        };
+        let painted = stroke(&mesh, brush);
+        assert_eq!(painted.positions(), mesh.positions());
+        let new = colors(&painted);
+        assert_ne!(new, colors(&mesh), "{}", kind.id);
+        for (index, color) in new.iter().enumerate() {
+            let other = new[mirrored(&mesh, index)];
+            assert!(color.distance(other) < 1e-3, "{}: {color} {other}", kind.id);
+            assert!(color.truncate().max_element() <= color.w, "{}", kind.id);
+        }
+    }
+}
+
+/// What it takes along does not become nothing over what is protected.
+#[test]
+fn a_brush_that_blends_goes_over_a_mask() {
+    let mut mesh = two_colors();
+    mesh.values_mut::<Vec4>(Domain::Vertex, names::COLOR)
+        .fill(RED);
+    let places = mesh.positions().to_vec();
+    let mask = mesh.values_mut::<f32>(Domain::Vertex, names::MASK);
+    for (mask, place) in mask.iter_mut().zip(places) {
+        *mask = f32::from(u8::from(place.x < 6.0));
+    }
+    let mut surface = SculptSurface::new(&mesh);
+    let mut stroke = SculptStroke::new(held(&kind("sculpt.blend_hard"), 1.0));
+    for x in -6..8 {
+        let place = DabPlace {
+            center: Vec3::new(x as f32, 0.0, 1.0),
+            radius: RADIUS,
+            ..DabPlace::default()
+        };
+        stroke.touch(&mut surface, place);
+    }
+    let color = color_at(surface.mesh(), 7.0);
+    assert!(color.distance(RED) < 1e-3, "{color}");
+}
+
+/// A smear goes as far as the brush, and not further.
+#[test]
+fn a_smear_depends_on_how_far_the_brush_goes() {
+    let kind = kind("sculpt.smear");
+    let smeared = [0.1, 1.0].map(|step| {
+        let mut surface = SculptSurface::new(&two_colors());
+        let mut stroke = SculptStroke::new(held(&kind, 1.0));
+        let motion = Vec3::X * step;
+        for index in 0..4 {
+            let place = DabPlace {
+                center: Vec3::Z + motion * index as f32,
+                radius: RADIUS,
+                motion,
+                ..DabPlace::default()
+            };
+            stroke.touch(&mut surface, place);
+        }
+        color_at(surface.mesh(), 1.0).x
+    });
+    assert!(
+        smeared[0] < 0.3 && smeared[1] > smeared[0] * 2.0,
+        "{smeared:?}"
+    );
+}
+
+/// Where the brush is weak, each face keeps most of its color.
+#[test]
+fn soft_paint_leaves_the_borders_between_faces() {
+    let mut mesh = grid_around(24);
+    let color = |face: usize| if face.is_multiple_of(2) { RED } else { BLUE };
+    let faces = mesh.faces().enumerate();
+    let corners = faces.flat_map(|(face, corners)| vec![color(face); corners.len()]);
+    let corners = corners.collect();
+    mesh.set_values(Domain::Corner, names::COLOR, corners)
+        .unwrap();
+    for id in ["paint_soft", "blend_soft", "blur"] {
+        let kind = kind(&format!("sculpt.{id}"));
+        let painted = stroke(&mesh, held(&kind, 0.1));
+        let new = painted.values::<Vec4>(Domain::Corner, names::COLOR);
+        let old = mesh.values::<Vec4>(Domain::Corner, names::COLOR).unwrap();
+        let changes = new.unwrap().iter().zip(old);
+        let most = changes.map(|(new, old)| new.distance(*old));
+        let most = most.fold(0.0, f32::max);
+        assert!(most > 0.01 && most < 0.5, "{id}: {most}");
+    }
+}
+
+/// The colors of the corners stay by corner, and those that the brush does not touch keep theirs.
+#[test]
+fn the_colors_of_corners_can_be_painted() {
+    let mut mesh = grid_around(24);
+    let corners = vec![BLUE; mesh.count(Domain::Corner)];
+    mesh.set_values(Domain::Corner, names::COLOR, corners)
+        .unwrap();
+    let kind = kind("sculpt.paint_hard");
+    let mut surface = SculptSurface::new(&mesh);
+    let mut stroke = SculptStroke::new_with_return(held(&kind, 1.0));
+    let place = DabPlace {
+        center: Vec3::ZERO,
+        radius: RADIUS,
+        ..DabPlace::default()
+    };
+    let changed = stroke.touch(&mut surface, place);
+    let colors = |surface: &SculptSurface| {
+        let colors = surface.mesh().values::<Vec4>(Domain::Corner, names::COLOR);
+        colors.unwrap().to_vec()
+    };
+    let painted = colors(&surface);
+    assert!(painted.contains(&BLUE) && painted.iter().any(|it| it.x > 0.4));
+    assert!(!changed.colored.is_empty() && changed.moved.is_empty());
+    let back = stroke.take_back(&mut surface);
+    assert_eq!(colors(&surface), vec![BLUE; painted.len()]);
+    assert_eq!(back.colored.len(), changed.colored.len());
+}
+
+#[test]
+fn a_pen_that_leaves_the_surface_takes_no_paint_away() {
+    let kind = kind("sculpt.paint_hard");
+    let mut surface = SculptSurface::new(&grid_around(24));
+    let mut stroke = SculptStroke::new(SculptBrush {
+        pen: PenUse {
+            strength: true,
+            ..PenUse::default()
+        },
+        ..held(&kind, 1.0)
+    });
+    let mut covers = Vec::new();
+    for pressure in [1.0, 0.1] {
+        let place = DabPlace {
+            center: Vec3::Z,
+            radius: RADIUS,
+            pressure,
+            ..DabPlace::default()
+        };
+        stroke.touch(&mut surface, place);
+        covers.push(color_at(surface.mesh(), 0.0).w);
+    }
+    assert!(covers[0] > 0.4 && covers[1] >= covers[0], "{covers:?}");
 }

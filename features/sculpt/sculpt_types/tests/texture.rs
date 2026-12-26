@@ -3,7 +3,7 @@ use glam::camera::rh::view::look_to_affine3;
 use glam::{Affine3A, Mat3, Vec2, Vec3};
 use mesh_testing::grid;
 use sculpt_types::{
-    DabPlace, Footprint, Laying, PenUse, Reach, SculptBrush, SculptCamera, SculptPlane,
+    DabPlace, Footprint, Laying, Paint, PenUse, Reach, SculptBrush, SculptCamera, SculptPlane,
     SculptStroke, SculptSurface, SculptSymmetry, SculptTexture, TextureLook,
 };
 use std::collections::BTreeSet;
@@ -30,6 +30,7 @@ const RAISE: SculptBrush = SculptBrush {
     own: [0.0; 2],
     reads_start: false,
     builds_up: true,
+    paint: Paint::WHITE,
     pen: PenUse {
         strength: false,
         radius: false,

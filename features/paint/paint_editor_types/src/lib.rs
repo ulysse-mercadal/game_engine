@@ -76,6 +76,8 @@ pub struct BlendMode {
     pub label: &'static str,
     /// The one with the smallest number comes first, and is the one of a new brush.
     pub order: i32,
+    /// Whether it changes what is opaque already.
+    pub changes_color: bool,
     pub blend: Blend,
 }
 

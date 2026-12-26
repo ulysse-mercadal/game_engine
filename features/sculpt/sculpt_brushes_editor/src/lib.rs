@@ -3,6 +3,7 @@
 mod border;
 mod limb;
 mod mark;
+mod paint;
 mod pose;
 mod pull;
 mod shared;
@@ -37,5 +38,6 @@ impl EditorPlugin for SculptBrushesEditor {
 /// Every brush, in the order of the panel.
 pub fn brushes() -> impl Iterator<Item = SculptBrushKind> {
     let all = volume::ALL.into_iter().chain(smooth::ALL);
-    all.chain(pull::ALL).chain(tidy::ALL).chain(mark::ALL)
+    let all = all.chain(pull::ALL).chain(tidy::ALL);
+    all.chain(mark::ALL).chain(paint::ALL)
 }

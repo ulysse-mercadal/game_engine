@@ -5,6 +5,7 @@ use crate::footprint::Footprint;
 use crate::grip::{GripEffect, GripInput, Gripped};
 use crate::groups::new_group;
 use crate::guard::{Guard, Guards};
+use crate::paint::{Coat, ColorEffect, ColorSample, Paint, PaintEffect, PaintInput};
 use crate::pen::PenUse;
 use crate::places::{Bounds, Places};
 use crate::plane::{Planes, SculptPlane};
@@ -13,7 +14,7 @@ use crate::surface::compute;
 use crate::symmetry::{SculptSymmetry, Side, SideKey};
 use crate::texture::{SculptTexture, Trace};
 use edit_mesh_types::Domain;
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Vec3, Vec4};
 use paint_types::Falloff;
 use std::collections::HashMap;
 use std::iter::Sum;
@@ -36,6 +37,10 @@ pub type MaskEffect = fn(&MaskSample, &Dab) -> f32;
 pub enum Mark {
     /// How much the vertices are kept from being sculpted.
     Mask(MaskEffect),
+    /// The colors of the vertices.
+    Color(ColorEffect),
+    /// The same, with paint that covers what was there when the stroke started.
+    Paint(PaintEffect),
     /// The group of the faces whose middle it touches, and of the one below its center. They all go in the same one: a new one, or the one below the
     /// first place of the brush if its strength is below 0.
     Group,
@@ -89,6 +94,8 @@ pub struct SculptBrush {
     /// Whether it goes on from what it just did. Otherwise it is as strong on each vertex as it would be on the surface of
     /// the start, so that it does not get wider while it goes over the same place.
     pub builds_up: bool,
+    /// What it paints with.
+    pub paint: Paint,
     /// What gets weaker with [`DabPlace::pressure`].
     pub pen: PenUse,
     /// Where else it does the same.
@@ -98,6 +105,7 @@ pub struct SculptBrush {
 /// What the brush holds on one side of the symmetry.
 #[derive(Clone)]
 struct Held {
+    key: SideKey,
     dab: Dab,
     side: Side,
     /// How much of the effect is left, for a pen that is pushed softly.
@@ -151,6 +159,12 @@ pub struct SculptStroke {
     /// The vertex of the start that is close to each one that slid.
     slid_to: HashMap<u32, u32>,
     trace: Trace,
+    /// The colors before the stroke of what is [`colored`](SculptSurface::colored) and changed since.
+    old_colors: HashMap<u32, Vec4>,
+    /// The paint on each vertex.
+    coats: HashMap<u32, Coat>,
+    /// What the brush takes along on each side of the symmetry.
+    taken: HashMap<SideKey, Vec4>,
     /// Where the brush puts the faces, once it touched one.
     group: Option<i32>,
     texture: Option<SculptTexture>,
@@ -178,6 +192,9 @@ impl SculptStroke {
             start: None,
             slid_to: HashMap::new(),
             trace: Trace::default(),
+            old_colors: HashMap::new(),
+            coats: HashMap::new(),
+            taken: HashMap::new(),
             group: None,
             texture: None,
             guards: Guards::default(),
@@ -233,6 +250,9 @@ impl SculptStroke {
         self.waiting = None;
         self.planes.clear();
         self.slid_to.clear();
+        self.coats.clear();
+        let colors: Vec<_> = self.old_colors.drain().collect();
+        self.taken.clear();
         self.guards.start_again();
         let Some(before) = &mut self.before else {
             return SculptChange::default();
@@ -245,6 +265,7 @@ impl SculptStroke {
         surface.set_groups(&groups);
         SculptChange {
             moved: surface.move_vertices(&moves),
+            colored: surface.set_colors(&colors),
             masked: mask.into_iter().map(|(vertex, _)| vertex).collect(),
             grouped: groups.into_iter().map(|(face, _)| face).collect(),
         }
@@ -370,7 +391,9 @@ impl SculptStroke {
             });
         }
         let moved = match (brush.mark, brush.reach) {
-            (Some(Mark::Mask(effect)), _) => return self.paint(surface, &brush, place, effect),
+            (Some(Mark::Mask(effect)), _) => return self.protect(surface, &brush, place, effect),
+            (Some(Mark::Color(effect)), _) => return self.color(surface, &brush, place, effect),
+            (Some(Mark::Paint(effect)), _) => return self.paint(surface, &brush, place, effect),
             (Some(Mark::Group), _) => return self.group(surface, &brush, place),
             (None, Reach::Below | Reach::Along) => self.push(surface, &brush, place),
             (None, Reach::Start) => self.pull(surface, &brush, place),
@@ -451,7 +474,7 @@ impl SculptStroke {
     /// * `brush` - What the user holds, as hard as they push it.
     /// * `place` - Where the brush is.
     /// * `effect` - What it does.
-    fn paint(
+    fn protect(
         &mut self,
         surface: &mut SculptSurface,
         brush: &SculptBrush,
@@ -472,6 +495,80 @@ impl SculptStroke {
             masked: changes.into_iter().map(|(vertex, _)| vertex).collect(),
             ..SculptChange::default()
         }
+    }
+
+    /// Changes the colors, and remembers what they were if the stroke can be taken back.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds, as hard as they push it.
+    /// * `place` - Where the brush is.
+    /// * `effect` - What it does.
+    fn color(
+        &mut self,
+        surface: &mut SculptSurface,
+        brush: &SculptBrush,
+        place: DabPlace,
+        effect: ColorEffect,
+    ) -> SculptChange {
+        let held = self.hold(surface, brush, place);
+        let mut changed = SculptChange::default();
+        for _ in 0..brush.passes {
+            let mut changes = Vec::new();
+            for (vertex, coat) in colors(surface, &held, effect) {
+                for element in surface.colored(vertex) {
+                    let now = surface.own_color(element);
+                    self.old_colors.entry(element).or_insert(now);
+                    changes.push((element, now, coat.over(now)));
+                }
+            }
+            changed.extend(color(surface, &changes));
+        }
+        changed
+    }
+
+    /// Lays paint. The color that was there before the stroke shows through it.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - What the user sculpts.
+    /// * `brush` - What the user holds, as hard as they push it.
+    /// * `place` - Where the brush is.
+    /// * `effect` - Gives the paint.
+    fn paint(
+        &mut self,
+        surface: &mut SculptSurface,
+        brush: &SculptBrush,
+        place: DabPlace,
+        effect: PaintEffect,
+    ) -> SculptChange {
+        let mut held = self.hold(surface, brush, place);
+        held.retain(|held| !held.vertices.is_empty());
+        let mut laid = HashMap::new();
+        for held in &held {
+            let below = mean_color(surface, held);
+            let new = effect(&PaintInput {
+                chosen: brush.paint.color.extend(1.0),
+                below,
+                taken: self.taken.get(&held.key).copied().unwrap_or(below),
+                dab: &held.dab,
+            });
+            self.taken.insert(held.key, new.taken);
+            laid.insert(held.key, new.coat(held.dab.share));
+        }
+        let strength = brush.strength.abs().min(1.0);
+        let mut changes = Vec::new();
+        for (vertex, _, coat) in merged(&held, |held, _, _| (Coat::default(), laid[&held.key])) {
+            let all = self.coats.entry(vertex).or_default();
+            *all = all.below(coat);
+            for element in surface.colored(vertex) {
+                let now = surface.own_color(element);
+                let old = *self.old_colors.entry(element).or_insert(now);
+                changes.push((element, now, brush.paint.over(old, *all, strength)));
+            }
+        }
+        color(surface, &changes)
     }
 
     /// Puts the faces below the brush in a group, and remembers where they were if the stroke can be taken back.
@@ -696,6 +793,7 @@ impl SculptStroke {
                 (vertex, sample)
             });
             Held {
+                key,
                 dab,
                 side,
                 force: match brush.grip {
@@ -734,14 +832,14 @@ fn turned(way: Vec3, motion: Vec3) -> Vec3 {
 /// * `effect` - Gives what a vertex is now, and what the brush adds where it is the strongest.
 fn merged<T>(
     sides: &[Held],
-    effect: impl Fn(u32, &SculptSample, &Dab) -> (T, T) + Sync,
+    effect: impl Fn(&Held, u32, &SculptSample) -> (T, T) + Sync,
 ) -> Vec<(u32, T, T)>
 where
     T: Copy + Send + Sum + Mul<f32, Output = T>,
 {
     let changes = sides.iter().flat_map(|held| {
         compute(&held.vertices, |(vertex, sample)| {
-            let (from, by) = effect(vertex, &sample, &held.dab);
+            let (from, by) = effect(held, vertex, &sample);
             Change {
                 vertex,
                 from,
@@ -780,6 +878,65 @@ fn look_again(surface: &SculptSurface, held: &mut [Held]) {
             }
         }
     }
+}
+
+/// The mean color of what a brush touches on one side.
+///
+/// # Arguments
+///
+/// * `surface` - What the user sculpts.
+/// * `held` - What it touches.
+fn mean_color(surface: &SculptSurface, held: &Held) -> Vec4 {
+    let mut sum = Vec4::ZERO;
+    let mut total = 0.0;
+    for (vertex, sample) in &held.vertices {
+        sum += surface.color(*vertex) * sample.weight;
+        total += sample.weight;
+    }
+    sum / total.max(f32::MIN_POSITIVE)
+}
+
+/// Gives new colors to a surface.
+///
+/// # Arguments
+///
+/// * `surface` - What the user sculpts.
+/// * `changes` - What is [`colored`](SculptSurface::colored), with its color now and the new one.
+fn color(surface: &mut SculptSurface, changes: &[(u32, Vec4, Vec4)]) -> SculptChange {
+    let new = changes
+        .iter()
+        .filter(|(_, from, to)| from != to && to.is_finite());
+    let new: Vec<_> = new.map(|(element, _, to)| (*element, *to)).collect();
+    SculptChange {
+        colored: surface.set_colors(&new),
+        ..SculptChange::default()
+    }
+}
+
+/// What comes over the colors of vertices.
+///
+/// # Arguments
+///
+/// * `surface` - What the user sculpts.
+/// * `sides` - What the brush touches on each side.
+/// * `effect` - What it does.
+fn colors(surface: &SculptSurface, sides: &[Held], effect: ColorEffect) -> Vec<(u32, Coat)> {
+    let changes = merged(sides, |held, vertex, sample| {
+        let around = surface.neighbors(vertex).map(|next| {
+            let way = surface.position(next) - sample.now.position;
+            (way, surface.color(next))
+        });
+        let around: Vec<_> = around.collect();
+        let sample = ColorSample {
+            now: surface.color(vertex),
+            around: &around,
+        };
+        (Coat::default(), effect(&sample, &held.dab).coat())
+    });
+    changes
+        .into_iter()
+        .map(|(vertex, _, coat)| (vertex, coat))
+        .collect()
 }
 
 /// The group that a stroke gives to what it touches. `None` if it goes on with the one below the brush, and there is
@@ -893,8 +1050,8 @@ impl SculptBrush {
     /// * `effect` - What it does.
     fn moves(&self, sides: &[Held], effect: SculptEffect) -> Vec<(u32, Vec3)> {
         let free = self.symmetry.free();
-        let moves = merged(sides, |_, sample, dab| {
-            (sample.now.position, free * effect(sample, dab))
+        let moves = merged(sides, |held, _, sample| {
+            (sample.now.position, free * effect(sample, &held.dab))
         });
         let moves = moves
             .into_iter()
@@ -912,12 +1069,12 @@ impl SculptBrush {
     fn mask(&self, surface: &SculptSurface, sides: &[Held], effect: MaskEffect) -> Vec<(u32, f32)> {
         let mask = surface.mask();
         let value = |vertex: u32| mask.map_or(0.0, |mask| mask[vertex as usize]);
-        let changes = merged(sides, |vertex, _, dab| {
+        let changes = merged(sides, |held, vertex, _| {
             let around = surface.neighbors(vertex).map(value);
             let (sum, count) = around.fold((0.0, 0.0), |(sum, count), it| (sum + it, count + 1.0));
             let now = value(vertex);
             let around = if count > 0.0 { sum / count } else { now };
-            (now, effect(&MaskSample { now, around }, dab))
+            (now, effect(&MaskSample { now, around }, &held.dab))
         });
         let changes = changes.into_iter();
         let changes = changes.map(|(vertex, from, by)| (vertex, from, (from + by).clamp(0.0, 1.0)));

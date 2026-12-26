@@ -3,6 +3,8 @@
 pub struct SculptChange {
     /// The vertices with another place, or another normal.
     pub moved: Vec<u32>,
+    /// The vertices with another color.
+    pub colored: Vec<u32>,
     /// The vertices with another mask.
     pub masked: Vec<u32>,
     /// The faces with another group.
@@ -12,7 +14,8 @@ pub struct SculptChange {
 impl SculptChange {
     /// Whether all looks the same.
     pub fn is_empty(&self) -> bool {
-        self.moved.is_empty() && self.masked.is_empty() && self.grouped.is_empty()
+        let lists = [&self.moved, &self.colored, &self.masked, &self.grouped];
+        lists.iter().all(|list| list.is_empty())
     }
 
     /// Adds what changed next.
@@ -22,6 +25,7 @@ impl SculptChange {
     /// * `next` - The other change.
     pub fn extend(&mut self, next: Self) {
         self.moved.extend(next.moved);
+        self.colored.extend(next.colored);
         self.masked.extend(next.masked);
         self.grouped.extend(next.grouped);
     }
