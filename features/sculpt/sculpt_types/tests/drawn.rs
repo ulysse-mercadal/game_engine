@@ -2,7 +2,7 @@ use edit_mesh_types::{Domain, EditMesh, MeshPart, Topology, names};
 use glam::Vec3;
 use mesh_testing::{ball, cube, grid};
 use scene_types::{Mesh, Vertex};
-use sculpt_types::{DrawnPart, DrawnSurface, SculptSurface};
+use sculpt_types::{DrawnSurface, SculptSurface};
 use std::collections::BTreeMap;
 
 /// Moves a part of a mesh, then checks that what is drawn is the same as if it was made again.
@@ -13,12 +13,8 @@ use std::collections::BTreeMap;
 fn assert_follows(mesh: &EditMesh) {
     let mut surface = SculptSurface::new(mesh);
     let parts = mesh.parts_to_move(|_| true);
-    let given = parts.iter().map(|part| DrawnPart {
-        mesh: &part.mesh,
-        vertices: &part.vertices,
-        faces: &part.faces,
-    });
-    let drawn = DrawnSurface::new(&surface, &given.collect::<Vec<_>>());
+    let given: Vec<_> = parts.iter().map(|part| &part.corners[..]).collect();
+    let drawn = DrawnSurface::new(&surface, &given);
     let mut meshes: Vec<Mesh> = parts.iter().map(|part| part.mesh.clone()).collect();
     for radius in [1.5, 0.9, 99.0] {
         let vertices = surface.within(Vec3::X, radius).into_iter();
