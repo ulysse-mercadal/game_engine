@@ -38,7 +38,7 @@ impl GizmoTool {
                 "Drag a circle to turn around an axis, or the large one to turn in the view."
             }
             Self::Resize => {
-                "Drag a point to resize along an axis, or the center to resize everything."
+                "Drag a point to resize along an axis, or the circle to resize everything."
             }
             Self::All => "Arrows move, circles turn, points resize along an axis.",
         }
@@ -81,6 +81,9 @@ impl MeshTool for GizmoTool {
     }
 }
 
+/// The radius of the circles, on the screen.
+const RING: f32 = 74.0;
+
 /// Where the handles are.
 struct Gizmo {
     center: Vec3,
@@ -107,15 +110,14 @@ impl Gizmo {
             handles.retain(|handle| handle.motion.operation == operation);
         }
         if operation == Some("mesh.resize") {
-            handles.push(self.handle("mesh.resize", Shape::Dot(self.center), None));
+            let around = ring(self.center, self.eye, RING * self.unit, None);
+            handles.push(self.handle("mesh.resize", Shape::Path(around), None));
         }
         handles
     }
 
     /// Every handle, those that are the hardest to press at the end.
     fn handles(&self) -> Vec<Handle> {
-        /// The radius of the circles, on the screen.
-        const RING: f32 = 74.0;
         const VIEW_RING: f32 = 122.0;
         let turn = |axis: usize| {
             let around = along(axis, self.is_local).direction(axis, &self.place);
@@ -230,6 +232,13 @@ mod tests {
         let count = |operation| gizmo.handles_of(Some(operation)).len();
         let counts = ["mesh.move", "mesh.rotate", "mesh.resize"].map(count);
         assert_eq!(counts, [7, 4, 4]);
+        let far = |handle: &Handle| match &handle.shape {
+            Shape::Path(points) => points[0].length(),
+            Shape::Dot(place) => place.length(),
+            _ => panic!("nothing else resizes"),
+        };
+        let resize = gizmo.handles_of(Some("mesh.resize"));
+        assert!(resize.iter().all(|handle| far(handle) > 0.5));
         gizmo.eye = Vec3::Z;
         assert_eq!(gizmo.handles().len(), 10);
     }

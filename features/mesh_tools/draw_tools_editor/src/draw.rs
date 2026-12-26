@@ -63,7 +63,7 @@ impl MeshTool for DrawTool {
             return start(ui, ctx);
         };
         let help = tr(
-            "Click to accept, Escape cancels. Shift for equal sides, Alt from the center, Ctrl for the \
+            "Release or click to accept, Escape cancels. Shift for equal sides, Alt from the center, Ctrl for the \
              steps.",
         );
         ctx.hint(ui, tr(drawn.shape.label), help);
@@ -78,7 +78,7 @@ impl MeshTool for DrawTool {
         drawn.show(ui, ctx.tool, extent);
         let has_base = !had_height && ui.input(|input| !input.pointer.primary_down());
         if has_base && !drawn.has_base(ui) {
-            return ToolStep::Done;
+            return ToolStep::Waits;
         }
         let is_accepted = match had_height {
             true => {
@@ -108,7 +108,9 @@ fn start(ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
     let Some(shape) = ctx.tool.session.get::<ShapeToDraw>().cloned() else {
         return ToolStep::Done;
     };
-    let help = tr("Drag the base over a surface or beside it, then move for the height.");
+    let help = tr(
+        "Drag the base over a surface or beside it. A shape with a height then follows the mouse.",
+    );
     ctx.hint(ui, tr(shape.label), help);
     let Some(place) = ctx.press(ui, false) else {
         return ToolStep::Waits;

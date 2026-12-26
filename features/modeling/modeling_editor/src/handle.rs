@@ -27,7 +27,9 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
             .find(|choice| choice.look.id() == asked.operation && choice.entry.follows_mouse);
         if let Some(choice) = choice {
             start(ui, ctx, state, edited, choice);
-            state.drag = state.drag.take().map(|drag| drag.held_by(&asked));
+            let pressed = ui.input(|input| input.pointer.press_origin());
+            let drag = state.drag.take().zip(pressed);
+            state.drag = drag.map(|(drag, at)| drag.held_by(&asked, at, ctx.projection));
         }
         return;
     }

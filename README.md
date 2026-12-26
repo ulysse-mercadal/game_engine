@@ -292,8 +292,8 @@ modifier, write a component that implements `Modifier`, and register it with
 `files`: they are read in the background. One that remembers how another object was also gives a `BoundModifier`. An
 operation is the same with `provide_operation` and `OperationLook`, which also has its menus and its shortcuts.
 
-A shape is an operation of the menu `menus::ADD`: the window that adds a mesh finds it by itself. An operation
-that follows the mouse is also a tool with `held_as`.
+A shape is an operation of the menu `menus::ADD`: the window that adds a mesh finds it by itself. Its
+setting `at` says where it goes. An operation that follows the mouse is also a tool with `held_as`.
 
 A tool of the view implements `MeshTool`, in the extension point `MeshTools` of `modeling_editor_types`.
 It only turns what the mouse does into settings, then runs an action. Those that come with the editor are

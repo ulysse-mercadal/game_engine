@@ -39,6 +39,8 @@ pub struct Modeling {
     /// The button of the mouse that ended something is not released yet.
     pub ignores_mouse: bool,
     pub cage: Cage,
+    /// The button of the mouse went down while a menu was open: it only closes it.
+    pub closes_menu: bool,
     /// The tool of the workspace that the user holds.
     pub own_tool: OwnTool,
     /// The operation that the user holds as a tool.
@@ -68,6 +70,7 @@ impl Default for Modeling {
             moves_copies: false,
             ignores_mouse: false,
             cage: Cage::default(),
+            closes_menu: false,
             own_tool: OwnTool::Select,
             held_operation: None,
             grabs: false,
