@@ -3,6 +3,7 @@
 mod groups;
 mod mask;
 mod pivot;
+mod remake;
 mod shared;
 mod take;
 mod visible;
@@ -10,7 +11,9 @@ mod visible;
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
-use sculpt_editor_types::{SculptCommand, SculptCommands, SculptPivotKind, SculptPivots};
+use sculpt_editor_types::{
+    SculptCommand, SculptCommands, SculptPivotKind, SculptPivots, SculptRemakes,
+};
 
 #[derive(Default)]
 struct SculptCommandsEditor;
@@ -29,6 +32,9 @@ impl EditorPlugin for SculptCommandsEditor {
         }
         for pivot in pivots() {
             registrar.provide::<SculptPivots>(Box::new(pivot));
+        }
+        for remake in remake::ALL {
+            registrar.provide::<SculptRemakes>(Box::new(remake));
         }
     }
 }

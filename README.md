@@ -245,6 +245,10 @@ The menus over the view and the tab `Mask` change the whole mesh at once:
 What is protected can also be sliced off, with or without a face over the holes, or go in another object: moved there, or
 copied with a thickness. A group can be copied the same way.
 
+The tab `Mesh` makes the faces again. Ctrl+R gives a surface of small squares that are all the same
+size, for more detail everywhere or after a shape was stretched. The mask, the groups and the colors of the vertices
+follow. Another command makes one side the reflection of the other.
+
 The tools of the toolbar work on a part of the view, all through the mesh: they protect it, hide it, put it in a group,
 cut it off, or flatten what is beside a line. The user draws a box, a lasso, a line or a polygon:
 
