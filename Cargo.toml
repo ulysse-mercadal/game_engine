@@ -96,6 +96,8 @@ bevel_modifier = { path = "features/modifiers/bevel_modifier" }
 bevel_modifier_editor = { path = "features/modifiers/bevel_modifier_editor" }
 boolean_modifier = { path = "features/modifiers/boolean_modifier" }
 boolean_modifier_editor = { path = "features/modifiers/boolean_modifier_editor" }
+build_modifier = { path = "features/modifiers/build_modifier" }
+build_modifier_editor = { path = "features/modifiers/build_modifier_editor" }
 cast_modifier = { path = "features/modifiers/cast_modifier" }
 cast_modifier_editor = { path = "features/modifiers/cast_modifier_editor" }
 corrective_smooth_modifier = { path = "features/modifiers/corrective_smooth_modifier" }
@@ -106,12 +108,16 @@ deform_modifier = { path = "features/modifiers/deform_modifier" }
 deform_modifier_editor = { path = "features/modifiers/deform_modifier_editor" }
 displace_modifier = { path = "features/modifiers/displace_modifier" }
 displace_modifier_editor = { path = "features/modifiers/displace_modifier_editor" }
+edge_split_modifier = { path = "features/modifiers/edge_split_modifier" }
+edge_split_modifier_editor = { path = "features/modifiers/edge_split_modifier_editor" }
 free_deform_modifier = { path = "features/modifiers/free_deform_modifier" }
 free_deform_modifier_editor = { path = "features/modifiers/free_deform_modifier_editor" }
 hook_modifier = { path = "features/modifiers/hook_modifier" }
 hook_modifier_editor = { path = "features/modifiers/hook_modifier_editor" }
 lattice_modifier = { path = "features/modifiers/lattice_modifier" }
 lattice_modifier_editor = { path = "features/modifiers/lattice_modifier_editor" }
+mask_modifier = { path = "features/modifiers/mask_modifier" }
+mask_modifier_editor = { path = "features/modifiers/mask_modifier_editor" }
 mesh_deform_modifier = { path = "features/modifiers/mesh_deform_modifier" }
 mesh_deform_modifier_editor = { path = "features/modifiers/mesh_deform_modifier_editor" }
 mirror_modifier = { path = "features/modifiers/mirror_modifier" }

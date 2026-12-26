@@ -911,6 +911,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "build_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1743,6 +1764,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "edge_split_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "edge_split_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
+]
+
+[[package]]
 name = "edit_mesh_types"
 version = "0.1.0"
 dependencies = [
@@ -1777,6 +1819,8 @@ dependencies = [
  "boolean_modifier",
  "boolean_modifier_editor",
  "brushes_editor",
+ "build_modifier",
+ "build_modifier_editor",
  "cast_modifier",
  "cast_modifier_editor",
  "chrono",
@@ -1795,6 +1839,8 @@ dependencies = [
  "draw_tools_editor",
  "easing",
  "ecs",
+ "edge_split_modifier",
+ "edge_split_modifier_editor",
  "edit_mesh_types",
  "editor_api",
  "eframe",
@@ -1822,6 +1868,8 @@ dependencies = [
  "light",
  "light_editor",
  "light_types",
+ "mask_modifier",
+ "mask_modifier_editor",
  "material",
  "material_editor",
  "material_types",
@@ -3520,6 +3568,28 @@ dependencies = [
  "dashu-ratio",
  "num-traits",
  "rustc-hash 2.1.5",
+]
+
+[[package]]
+name = "mask_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "mask_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]

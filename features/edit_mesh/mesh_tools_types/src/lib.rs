@@ -2,6 +2,7 @@
 
 mod angle;
 mod bevel;
+mod cut_edges;
 mod edge_marks;
 mod face_merger;
 mod fade;
@@ -15,6 +16,7 @@ mod loops;
 mod nearest;
 mod offset;
 mod picks;
+mod random;
 mod rays;
 mod rebuild;
 mod selection;
@@ -31,6 +33,7 @@ mod weld;
 
 pub use angle::{angle_between, sharp_edges};
 pub use bevel::{Bevel, BevelTarget, Beveled, bevel};
+pub use cut_edges::cut_edges;
 pub use edge_marks::EdgeMarks;
 pub use face_merger::FaceMerger;
 pub use fade::Fade;
@@ -44,6 +47,7 @@ pub use loops::{edge_loop, edge_ring, next_in_loop};
 pub use nearest::Nearest;
 pub use offset::{inset_point, thickness_directions};
 pub use picks::{active, pick, picks};
+pub use random::random;
 pub use rays::{MeshRays, RayHit, SurfacePoint};
 pub use rebuild::{keep_faces, rebuild};
 pub use selection::Selection;
