@@ -207,6 +207,37 @@ fn a_large_shell_is_thin_everywhere() {
     assert_eq!(thin.len(), shell.count(Domain::Face));
 }
 
+/// The angles of a cube are at the limit, however it is turned.
+#[test]
+fn an_angle_at_the_limit_is_not_past_it() {
+    for cube in turned(&cube()) {
+        assert!(found(&SharpEdges { angle: 90.0 }, &cube).is_empty());
+        assert!(found(&SharpEdges { angle: 180.0 }, &cube).is_empty());
+        for angle in [0.0, 90.0, 180.0] {
+            assert!(found(&BentFaces { angle }, &cube).is_empty());
+        }
+    }
+}
+
+/// A single face around the hollow looks at the matter.
+#[test]
+fn a_face_that_does_not_look_at_its_hollow_is_found() {
+    let hollow = flipped(&cube());
+    let faces = (0..).zip(hollow.faces()).map(|(face, corners)| {
+        let vertices: Vec<_> = corners.vertices().collect();
+        match face == 2 {
+            true => vertices.into_iter().rev().collect(),
+            false => vertices,
+        }
+    });
+    let faces: Vec<Vec<u32>> = faces.collect();
+    let hollow = EditMesh::new(hollow.positions().to_vec(), &faces, &[]).unwrap();
+    let mesh = cube().joined(&hollow, Affine3A::from_scale(Vec3::splat(0.5)));
+    for mesh in turned(&mesh) {
+        assert_eq!(found(&InwardFaces, &mesh), [8]);
+    }
+}
+
 /// A cube with a hollow is right, whether it is turned or not.
 #[test]
 fn the_faces_around_a_hollow_look_at_it() {
