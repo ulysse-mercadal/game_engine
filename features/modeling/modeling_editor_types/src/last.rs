@@ -1,6 +1,7 @@
 use crate::OperationLook;
 use edit_mesh_types::{EditMesh, StoredMesh};
 use editor_api::WorldView;
+use editor_api::ui_kit::Icon;
 use engine_api::Assets;
 use engine_api::ecs::{Resource, Value};
 use std::sync::Arc;
@@ -23,6 +24,14 @@ pub struct LastOperation {
 }
 
 impl LastOperation {
+    /// What the user chose to do it, or the one of the operation.
+    pub fn icon(&self) -> Icon {
+        let mut entries = self.look.entries.iter();
+        let entry = entries.find(|entry| entry.label == self.label);
+        let icon = entry.and_then(|entry| entry.icon);
+        icon.unwrap_or(self.look.settings.icon)
+    }
+
     /// Whether nothing else changed the mesh since then.
     ///
     /// # Arguments
