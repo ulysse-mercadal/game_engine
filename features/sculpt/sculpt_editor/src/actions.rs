@@ -1,7 +1,8 @@
 //! What the user and AIs can do to sculpt.
 
+use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings};
-use crate::target::Target;
+use crate::target::{Space, Target};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, ReplaceMesh};
 use editor_api::ui_kit::{tr, tr_with};
@@ -13,7 +14,7 @@ use engine_api::{ResourceMap, Task};
 use glam::Vec3;
 use paint_editor_types::falloffs;
 use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
-use sculpt_types::{DabPlace, SculptBrush, SculptStroke, SculptSurface};
+use sculpt_types::{DabPlace, SculptBrush, SculptPlane, SculptStroke, SculptSurface};
 use std::sync::Arc;
 
 /// Adds all of them.
@@ -24,6 +25,9 @@ use std::sync::Arc;
 pub fn register(registrar: &mut EditorRegistrar) {
     let sculpt = ActionLook::<Sculpt>::new("Sculpt")
         .field(FieldLook::new("strength", "Strength").limits(0.0, 1.0))
+        .field(FieldLook::new("hardness", "Hardness").limits(0.0, 1.0))
+        .field(FieldLook::new("smoothing", "Smoothing").limits(0.0, 1.0))
+        .field(plane::look())
         .field(FieldLook::new("spacing", "Spacing").at_least(0.0))
         .field(FieldLook::new("radius", "Radius").at_least(0.0));
     registrar.action(sculpt);
@@ -52,10 +56,28 @@ pub struct Sculpt {
     /// Between two points, as a part of the width of the brush: each one does less if they are closer. Without it, what
     /// the user chose for this brush.
     pub spacing: Option<f32>,
-    /// Does the opposite: digs instead of raising.
-    pub is_inverted: bool,
+    /// Does the opposite: digs instead of raising. Without it, what the user chose for this brush: the ones that make
+    /// creases dig.
+    pub is_inverted: Option<bool>,
     /// How it gets weaker from its center, or what the user chose for this brush.
     pub falloff: Option<String>,
+    /// The part of the brush, from its center, where it is the strongest, from 0 to 1. Without it, what the user chose.
+    pub hardness: Option<f32>,
+    /// How much the brush also smooths what it touches, from 0 to 1. Without it, what the user chose.
+    pub smoothing: Option<f32>,
+    /// Touches all that the user sees in the circle, however far it is, instead of what is in a ball around the point.
+    /// Without it, what the user chose.
+    pub is_circle: Option<bool>,
+    /// Leaves what does not face `eye` as it is. Without it, what the user chose.
+    pub is_front_only: Option<bool>,
+    /// The plane that the brush pushes the surface to, and along which it does everything else. Without it, what the
+    /// user chose.
+    pub plane: Option<SculptPlane>,
+    /// The numbers that only some brushes have, in the order of their panel. Without them, what the user chose.
+    pub own: Vec<f32>,
+    /// How far the brush turned around the first point, in radians, counterclockwise from outside. Only for a brush
+    /// that twists.
+    pub turn: f32,
     /// Sculpts the other side along X too, from the origin of the object.
     pub mirror_x: bool,
     /// Sculpts the other side along Y too.
@@ -75,8 +97,15 @@ impl Default for Sculpt {
             eye: None,
             strength: None,
             spacing: None,
-            is_inverted: false,
+            is_inverted: None,
             falloff: None,
+            hardness: None,
+            smoothing: None,
+            is_circle: None,
+            is_front_only: None,
+            plane: None,
+            own: Vec::new(),
+            turn: 0.0,
             mirror_x: false,
             mirror_y: false,
             mirror_z: false,
@@ -105,6 +134,13 @@ impl Sculpt {
             brush: kind.id.to_owned(),
             strength: Some(settings.strength),
             spacing: Some(settings.spacing),
+            is_inverted: Some(settings.is_inverted),
+            hardness: Some(settings.hardness),
+            smoothing: Some(settings.smoothing),
+            is_circle: Some(settings.is_circle),
+            is_front_only: Some(settings.is_front_only),
+            plane: Some(settings.plane),
+            own: settings.own.clone(),
             mirror_x,
             mirror_y,
             mirror_z,
@@ -124,6 +160,7 @@ impl Sculpt {
             radius: self.radii.get(index).copied().unwrap_or(self.radius),
             motion: center - self.points[index.saturating_sub(1)],
             drag: center - self.points[0],
+            turn: self.turn,
             view: self.eye.map_or(Vec3::ZERO, |eye| eye - center),
         }
     }
@@ -134,14 +171,24 @@ impl Sculpt {
     ///
     /// * `ctx` - What runs the action.
     /// * `kind` - The brush.
-    fn held(&self, ctx: &ActionContext, kind: &SculptBrushKind) -> SculptBrush {
+    /// * `space` - Where the mesh is.
+    fn held(&self, ctx: &ActionContext, kind: &SculptBrushKind, space: &Space) -> SculptBrush {
         let settings = ctx.session.get::<SculptSettings>().cloned();
         let mut settings = settings.unwrap_or_default().of(kind);
         settings.strength = self.strength.unwrap_or(settings.strength);
         settings.spacing = self.spacing.unwrap_or(settings.spacing);
         settings.falloff = self.falloff.clone().unwrap_or(settings.falloff);
+        settings.is_inverted = self.is_inverted.unwrap_or(settings.is_inverted);
+        settings.hardness = self.hardness.unwrap_or(settings.hardness);
+        settings.smoothing = self.smoothing.unwrap_or(settings.smoothing);
+        settings.is_circle = self.is_circle.unwrap_or(settings.is_circle);
+        settings.is_front_only = self.is_front_only.unwrap_or(settings.is_front_only);
+        settings.plane = self.plane.unwrap_or(settings.plane);
+        if !self.own.is_empty() {
+            settings.own = self.own.clone();
+        }
         let symmetry = [self.mirror_x, self.mirror_y, self.mirror_z];
-        settings.held(kind, ctx.extensions, self.is_inverted, symmetry)
+        settings.held(kind, ctx.extensions, space, symmetry)
     }
 
     /// The mesh once it is sculpted, which takes a while for a dense one.
@@ -203,7 +250,7 @@ impl Action for Sculpt {
         if Sculpted::find(ctx.session, self, &target.mesh).is_some() {
             return None;
         }
-        let (action, brush) = (self.clone(), self.held(ctx, &kind));
+        let (action, brush) = (self.clone(), self.held(ctx, &kind, &target.space));
         Some(ctx.tasks.start(move || -> Prepared {
             let sculpted = Sculpted {
                 after: Arc::new(action.sculpted(&target, brush)),
@@ -219,7 +266,7 @@ impl Action for Sculpt {
         let known = Sculpted::find(ctx.session, &self, &target.mesh);
         Sculpted::forget(ctx.session, &self);
         let mesh = known.unwrap_or_else(|| {
-            let brush = self.held(ctx, &kind);
+            let brush = self.held(ctx, &kind, &target.space);
             Arc::new(self.sculpted(&target, brush))
         });
         if mesh.positions() == target.mesh.positions() {
