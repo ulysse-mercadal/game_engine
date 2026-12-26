@@ -24,9 +24,20 @@ impl<'a> Sketch<'a> {
     /// * `ctx` - Where the user works.
     /// * `color` - The color of the lines.
     pub fn new(ui: &Ui, ctx: &ToolContext<'a>, color: Color32) -> Self {
+        Self::over(ui.painter_at(ctx.view.rect), ctx.projection, color)
+    }
+
+    /// The same over any image of a world.
+    ///
+    /// # Arguments
+    ///
+    /// * `painter` - What draws where the image is.
+    /// * `projection` - How the image shows the world.
+    /// * `color` - The color of the lines.
+    pub fn over(painter: Painter, projection: &'a Projection, color: Color32) -> Self {
         Self {
-            painter: ui.painter_at(ctx.view.rect),
-            projection: ctx.projection,
+            painter,
+            projection,
             color,
         }
     }

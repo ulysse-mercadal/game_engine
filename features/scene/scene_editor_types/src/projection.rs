@@ -43,6 +43,7 @@ impl Ray {
 }
 
 /// Finds where the points of the world are on the screen.
+#[derive(Clone)]
 pub struct Projection {
     eye: Viewpoint,
     area: Rect,

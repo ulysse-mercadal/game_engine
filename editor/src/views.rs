@@ -3,7 +3,7 @@
 use crate::panels::Panels;
 use crate::party::RunningParty;
 use editor_api::egui::TextureId;
-use editor_api::{View, ViewRequest, ViewStats};
+use editor_api::{StageRequest, View, ViewRequest, ViewStats};
 use egui_wgpu::RenderState;
 use engine_api::ecs::{Moment, World, catch_panic};
 use engine_api::{Assets, Extensions};
@@ -31,11 +31,22 @@ pub struct Views {
     shaders: ShaderFolder,
     presenter: Presenter,
     drawn: HashMap<&'static str, DrawnView>,
+    stages: HashMap<StageName, Stage>,
     /// Draws what is not in the scene, such as the pictures of models.
     apart: Option<DrawnView>,
     is_waiting: bool,
     stats: Vec<ViewStats>,
     memory: MemoryCheck,
+}
+
+/// The id of a panel, then the name of the stage in it.
+type StageName = (&'static str, &'static str);
+
+/// A small world that a panel shows.
+struct Stage {
+    world: World,
+    plugins: Option<[u64; 2]>,
+    drawn: DrawnView,
 }
 
 /// The driver lists everything to tell how much memory is used, which is too slow for each
@@ -89,6 +100,7 @@ impl Views {
             pipeline: Arc::new(pipeline),
             shaders,
             drawn: HashMap::new(),
+            stages: HashMap::new(),
             apart: None,
             is_waiting: false,
             stats: Vec::new(),
@@ -133,6 +145,7 @@ impl Views {
                 let errors = panel.view.errors().iter();
                 new.extend(errors.filter(|error| !old.contains(error)).cloned());
             }
+            new.extend(self.draw_stages(panel.id, world, &mut panel.view));
         }
         new
     }
@@ -202,20 +215,85 @@ impl Views {
         if view.take_restart() {
             drawn.loaded = None;
         }
-        let size = request.size;
-        drawn.renderer.viewpoint = request.viewpoint;
-        drawn.renderer.settings = request.settings;
-        let pipeline = request.pipeline.unwrap_or_else(|| self.pipeline.clone());
-        let pipelines = std::iter::once(pipeline).chain(request.overlays);
-        let files = files_of(world);
-        drawn.load(pipelines.collect(), world, files, &self.shaders, size);
-        let result = drawn.renderer.render(world, size);
+        let errors = drawn.draw(
+            request,
+            &self.pipeline,
+            world,
+            files_of(world),
+            &self.shaders,
+        );
         self.is_waiting |= drawn.renderer.is_waiting();
-        let errors = drawn.refused.iter().cloned();
-        let errors = errors.chain(result.err().unwrap_or_default());
-        let errors = errors.map(|error| error.to_string()).collect();
         drawn.show(&self.gpu, &self.presenter);
         view.finish(drawn.shown.as_ref().map(|shown| shown.id), errors);
+    }
+
+    /// Draws the small worlds that a panel asked for, and frees those that it does not show anymore. Returns
+    /// the errors that were not there the last time.
+    ///
+    /// # Arguments
+    ///
+    /// * `panel` - The id of the panel.
+    /// * `scene` - The scene, for its plugins that draw.
+    /// * `view` - What the panel shows.
+    fn draw_stages(&mut self, panel: &'static str, scene: &World, view: &mut View) -> Vec<String> {
+        let mut requests = view.take_stages();
+        requests.retain(|request| !request.view.size.contains(&0));
+        let is_asked = |name| requests.iter().any(|request| request.name == name);
+        let gone = self
+            .stages
+            .extract_if(|(of, name), _| *of == panel && !is_asked(*name));
+        let gone = gone.filter_map(|(_, stage)| stage.drawn.shown).collect();
+        self.free(gone);
+        let new = requests.into_iter().flat_map(|request| {
+            let name = request.name;
+            let (texture, errors) = self.draw_stage((panel, name), request, scene);
+            view.finish_stage(name, texture, errors)
+        });
+        new.collect()
+    }
+
+    /// Draws a small world. Returns its image, and what went wrong.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The panel and the name of the stage.
+    /// * `request` - What to draw.
+    /// * `scene` - The scene, for its plugins that draw.
+    fn draw_stage(
+        &mut self,
+        name: StageName,
+        request: StageRequest,
+        scene: &World,
+    ) -> (Option<TextureId>, Vec<String>) {
+        let mut stage = self.stages.remove(&name);
+        let plugins = plugins_of(scene);
+        if stage.as_ref().is_none_or(|stage| stage.plugins != plugins) {
+            let shown = stage.and_then(|stage| stage.drawn.shown);
+            stage = Some(Stage::new(&self.gpu, scene, shown));
+        }
+        let Some(mut stage) = stage else {
+            return (None, Vec::new());
+        };
+        let StageRequest {
+            mut view, prepare, ..
+        } = request;
+        let prepared = catch_panic(|| prepare(&mut stage.world, &mut view.settings));
+        let errors = match prepared {
+            Ok(()) => {
+                let files = files_of(scene);
+                let drawn = &mut stage.drawn;
+                let errors = drawn.draw(view, &self.pipeline, &stage.world, files, &self.shaders);
+                drawn.show(&self.gpu, &self.presenter);
+                errors
+            }
+            Err(error) => {
+                stage.plugins = None;
+                vec![error]
+            }
+        };
+        let texture = stage.drawn.shown.as_ref().map(|shown| shown.id);
+        self.stages.insert(name, stage);
+        (texture, errors)
     }
 
     /// The pipeline of the project, as it is used.
@@ -271,10 +349,7 @@ impl Views {
         fill: impl FnOnce(&mut World),
         side: u32,
     ) -> Result<Readback, String> {
-        let mut apart = World::new();
-        let extensions = world.resource::<Extensions>();
-        apart.insert_resource(extensions.map(|it| it.clone()).unwrap_or_default());
-        apart.insert_resource(Assets::default());
+        let mut apart = empty_world(world);
         catch_panic(|| fill(&mut apart))?;
         let RenderState { device, queue, .. } = &self.gpu;
         let drawn = self.apart.get_or_insert_with(|| DrawnView::of(&self.gpu));
@@ -299,10 +374,43 @@ impl Views {
     ///
     /// * `panels` - The panels.
     fn forget_missing(&mut self, panels: &Panels) {
-        let is_gone = |id: &&str| !panels.iter().any(|panel| panel.id == *id);
-        let gone = self.drawn.extract_if(|id, _| is_gone(id));
-        for shown in gone.filter_map(|(_, view)| view.shown) {
+        let is_gone = |id: &str| !panels.iter().any(|panel| panel.id == id);
+        let views = self.drawn.extract_if(|id, _| is_gone(id));
+        let stages = self.stages.extract_if(|(id, _), _| is_gone(id));
+        let gone = views.map(|(_, view)| view);
+        let gone = gone.chain(stages.map(|(_, stage)| stage.drawn));
+        let gone = gone.filter_map(|view| view.shown).collect();
+        self.free(gone);
+    }
+
+    /// Gives back textures that egui does not show anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `gone` - The textures.
+    fn free(&self, gone: Vec<Shown>) {
+        for shown in gone {
             self.gpu.renderer.write().free_texture(&shown.id);
+        }
+    }
+}
+
+impl Stage {
+    /// An empty world.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - The graphics card.
+    /// * `scene` - The scene, for its plugins that draw.
+    /// * `shown` - The texture of the stage that it replaces, if there is one.
+    fn new(gpu: &RenderState, scene: &World, shown: Option<Shown>) -> Self {
+        Self {
+            world: empty_world(scene),
+            plugins: plugins_of(scene),
+            drawn: DrawnView {
+                shown,
+                ..DrawnView::of(gpu)
+            },
         }
     }
 }
@@ -336,6 +444,35 @@ impl DrawnView {
         drawn
     }
 
+    /// Draws a world as a panel asked. Returns what went wrong.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - What the panel asked for.
+    /// * `project` - The pipeline of the project, for a request without one.
+    /// * `world` - The world.
+    /// * `files` - What changes with the files.
+    /// * `shaders` - Where the shaders are.
+    fn draw(
+        &mut self,
+        request: ViewRequest,
+        project: &Arc<Pipeline>,
+        world: &World,
+        files: Option<u64>,
+        shaders: &ShaderFolder,
+    ) -> Vec<String> {
+        let size = request.size;
+        self.renderer.viewpoint = request.viewpoint;
+        self.renderer.settings = request.settings;
+        let pipeline = request.pipeline.unwrap_or_else(|| project.clone());
+        let pipelines = std::iter::once(pipeline).chain(request.overlays);
+        self.load(pipelines.collect(), world, files, shaders, size);
+        let result = self.renderer.render(world, size);
+        let errors = self.refused.iter().cloned();
+        let errors = errors.chain(result.err().unwrap_or_default());
+        errors.map(|error| error.to_string()).collect()
+    }
+
     /// Loads the pipelines when they change, and each time a plugin that draws is
     /// reloaded or files change. If they were refused, another size may be fine.
     ///
@@ -354,15 +491,9 @@ impl DrawnView {
         shaders: &ShaderFolder,
         size: [u32; 2],
     ) {
-        let plugins = world.resource::<Extensions>().map(|extensions| {
-            [
-                extensions.revision::<RenderNodes>(),
-                extensions.revision::<Extractors>(),
-            ]
-        });
         let new = Loaded {
             pipelines,
-            plugins,
+            plugins: plugins_of(world),
             files,
             size,
         };
@@ -403,6 +534,32 @@ impl DrawnView {
             presenter.copy(&gpu.device, &gpu.queue, &image.view, &target);
         }
     }
+}
+
+/// A world without any object, which can be drawn as the scene.
+///
+/// # Arguments
+///
+/// * `scene` - The scene, for its plugins that draw.
+fn empty_world(scene: &World) -> World {
+    let mut world = World::new();
+    let extensions = scene.resource::<Extensions>();
+    world.insert_resource(extensions.map(|it| it.clone()).unwrap_or_default());
+    world.insert_resource(Assets::default());
+    world
+}
+
+/// Versions of the plugins that draw.
+///
+/// # Arguments
+///
+/// * `world` - The world that has them.
+fn plugins_of(world: &World) -> Option<[u64; 2]> {
+    let extensions = world.resource::<Extensions>()?;
+    Some([
+        extensions.revision::<RenderNodes>(),
+        extensions.revision::<Extractors>(),
+    ])
 }
 
 /// What changes with the files. See [`Assets::files_revision`].

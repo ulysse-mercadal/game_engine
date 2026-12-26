@@ -1,5 +1,7 @@
 use editor_api::PanelContext;
-use editor_api::egui::{Popup, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use editor_api::egui::{
+    Popup, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+};
 use editor_api::ui_kit::{CHEVRON, Icon, SMALL, Theme, line_top, semibold};
 use engine_api::ecs::Resource;
 
@@ -39,6 +41,10 @@ pub struct ViewBar {
 impl ViewBar {
     /// The room that the axes of the view take on the right.
     pub const AXES: f32 = 80.0;
+    /// The room of what [tools say](crate::view_hint) at the bottom of the view.
+    pub const HINT: f32 = 44.0;
+    /// The same with a line above it on the left, such as how many elements a mesh has.
+    pub const LINES: f32 = 72.0;
 }
 
 impl Default for ViewBar {
@@ -85,4 +91,42 @@ pub fn view_menu_button(ui: &mut Ui, icon: Icon, label: &str, name: &str) -> Res
     let chevron = area.right_center() - vec2(17.0, 0.0);
     Icon::ChevronDown.paint(ui, chevron, CHEVRON, theme.secondary);
     response
+}
+
+/// Turns something on the image on and off.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `icon` - The icon.
+/// * `name` - What it shows, for the user.
+/// * `is_on` - Whether it is on, which a click changes.
+pub fn view_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: &mut bool) {
+    const HEIGHT: f32 = 28.0;
+    let theme = Theme::of(ui);
+    let pill =
+        |ui: &Ui, area: Rect, fill| ui.painter().rect_filled(area, area.height() / 2.0, fill);
+    let (area, response) = ui.allocate_exact_size(vec2(33.0, HEIGHT), Sense::click());
+    if response.clicked() {
+        *is_on = !*is_on;
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, *is_on, name));
+    pill(ui, area, theme.panel);
+    let ink = match (*is_on, response.hovered()) {
+        (true, _) => {
+            pill(ui, area.shrink(2.0), theme.selection);
+            theme.on_selection
+        }
+        (false, true) => {
+            pill(ui, area.shrink(2.0), theme.button);
+            theme.text
+        }
+        (false, false) => theme.secondary,
+    };
+    if response.has_focus() {
+        let (radius, kind) = (area.height() / 2.0, StrokeKind::Inside);
+        ui.painter().rect_stroke(area, radius, theme.focus(), kind);
+    }
+    icon.paint(ui, area.center(), SMALL, ink);
+    response.on_hover_text(name);
 }
