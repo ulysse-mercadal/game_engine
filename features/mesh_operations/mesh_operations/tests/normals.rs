@@ -59,6 +59,22 @@ fn sorted(mesh: &EditMesh, change: impl Fn(Vec3) -> Vec3) -> Vec<[i32; 6]> {
 }
 
 #[test]
+fn directions_turn_with_the_copies() {
+    let mesh = unusual();
+    let spin = Spin {
+        steps: 1,
+        copies: true,
+        ..Spin::default()
+    };
+    let turned = spin.apply(&mesh).unwrap();
+    let turn = Quat::from_rotation_y(spin.angle);
+    let before = seen(&mesh);
+    let copies = before.iter().map(|it| turn * *it);
+    let expected: Vec<_> = before.iter().copied().chain(copies).collect();
+    assert_seen(&turned, &expected);
+}
+
+#[test]
 fn directions_follow_the_shape() {
     let mesh = unusual();
     let turn = Quat::from_rotation_x(0.7);

@@ -12,6 +12,8 @@ use std::collections::HashMap;
 pub struct Dissolve {
     /// Selected faces that touch each other become one.
     pub what: Elements,
+    /// Once edges are gone, keeps the vertices that are left between two others.
+    pub keeps_vertices: bool,
 }
 
 impl Operation for Dissolve {
@@ -44,7 +46,7 @@ impl Operation for Dissolve {
                 && left == 2
                 && match self.what {
                     Elements::Vertices => true,
-                    Elements::Edges => lost_some,
+                    Elements::Edges => lost_some && !self.keeps_vertices,
                     Elements::Faces => false,
                 }
         };

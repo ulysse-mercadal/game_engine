@@ -1,6 +1,22 @@
 //! The edges that can be seen on a surface, which stay in place.
 
+use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Attribute, Domain, EditMesh, Mix, Topology, names};
+
+/// The lines that can be seen on a surface, and that a change can still go across.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[reflect(Default)]
+pub struct CrossedLines {
+    /// Where the surface is cut to lay an image on it.
+    pub seams: bool,
+    /// The edges that the user marked as sharp.
+    pub sharp: bool,
+    /// Where the material changes.
+    pub materials: bool,
+    /// Where the texture coordinates or the colors change.
+    pub coordinates: bool,
+}
 
 /// Finds the corners of each vertex that have the same attributes. Returns what each group is
 /// made from, and the group of each corner. What only tools use does not count, nor does the diagonal
@@ -48,9 +64,17 @@ pub fn shared_corners(mesh: &EditMesh, topology: &Topology) -> (Vec<Mix>, Vec<u3
 /// * `mesh` - The one with the edges.
 /// * `topology` - The one of this mesh.
 /// * `corner_of` - Where the attributes of each corner are.
-pub fn borders(mesh: &EditMesh, topology: &Topology, corner_of: &[u32]) -> Vec<bool> {
-    let marks = [names::SEAM, names::SHARP];
-    let marks = marks.map(|name| mesh.values::<bool>(Domain::Edge, name));
+/// * `crossed` - The lines that do not count.
+pub fn borders(
+    mesh: &EditMesh,
+    topology: &Topology,
+    corner_of: &[u32],
+    crossed: CrossedLines,
+) -> Vec<bool> {
+    let marks = [(names::SEAM, crossed.seams), (names::SHARP, crossed.sharp)];
+    let marks = marks.into_iter().filter(|(_, is_crossed)| !is_crossed);
+    let marks = marks.filter_map(|(name, _)| mesh.values::<bool>(Domain::Edge, name));
+    let marks: Vec<_> = marks.collect();
     let is_border = |edge: u32| {
         let [one, other] = *topology.edge_corners(edge) else {
             return true;
@@ -61,9 +85,10 @@ pub fn borders(mesh: &EditMesh, topology: &Topology, corner_of: &[u32]) -> Vec<b
         };
         let is_turned = mesh.corner_vertex(one) != mesh.corner_vertex(other);
         let materials = [one, other].map(|it| mesh.face_material(topology.corner_face(it)));
-        materials[0] != materials[1]
-            || ends(one, false) != ends(other, is_turned)
-            || marks.iter().flatten().any(|marks| marks[edge as usize])
+        let is_same = ends(one, false) == ends(other, is_turned);
+        (!crossed.materials && materials[0] != materials[1])
+            || (!crossed.coordinates && !is_same)
+            || marks.iter().any(|marks| marks[edge as usize])
     };
     (0..mesh.count(Domain::Edge) as u32)
         .map(is_border)
@@ -77,7 +102,8 @@ pub fn borders(mesh: &EditMesh, topology: &Topology, corner_of: &[u32]) -> Vec<b
 ///
 /// * `mesh` - The mesh.
 /// * `topology` - The topology of `mesh`.
-pub fn seen_edges(mesh: &EditMesh, topology: &Topology) -> Vec<bool> {
+/// * `crossed` - The lines that do not count.
+pub fn seen_edges(mesh: &EditMesh, topology: &Topology, crossed: CrossedLines) -> Vec<bool> {
     let (_, corner_of) = shared_corners(mesh, topology);
-    borders(mesh, topology, &corner_of)
+    borders(mesh, topology, &corner_of, crossed)
 }
