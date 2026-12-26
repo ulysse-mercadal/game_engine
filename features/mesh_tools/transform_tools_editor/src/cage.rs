@@ -21,6 +21,7 @@ impl MeshTool for CageTool {
             &sections::TRANSFORM,
             40,
         )
+        .does("mesh.resize", &["factors", "center"])
         .selects()
     }
 

@@ -1,6 +1,7 @@
 //! Selects everything in a part of the screen: a box, a lasso, or a brush.
 
 use crate::operations::replace;
+use crate::own_tool::OwnTool;
 use crate::pick::{Picker, Zone};
 use crate::state::Edited;
 use bevy_reflect::Reflect;
@@ -13,7 +14,8 @@ use editor_api::ui_kit::{tr, view};
 use mesh_tools_types::Selection;
 use std::sync::Arc;
 
-const SMALLEST_BRUSH: f32 = 4.0;
+/// The smallest radius of the circle that selects, on the screen.
+pub const SMALLEST_BRUSH: f32 = 4.0;
 /// How far the mouse goes before the lasso has another point.
 const LASSO_STEP: f32 = 3.0;
 
@@ -27,8 +29,9 @@ pub enum Area {
     Brush {
         radius: f32,
         stroke: Option<Id>,
-        /// It ends when the user releases the button of the mouse.
-        is_held: bool,
+        /// What it does to the selection when it ends with the button of the mouse. `None` if it goes on
+        /// until a key ends it: then Shift removes.
+        held: Option<Mode>,
     },
 }
 
@@ -44,6 +47,8 @@ pub enum Mode {
     Remove,
     /// The opposite of what they were.
     Toggle,
+    /// They are the only ones selected, without those that were not selected.
+    Intersect,
 }
 
 impl Mode {
@@ -53,11 +58,33 @@ impl Mode {
     /// # Arguments
     ///
     /// * `input` - What the user does.
-    pub fn of_box(input: &InputState) -> Self {
+    /// * `effect` - What it does without keys.
+    pub fn of_box(input: &InputState, effect: Self) -> Self {
         match (input.modifiers.command, input.modifiers.shift) {
             (true, _) => Self::Remove,
             (false, true) => Self::Add,
-            (false, false) => Self::Replace,
+            (false, false) => effect,
+        }
+    }
+
+    /// What the user can choose for a tool that selects a part of the view, with the names in English. A
+    /// circle goes several times over the same elements, so it has less.
+    ///
+    /// # Arguments
+    ///
+    /// * `tool` - The tool.
+    pub fn effects(tool: OwnTool) -> &'static [(Self, &'static str)] {
+        const ALL: [(Mode, &str); 5] = [
+            (Mode::Replace, "Replace"),
+            (Mode::Add, "Add"),
+            (Mode::Remove, "Remove"),
+            (Mode::Toggle, "Invert"),
+            (Mode::Intersect, "Intersect"),
+        ];
+        match tool {
+            OwnTool::Select | OwnTool::Lasso => &ALL,
+            OwnTool::Circle => &ALL[..3],
+            OwnTool::Grab | OwnTool::Cursor => &[],
         }
     }
 
@@ -115,26 +142,30 @@ impl Area {
             Self::Brush {
                 radius,
                 stroke,
-                is_held,
+                held,
             } => {
                 let turned: f32 = ui.input(|input| input.events.iter().map(wheel).sum());
                 let radius = (radius * 1.1_f32.powf(turned)).max(SMALLEST_BRUSH);
-                let removes = ui.input(|input| match is_held {
-                    true => input.modifiers.command,
-                    false => input.modifiers.shift || input.pointer.middle_down(),
-                });
+                let removes =
+                    ui.input(|input| input.modifiers.shift || input.pointer.middle_down());
+                let mode = match held {
+                    Some(Mode::Replace) if stroke.is_some() => Mode::Add,
+                    Some(mode) => mode,
+                    None if removes => Mode::Remove,
+                    None => Mode::Add,
+                };
                 let is_down =
                     ui.input(|input| input.pointer.primary_down() || input.pointer.middle_down());
-                let paints = is_down || is_held && stroke.is_none();
+                let paints = is_down || held.is_some() && stroke.is_none();
                 draw_circle(ui, area, pointer, radius);
                 let stroke = match paints && area.contains(pointer) {
-                    true => Some(finder.paint(ui, pointer, radius, removes, stroke)),
+                    true => Some(finder.paint(ui, pointer, radius, mode, stroke)),
                     false => stroke.filter(|_| is_down),
                 };
-                (is_down || !is_held).then_some(Self::Brush {
+                (is_down || held.is_none()).then_some(Self::Brush {
                     radius,
                     stroke,
-                    is_held,
+                    held,
                 })
             }
         }
@@ -244,7 +275,7 @@ impl Finder<'_, '_> {
         None
     }
 
-    /// Selects what is under a circle, or removes it from the selection. Returns the stroke, for what follows
+    /// Selects what is under a circle. Returns the stroke, for what follows
     /// to be undone with it.
     ///
     /// # Arguments
@@ -252,19 +283,11 @@ impl Finder<'_, '_> {
     /// * `ui` - The view.
     /// * `pointer` - Where the mouse is.
     /// * `radius` - The one of the circle.
-    /// * `removes` - Whether it removes.
+    /// * `mode` - What happens to the elements that are found.
     /// * `stroke` - What was painted since the button is pressed.
-    fn paint(
-        &mut self,
-        ui: &Ui,
-        pointer: Pos2,
-        radius: f32,
-        removes: bool,
-        stroke: Option<Id>,
-    ) -> Id {
+    fn paint(&mut self, ui: &Ui, pointer: Pos2, radius: f32, mode: Mode, stroke: Option<Id>) -> Id {
         let frame = ui.ctx().cumulative_frame_nr();
         let stroke = stroke.unwrap_or_else(|| Id::unique(("brush", frame)));
-        let mode = if removes { Mode::Remove } else { Mode::Add };
         self.select(Zone::Circle(pointer, radius), mode, Some(stroke));
         stroke
     }
@@ -323,7 +346,7 @@ fn draw_loop(ui: &Ui, area: Rect, points: &[Pos2]) {
 pub fn selected(mesh: &EditMesh, domain: Domain, found: &[u32], mode: Mode) -> Option<Selection> {
     let old = Selection::of(mesh);
     let mut list = match mode {
-        Mode::Replace => vec![false; mesh.count(domain)],
+        Mode::Replace | Mode::Intersect => vec![false; mesh.count(domain)],
         _ => old.list(domain).to_vec(),
     };
     for element in found {
@@ -332,6 +355,7 @@ pub fn selected(mesh: &EditMesh, domain: Domain, found: &[u32], mode: Mode) -> O
             Mode::Replace | Mode::Add => true,
             Mode::Remove => false,
             Mode::Toggle => !*is_selected,
+            Mode::Intersect => old.list(domain)[*element as usize],
         };
     }
     let new = Selection::of_elements(mesh, domain, |element| list[element as usize]);

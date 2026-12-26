@@ -15,7 +15,7 @@ use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, PointerButton, Popup, Pos2, Ui};
 use editor_api::ui_kit::{context_menu, is_pressed_on};
 use mesh_tools_types::{Selection, active};
-use modeling_editor_types::{KeptSettings, LastOperation, Operate, Target, WorkOn, menus};
+use modeling_editor_types::{KeptSettings, LastOperation, Operate, WorkOn, menus};
 use scene_editor_types::ToolContext;
 
 /// What each key selects.
@@ -165,7 +165,7 @@ fn keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, lines: &[Line]) ->
         state.area = Some(Area::Brush {
             radius: state.circle,
             stroke: None,
-            is_held: false,
+            held: None,
         });
     }
     let by_key = lines.iter();
@@ -217,11 +217,12 @@ fn start_area(
     let selects = !modifiers.alt && !state.has_tool;
     let is_dragged = ctx.view.drag_started_by(PointerButton::Primary);
     let ends = ui.input(|input| [input.pointer.press_origin(), input.pointer.latest_pos()]);
-    let mode = ui.input(Mode::of_box);
+    let mode = ui.input(|input| Mode::of_box(input, state.effect));
     if state.own_tool == OwnTool::Circle && selects {
         start_circle(ui, ctx, state);
     } else if is_dragged && selects {
-        let is_grabbed = state.own_tool == OwnTool::Grab && grab(ctx, state, edited, ends[0], mode);
+        let is_grabbed =
+            state.own_tool == OwnTool::Grab && grab(ctx, state, edited, ends[0], modifiers.shift);
         state.area = match state.own_tool {
             _ if is_grabbed => None,
             OwnTool::Lasso => Some(Area::Lasso {
@@ -271,7 +272,7 @@ fn start_circle(ui: &Ui, ctx: &ToolContext, state: &mut Modeling) {
         state.area = Some(Area::Brush {
             radius: state.circle,
             stroke: None,
-            is_held: true,
+            held: Some(ui.input(|input| Mode::of_box(input, state.effect))),
         });
     }
 }
@@ -284,13 +285,13 @@ fn start_circle(ui: &Ui, ctx: &ToolContext, state: &mut Modeling) {
 /// * `state` - What the user is doing.
 /// * `edited` - The mesh that they change.
 /// * `pressed` - Where they pressed the mouse.
-/// * `mode` - What happens to the rest of the selection.
+/// * `is_added` - Whether the rest of the selection stays.
 fn grab(
     ctx: &mut ToolContext,
     state: &mut Modeling,
     edited: &Edited,
     pressed: Option<Pos2>,
-    mode: Mode,
+    is_added: bool,
 ) -> bool {
     let picker = Picker::new(&mut state.cage, edited, ctx.projection, state.sees_through);
     let Some(found) = pressed.and_then(|at| picker.at(state.selects, at)) else {
@@ -302,10 +303,9 @@ fn grab(
             object: Some(edited.object),
             parts: Parts::of(state.selects),
             elements: Some(vec![found]),
-            mode: if mode == Mode::Add {
-                mode
-            } else {
-                Mode::Replace
+            mode: match is_added {
+                true => Mode::Add,
+                false => Mode::Replace,
             },
             ..SelectElements::default()
         });
@@ -400,11 +400,7 @@ pub fn start(
         return;
     }
     if let Some(target) = choice.entry.target {
-        let (domain, name) = match target {
-            Target::Edge(name) => (Domain::Edge, name),
-            Target::Vertex(name) => (Domain::Vertex, name),
-            Target::Face(name) => (Domain::Face, name),
-        };
+        let (domain, name) = target.setting();
         let cage = &mut state.cage;
         let picker = Picker::new(cage, edited, ctx.projection, state.sees_through);
         let Some(found) = picker.at(domain, pointer) else {

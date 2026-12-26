@@ -62,6 +62,18 @@ pub struct MeshToolLook {
     /// It draws the [shape](crate::ShapeToDraw) that the user chose in the window that adds a mesh, instead
     /// of having a line in the panel.
     pub draws_shapes: bool,
+    /// What the tool does to a mesh. Its settings are in the panel of the tool, and the tool reads what the
+    /// user chose in the [`ToolChoices`](crate::ToolChoices).
+    pub operation: Option<ToolOperation>,
+}
+
+/// The operation that a tool does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolOperation {
+    /// Such as `mesh.knife`.
+    pub id: &'static str,
+    /// The names of the settings that the tool finds with the mouse. The user does not choose them.
+    pub by_mouse: &'static [&'static str],
 }
 
 impl MeshToolLook {
@@ -91,6 +103,7 @@ impl MeshToolLook {
             work_on: None,
             selects: false,
             draws_shapes: false,
+            operation: None,
         }
     }
 
@@ -116,6 +129,18 @@ impl MeshToolLook {
     #[must_use]
     pub fn draws_shapes(mut self) -> Self {
         self.draws_shapes = true;
+        self
+    }
+
+    /// See [`operation`](Self::operation).
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The operation, such as `mesh.knife`.
+    /// * `by_mouse` - The names of the settings that the tool finds with the mouse.
+    #[must_use]
+    pub fn does(mut self, id: &'static str, by_mouse: &'static [&'static str]) -> Self {
+        self.operation = Some(ToolOperation { id, by_mouse });
         self
     }
 

@@ -1,8 +1,8 @@
 use crate::operations::{descriptor, replace};
 use edit_mesh_types::EditMesh;
-use editor_api::egui::{RichText, ScrollArea, Ui};
-use editor_api::ui_kit::{Icon, Theme, caption, empty_state, semibold, tr};
-use editor_api::{ActionSettings, GameState, Level, Panel, PanelContext};
+use editor_api::egui::{Id, RichText, Ui};
+use editor_api::ui_kit::{Block, Icon, Theme, caption, semibold, tr};
+use editor_api::{ActionSettings, GameState, Level, PanelContext};
 use engine_api::ecs::{ComponentDescriptor, Value};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{
@@ -13,7 +13,7 @@ use std::sync::Arc;
 /// The settings of what was just done to a mesh. Changing one does it again from the start, in the
 /// background. While the mouse is held, the result is only shown.
 #[derive(Default)]
-pub struct OperationPanel {
+pub struct LastOperationBlock {
     /// What the user chose, until it is done.
     wanted: Option<Value>,
     running: Option<RunningOperation>,
@@ -23,16 +23,14 @@ pub struct OperationPanel {
     result: Option<Arc<EditMesh>>,
 }
 
-impl Panel for OperationPanel {
-    fn title(&self) -> &str {
-        "Last operation"
-    }
-
-    fn icon(&self) -> Icon {
-        Icon::Options
-    }
-
-    fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+impl LastOperationBlock {
+    /// Shows it, and follows what the user changes.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The panel.
+    /// * `ctx` - What the editor gives to the panel.
+    pub fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let last = ctx.session.remove::<LastOperation>();
         self.follow_last(last.as_ref());
         let found = last.as_ref().filter(|last| self.is_current(ctx, last));
@@ -40,19 +38,22 @@ impl Panel for OperationPanel {
         let Some((descriptor, last)) = found else {
             *self = Self::default();
             last.into_iter().for_each(|last| ctx.session.insert(last));
-            let help = tr("After an operation on a mesh, its settings are here.");
-            return empty_state(ui, Icon::Options, tr("Nothing to adjust"), help);
+            block().show(ui, |ui| {
+                caption(
+                    ui,
+                    tr("After an operation on a mesh, its settings are here."),
+                );
+            });
+            return;
         };
-        self.edit(ui, ctx, last, &descriptor);
+        block().show(ui, |ui| self.edit(ui, ctx, last, &descriptor));
         let last = match ctx.game {
             GameState::Stopped => self.follow(ui, ctx, last.clone()),
             _ => last.clone(),
         };
         ctx.session.insert(last);
     }
-}
 
-impl OperationPanel {
     /// Forgets what is wanted, running or shown for an operation that is not the last one anymore.
     ///
     /// # Arguments
@@ -99,31 +100,29 @@ impl OperationPanel {
         last: &LastOperation,
         descriptor: &ComponentDescriptor,
     ) {
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let title = RichText::new(tr(last.label)).font(semibold(12.0));
-                ui.label(title.color(Theme::of(ui).text));
-                if self.running.is_some() {
-                    ui.spinner();
-                }
-            });
-            ui.add_space(4.0);
-            if ctx.game != GameState::Stopped {
-                return caption(ui, tr("Stop the game to change it."));
-            }
-            let about = About {
-                component: descriptor,
-                look: Some(&last.look.settings),
-            };
-            let shown = self.shown.as_ref().map(|(settings, _)| settings);
-            let current = self.wanted.as_ref().or(shown).unwrap_or(&last.settings);
-            let mut new = current.clone();
-            let id = last.look.id();
-            let change = ui.push_id(id, |ui| edit_value(ui, ctx, &mut new, about));
-            if change.inner.is_some() {
-                self.wanted = Some(new);
+        ui.horizontal(|ui| {
+            let title = RichText::new(tr(last.label)).font(semibold(12.0));
+            ui.label(title.color(Theme::of(ui).text));
+            if self.running.is_some() {
+                ui.spinner();
             }
         });
+        ui.add_space(4.0);
+        if ctx.game != GameState::Stopped {
+            return caption(ui, tr("Stop the game to change it."));
+        }
+        let about = About {
+            component: descriptor,
+            look: Some(&last.look.settings),
+        };
+        let shown = self.shown.as_ref().map(|(settings, _)| settings);
+        let current = self.wanted.as_ref().or(shown).unwrap_or(&last.settings);
+        let mut new = current.clone();
+        let id = last.look.id();
+        let change = ui.push_id(id, |ui| edit_value(ui, ctx, &mut new, about));
+        if change.inner.is_some() {
+            self.wanted = Some(new);
+        }
     }
 
     /// Does what the user chose, and returns the last operation as it is then. A single change can
@@ -214,4 +213,13 @@ impl OperationPanel {
             }
         }
     }
+}
+
+/// The part of the panel that it is in.
+fn block() -> Block<'static> {
+    Block::new(
+        Id::unique("last operation"),
+        Icon::Undo,
+        tr("Last operation"),
+    )
 }

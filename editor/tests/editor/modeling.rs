@@ -446,6 +446,7 @@ fn a_late_result_does_not_replace_another_mesh() {
 /// * `window` - The editor.
 /// * `name` - The name of the modifier.
 fn add_modifier(window: &mut Window, name: &str) {
+    open_tab(window, "Modificateurs");
     for entry in ["Ajouter un modificateur", "Génération", name] {
         click(window, entry);
     }
@@ -757,7 +758,11 @@ fn an_axis_changes_alone_for_several_mirrors() {
     });
     window.state_mut().selection().select_all(mirrors);
     window.run_steps(3);
-    open_tab(&mut window, "Propriétés");
+    window.get_by_label_contains("autres onglets").click();
+    window.run_steps(3);
+    let tab = window.query_by_label("Propriétés");
+    tab.expect("the panel is in the menu").click();
+    window.run_steps(3);
     let axes = |window: &Window| {
         let world = window.state().world();
         mirrors.map(|mirror| {
@@ -812,6 +817,7 @@ fn vertices_are_hooked_with_keys_and_a_button_takes_it_back() {
     let hook = find(world, "Crochet");
     assert_eq!(world.sources::<ChildOf>(object).len(), 1);
     assert!(world.is_alive(hook));
+    open_tab(&mut window, "Modificateurs");
     click(&mut window, "Délier");
     window.run_steps(2);
     assert!(is_shown(&window, "Lier"));
@@ -1039,7 +1045,11 @@ fn the_tool_of_the_cursor_takes_the_left_button() {
     click_at(&mut window, CORNER);
     assert_ne!(cursor(&mut window), Vec3::ZERO);
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
-    click(&mut window, "Curseur 3D");
+    let line = window
+        .get_all_by_role_and_label(Role::Button, "Curseur 3D")
+        .next();
+    line.expect("the panel has the tool").click();
+    window.run_steps(3);
     let known = cursor(&mut window);
     click_at(&mut window, CORNER);
     assert_eq!(cursor(&mut window), known);
@@ -1342,6 +1352,18 @@ fn choose_with_the_mouse(window: &mut Window, name: &str) {
 /// * `height` - How the mouse then moves.
 fn draw_cube(window: &mut Window, from: Pos2, base: Vec2, height: Vec2) {
     choose_with_the_mouse(window, "Cube");
+    draw_shape(window, from, base, height);
+}
+
+/// Draws the shape that is already chosen, as [`draw_cube`] does.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `from` - Where the base starts.
+/// * `base` - From there to the other end of the base.
+/// * `height` - How the mouse then moves.
+fn draw_shape(window: &mut Window, from: Pos2, base: Vec2, height: Vec2) {
     drag(window, from, base);
     window.hover_at(from + base + height);
     window.run_steps(1);
@@ -1793,6 +1815,125 @@ fn a_shape_is_added_from_the_panel_to_the_edited_mesh() {
     wait(&mut window);
     assert_eq!(counts(&mut window), [12, 16, 7]);
     assert!(window.query_by_label("Icosphère").is_none());
+    no_message(&window);
+}
+
+/// What the user chooses before they use a tool is there each time that they do.
+#[test]
+fn a_tool_keeps_its_settings() {
+    let mut window = edit_cube();
+    click(&mut window, "Boucle");
+    write_number(&mut window, "Coupes", "3");
+    let edge = CORNER + vec2(0.0, 60.0);
+    for _ in 0..2 {
+        click_at(&mut window, edge);
+        assert_eq!(counts(&mut window), [20, 36, 18]);
+        undo(&mut window);
+    }
+    window.hover_at(edge);
+    press(&mut window, Modifiers::COMMAND, Key::R);
+    click_at(&mut window, edge);
+    click_at(&mut window, edge);
+    assert_eq!(counts(&mut window), [12, 20, 10], "the key has its own");
+    no_message(&window);
+}
+
+/// The tools that plugins bring have the settings of their operation too.
+#[test]
+fn a_cut_in_two_can_be_filled() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    click(&mut window, "Couper en deux");
+    click_box(&mut window, "Remplir la coupe");
+    click_box(&mut window, "Enlever ce qui est devant");
+    drag(&mut window, CORNER + vec2(-250.0, 60.0), vec2(500.0, 0.0));
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    no_message(&window);
+}
+
+/// A drawn shape gets its settings before, without those that the mouse gives.
+#[test]
+fn a_shape_is_drawn_with_its_settings() {
+    let mut window = open_modeling();
+    choose_with_the_mouse(&mut window, "Cylindre");
+    assert!(window.query_by_label("Hauteur").is_none());
+    write_number(&mut window, "Sommets", "6");
+    let from = OVER + vec2(-150.0, 180.0);
+    draw_shape(&mut window, from, vec2(120.0, 40.0), vec2(0.0, -60.0));
+    assert_eq!(counts(&mut window)[0], 12);
+    no_message(&window);
+}
+
+/// What a box does to the selection can be chosen, and the keys still win. Other tools do not follow it.
+#[test]
+fn a_box_has_the_effect_that_is_chosen() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    let start = CORNER - vec2(40.0, 40.0);
+    let around = |window: &mut Window, effect: &str| {
+        choose_in(window, "Effet", effect);
+        drag(window, start, vec2(80.0, 80.0));
+        selected(window, Domain::Vertex)
+    };
+    assert_eq!(around(&mut window, "Retirer"), 7);
+    assert_eq!(around(&mut window, "Inverser"), 8);
+    assert_eq!(around(&mut window, "Croiser"), 1);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::ALT, Key::A);
+    assert_eq!(around(&mut window, "Croiser"), 0);
+    assert_eq!(around(&mut window, "Ajouter"), 1);
+    assert_eq!(around(&mut window, "Croiser"), 1);
+    let box_with = |window: &mut Window, keys: Modifiers| {
+        let line = [start, start + vec2(80.0, 80.0)];
+        drag_with(window, PointerButton::Primary, keys, keys, &line);
+        selected(window, Domain::Vertex)
+    };
+    assert_eq!(box_with(&mut window, Modifiers::COMMAND), 0);
+    assert_eq!(box_with(&mut window, Modifiers::SHIFT), 1);
+    press(&mut window, Modifiers::ALT, Key::A);
+    click(&mut window, "Déplacer");
+    assert_eq!(box_with(&mut window, Modifiers::NONE), 1);
+    no_message(&window);
+}
+
+/// A circle replaces the selection as soon as it is pressed, then adds to it. It has its own effect.
+#[test]
+fn a_circle_has_the_effect_that_is_chosen() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    click(&mut window, "Cercle");
+    drag(&mut window, CORNER, vec2(4.0, 0.0));
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    choose_in(&mut window, "Effet", "Retirer");
+    drag(&mut window, CORNER, vec2(4.0, 0.0));
+    assert_eq!(selected(&mut window, Domain::Vertex), 7);
+    write_number(&mut window, "Rayon", "1000");
+    drag(&mut window, CENTER, vec2(4.0, 0.0));
+    assert!(
+        selected(&mut window, Domain::Vertex) <= 1,
+        "only what is hidden stays"
+    );
+    no_message(&window);
+}
+
+/// What tools share, such as how far a move reaches, is also for the keys.
+#[test]
+fn a_shared_setting_is_for_the_keys_too() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    click_at(&mut window, CORNER);
+    click(&mut window, "Déplacer");
+    write_number(&mut window, "Rayon", "3");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(60.0, 0.0));
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let after = mesh(&mut window);
+    let moved = |vertex: &u32| before.position(*vertex) != after.position(*vertex);
+    assert!((0..8).filter(moved).count() > 1);
     no_message(&window);
 }
 

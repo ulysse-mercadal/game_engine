@@ -27,6 +27,7 @@ pub fn looks() -> Vec<OperationLook> {
                 vertex("Rip and extend")
                     .shortcut(Modifiers::ALT, Key::D)
                     .held_as(extend)
+                    .by_mouse(&["offset"])
                     .follows_mouse(),
             ),
         OperationLook::new("mesh.intersect").entry(intersect.only_for(Domain::Face)),
@@ -49,7 +50,13 @@ fn rip() -> OperationLook {
     OperationLook::new("mesh.rip")
         .field(length("offset", "Distance"))
         .field(FieldLook::new("fills", "Fill the hole"))
-        .entry(vertex("Rip").key(Key::V).held_as(tool).follows_mouse())
+        .entry(
+            vertex("Rip")
+                .key(Key::V)
+                .held_as(tool)
+                .by_mouse(&["offset"])
+                .follows_mouse(),
+        )
         .entry(fill.with("fills", true).follows_mouse())
 }
 
