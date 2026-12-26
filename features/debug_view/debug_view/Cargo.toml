@@ -22,6 +22,7 @@ serde.workspace = true
 [dev-dependencies]
 engine.workspace = true
 glam.workspace = true
+overlay.workspace = true
 render.workspace = true
 render_testing.workspace = true
 scene.workspace = true

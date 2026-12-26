@@ -13,9 +13,6 @@ use skeleton_types::Bone;
 
 pub const ID: &str = "rig.bones";
 
-/// Starts a bone that follows the mouse until the user clicks.
-const ADD: Key = Key::E;
-
 pub struct BoneTool;
 
 /// The bone that follows the mouse. It is in the session, and it is given up when the view is
@@ -69,25 +66,16 @@ impl ViewTool for BoneTool {
         40
     }
 
-    fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
-        key == ADD || self.is_busy(session)
-    }
-
     fn is_busy(&self, session: &ResourceMap) -> bool {
         session.get::<NewBone>().is_some()
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
-        let is_typing = ui.ctx().egui_wants_keyboard_input();
-        let is_asked = ctx.view.hovered() && ui.input(|input| input.key_pressed(ADD));
-        if is_asked && !is_typing && !self.is_busy(ctx.session) {
-            start(ctx.world, ctx.selection, ctx.session);
-        }
         let new = ctx.session.remove::<NewBone>();
         let frame = ui.ctx().cumulative_frame_nr();
         let is_recent = |new: &NewBone| new.frame.is_none_or(|it| it + 1 >= frame);
         let Some(new) = new.filter(is_recent) else {
-            let help = tr("E adds a bone after the selected one");
+            let help = tr("Shift+B adds a bone after the selected one");
             view_hint(
                 ui,
                 ctx.view.rect,

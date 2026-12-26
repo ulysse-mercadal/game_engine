@@ -3,14 +3,15 @@
 use crate::add_mesh::add_by_key;
 use crate::keys::{self, is_pressed};
 use crate::lists::Asked;
-use crate::menus::{Line, menus_at_pointer, shortcuts};
+use crate::menus::{self as lists, Line, menus_at_pointer, shortcuts};
 use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::{Kind, ObjectDrag};
 use crate::state::Modeling;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::Icon;
+use engine_api::Extensions;
 use modeling_editor_types::{WorkOn, menus};
-use scene_editor_types::{DeleteObjects, DuplicateObjects, ToolContext};
+use scene_editor_types::{DeleteObjects, DuplicateObjects, ToolContext, ToolKey};
 
 /// What the user can do to objects without leaving the workspace.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,6 +125,24 @@ pub fn change_objects(
         keys::leave_controls(ui);
         run_on_objects(ui, ctx, state, action, label);
     }
+}
+
+/// Every key that [`change_objects`] reads, with what each one does.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+pub fn keys_of(extensions: &Extensions) -> Vec<ToolKey> {
+    let mut lines = Line::all(Vec::new(), extensions, WorkOn::Objects);
+    lines.retain(|line| !line.is_in(&menus::ADD));
+    let own = OBJECT_ENTRIES.iter().flat_map(|entry| {
+        let shortcuts = entry.shortcuts.iter();
+        shortcuts.map(|it| ToolKey {
+            shortcut: *it,
+            label: entry.label,
+        })
+    });
+    own.chain(lists::keys_of(&lines)).collect()
 }
 
 /// Does something to the selected objects.

@@ -2,11 +2,12 @@ use super::WORKSPACE;
 use super::hand::{Hand, Painting};
 use super::settings::WeightSettings;
 use super::target::Target;
-use editor_api::egui::{Key, Ui};
+use editor_api::egui::{Key, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, Theme, tr};
 use engine_api::ResourceMap;
+use paint_editor_types::BRUSH_KEYS;
 use rig_types::PaintedWeights;
-use scene_editor_types::{ToolContext, ToolView, ViewTool, view_hint};
+use scene_editor_types::{ToolContext, ToolKey, ToolView, ViewTool, view_hint};
 
 /// Paints how much a bone pulls the selected mesh.
 pub struct WeightTool;
@@ -36,8 +37,9 @@ impl ViewTool for WeightTool {
         Some(WORKSPACE)
     }
 
-    fn uses_key(&self, key: Key, _: &ResourceMap) -> bool {
-        [Key::F, Key::X].contains(&key)
+    fn keys(&self, _: &ToolView) -> Vec<ToolKey> {
+        let pick = ToolKey::new(Modifiers::SHIFT, Key::X, "Take the weight under the mouse");
+        BRUSH_KEYS.into_iter().chain([pick]).collect()
     }
 
     fn is_busy(&self, session: &ResourceMap) -> bool {

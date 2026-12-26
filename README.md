@@ -122,8 +122,8 @@ the window needs the library `xkbcommon-x11` under X11.
   of them.
 - Press W, E or R to move, turn or resize what is selected, and Q to only select. The
   magnet of the toolbar makes changes go step by step.
-- Press 1 to 5 over the view for the render modes: lit, unlit, wireframe, normals and
-  depth. The list `Render` of the view has them too, and the list `Display` hides the grid or the gizmos.
+- Press Z over the view to choose how it is drawn: lit, solid, wireframe, normals and others. The list
+  `Render` of the view has them too, and the list `Display` hides the grid or the gizmos.
 - Choose a plan, from the front, the right or the top, in the list of cameras of the view.
 - Press Ctrl+D to duplicate what is selected, Ctrl+G to put it in a group, and H to hide
   it. The box at the top of the properties turns an object off, for every system.
@@ -596,7 +596,7 @@ animation it plays: the Animation workspace shows it at the current frame, witho
 scene. When a game changes its clip, the new one comes little by little. Layers play over it,
 for the whole model or from one bone. While Record is on, whatever changes in the scene gets a key at that frame.
 
-The tool `Bones` (B) makes skeletons in the view. E starts a bone after the selected one, that
+The tool `Bones` (B) makes skeletons in the view. Shift+B starts a bone after the selected one, that
 follows the mouse until a click. Select a mesh and a bone, then `Attach to the bones` (Ctrl+P):
 each vertex follows the bones around it. The object goes below what holds the bones, so that a copy of
 both has its own. The modifier `Mirror` exchanges bones such as `Hand.L` and `Hand.R`.

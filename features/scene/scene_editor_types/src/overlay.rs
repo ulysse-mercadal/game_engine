@@ -1,4 +1,3 @@
-use editor_api::egui::Key;
 use render_api::Pipeline;
 use std::sync::Arc;
 
@@ -12,8 +11,6 @@ pub struct ViewMode {
     /// What the user reads.
     pub label: &'static str,
     pub usage: ViewModeUse,
-    /// Selects it while the mouse is over the view.
-    pub key: Option<Key>,
     pub pipeline: Arc<Pipeline>,
 }
 
@@ -38,6 +35,8 @@ engine_api::extension_point! {
 pub struct ViewOverlay {
     /// What the user reads. Those with the same label are shown and hidden together.
     pub label: &'static str,
+    /// Whether it is there until the user hides it.
+    pub is_shown_at_first: bool,
     /// See [`Pipeline::add_overlay`].
     pub pipeline: Arc<Pipeline>,
 }
