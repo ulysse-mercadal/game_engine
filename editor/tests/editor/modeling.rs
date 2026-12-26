@@ -2354,7 +2354,10 @@ fn the_elements_are_counted_in_the_view() {
     window.hover_at(OVER);
     press(&mut window, Modifiers::ALT, Key::A);
     let none = "Sommets 0 / 8   Arêtes 0 / 12   Faces 0 / 6   Triangles 12";
-    assert!(window.query_by_label(none).is_some());
+    let tab = window.get_by_role_and_label(Role::Tab, "Scène").rect();
+    let counts = window.get_by_label(none).rect();
+    assert!(counts.bottom() > 865.0, "{counts}");
+    assert!(counts.left() < tab.left() + 20.0, "{counts}");
     click_at(&mut window, CORNER);
     let one = "Sommets 1 / 8   Arêtes 0 / 12   Faces 0 / 6   Triangles 12";
     assert!(window.query_by_label(one).is_some());

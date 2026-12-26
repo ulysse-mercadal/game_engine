@@ -145,7 +145,7 @@ fn object_entries(ui: &mut Ui) -> Option<Asked> {
     asked
 }
 
-/// A button that opens a list: what it is for, what plugins put at the top, then its lines.
+/// A button that opens a list: what plugins put at the top, then its lines.
 ///
 /// # Arguments
 ///
@@ -161,9 +161,6 @@ fn list(
 ) -> Option<Asked> {
     let mut asked = None;
     menu(&action_list(ui, tr(shown.label)), |ui| {
-        if !shown.purpose.is_empty() {
-            Entry::title(ui, tr(shown.purpose));
-        }
         for head in ctx.extensions.get::<MenuHeads>() {
             head.call(|head| {
                 if head.menu().id == shown.id {

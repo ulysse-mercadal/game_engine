@@ -156,8 +156,6 @@ pub struct OperationMenu {
     /// A stable name, prefixed by the plugin.
     pub id: &'static str,
     pub label: &'static str,
-    /// What the user finds in it, in a few words. Empty for one that is in another menu.
-    pub purpose: &'static str,
     /// The one with the smallest number comes first.
     pub order: i32,
     /// They open it under the mouse.
@@ -178,22 +176,10 @@ impl OperationMenu {
         Self {
             id,
             label,
-            purpose: "",
             order,
             shortcuts: &[],
             inside: None,
         }
-    }
-
-    /// Says what the user finds in the menu.
-    ///
-    /// # Arguments
-    ///
-    /// * `purpose` - A few words, in English.
-    #[must_use]
-    pub const fn to(mut self, purpose: &'static str) -> Self {
-        self.purpose = purpose;
-        self
     }
 
     /// Opens the menu under the mouse with keys.
@@ -544,21 +530,17 @@ pub mod menus {
     pub const ADD: OperationMenu =
         OperationMenu::new("modeling.add", "Add", 0).opened_with(&[key(Modifiers::SHIFT, Key::A)]);
     /// What is done to whole objects.
-    pub const OBJECT: OperationMenu =
-        OperationMenu::new("modeling.object", "Object", 5).to("Change the selected objects");
-    pub const SELECT: OperationMenu =
-        OperationMenu::new("modeling.select", "Selection", 10).to("Choose a part of the mesh");
+    pub const OBJECT: OperationMenu = OperationMenu::new("modeling.object", "Object", 5);
+    pub const SELECT: OperationMenu = OperationMenu::new("modeling.select", "Selection", 10);
     pub const SELECT_BY: OperationMenu =
         OperationMenu::new("modeling.select_by", "Select by trait", 11).inside(&SELECT);
     pub const SIMILAR: OperationMenu = OperationMenu::new("modeling.similar", "Select similar", 12)
         .opened_with(&[key(Modifiers::SHIFT, Key::G)])
         .inside(&SELECT);
     /// What is not only for one kind of elements.
-    pub const MESH: OperationMenu =
-        OperationMenu::new("modeling.mesh", "Mesh", 20).to("Change, tidy up or remove");
+    pub const MESH: OperationMenu = OperationMenu::new("modeling.mesh", "Mesh", 20);
     /// A list of its own for objects.
     pub const ALIGN: OperationMenu = OperationMenu::new("modeling.align", "Adjust and align", 21)
-        .to("Put it against something else")
         .opened_with(&[key(Modifiers::SHIFT, Key::S)])
         .inside(&MESH);
     pub const MERGE: OperationMenu = OperationMenu::new("modeling.merge", "Merge", 22)
@@ -586,17 +568,14 @@ pub mod menus {
         OperationMenu::new("modeling.clean", "Clean up", 29).inside(&MESH_MORE);
     pub const SORT: OperationMenu =
         OperationMenu::new("modeling.sort", "Sort the elements", 30).inside(&MESH_MORE);
-    pub const VERTEX: OperationMenu =
-        OperationMenu::new("modeling.vertex", "Vertices", 30).to("Change the selected vertices");
+    pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
     pub const GROUPS: OperationMenu =
         OperationMenu::new("modeling.groups", "Groups of vertices", 31)
             .opened_with(&[key(Modifiers::COMMAND, Key::G)])
             .inside(&VERTEX_MORE);
     pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edges", 40)
-        .to("Change the selected edges")
         .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
     pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Faces", 50)
-        .to("Change the selected faces")
         .opened_with(&[key(Modifiers::COMMAND, Key::F)]);
 
     /// What starts from the selection to select more or less.

@@ -49,7 +49,6 @@ pub struct SceneView {
 #[derive(Clone, Copy)]
 struct ModeLine {
     label: &'static str,
-    help: &'static str,
     usage: ViewModeUse,
     key: Option<Key>,
 }
@@ -57,7 +56,6 @@ struct ModeLine {
 impl ModeLine {
     const PROJECT: Self = Self {
         label: PROJECT_MODE,
-        help: "As in the game",
         usage: ViewModeUse::Work,
         key: Some(Key::Num1),
     };
@@ -70,7 +68,6 @@ impl ModeLine {
     fn of(mode: &ViewMode) -> Self {
         Self {
             label: mode.label,
-            help: mode.help,
             usage: mode.usage,
             key: mode.key,
         }
@@ -393,7 +390,6 @@ impl SceneView {
         let current = self.camera();
         let button = view_list(ui, tr("Camera"), current.label());
         menu(&button, |ui| {
-            Entry::title(ui, tr("Where you look from"));
             self.camera_entries(ui, &[Camera::Perspective, Camera::Plan(None)]);
             Entry::separator(ui);
             self.camera_entries(ui, &Side::ALL.map(|side| Camera::Plan(Some(side))));
@@ -459,14 +455,13 @@ impl SceneView {
         let shown = shown.map_or(PROJECT_MODE, |mode| mode.label);
         let button = view_list(ui, tr("Render"), tr(shown));
         menu(&button, |ui| {
-            Entry::title(ui, tr("How the scene is drawn"));
             self.mode_entries(ui, &modes, ViewModeUse::Work, shown);
             Entry::separator(ui);
             self.mode_entries(ui, &modes, ViewModeUse::Check, shown);
         });
     }
 
-    /// The ways to draw for the same use, below its name.
+    /// The ways to draw for the same use.
     ///
     /// # Arguments
     ///
@@ -475,14 +470,9 @@ impl SceneView {
     /// * `usage` - The use.
     /// * `shown` - The label of the current one.
     fn mode_entries(&mut self, ui: &mut Ui, modes: &[ModeLine], usage: ViewModeUse, shown: &str) {
-        let title = match usage {
-            ViewModeUse::Work => "To work",
-            ViewModeUse::Check => "To check",
-        };
-        Entry::title(ui, tr(title));
         for mode in modes.iter().filter(|mode| mode.usage == usage) {
             let key = mode.key.map_or("", |key| key.symbol_or_name());
-            let entry = Entry::new(tr(mode.label)).help(tr(mode.help)).shortcut(key);
+            let entry = Entry::new(tr(mode.label)).shortcut(key);
             if entry.checked(mode.label == shown).show(ui).clicked() {
                 self.mode = (mode.label != PROJECT_MODE).then(|| mode.label.to_owned());
             }
@@ -499,7 +489,6 @@ impl SceneView {
     fn display_menu(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let button = view_list(ui, tr("Display"), "");
         menu_that_stays(&button, |ui| {
-            Entry::title(ui, tr("What is drawn over the scene"));
             let labels = ctx.extensions.get::<ViewOverlays>();
             let labels = labels.filter_map(|overlay| overlay.call(|it| it.label));
             let mut seen = HashSet::new();

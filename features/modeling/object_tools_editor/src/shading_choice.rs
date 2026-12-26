@@ -42,7 +42,6 @@ impl MenuHead for ShadingChoice {
         let assets = ctx.world.resource::<Assets>();
         let mesh = assets.and_then(|assets| assets.get::<StoredMesh>(&path.path).cloned());
         let current = mesh.and_then(|mesh| Shading::of(&mesh.0));
-        Entry::title(ui, tr("Shade"));
         for (label, shading) in CHOICES {
             let entry = Entry::new(tr(label)).checked(current == Some(shading));
             if entry.show(ui).clicked() {

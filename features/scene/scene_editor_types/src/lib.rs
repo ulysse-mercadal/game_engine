@@ -26,7 +26,7 @@ pub use change::{
 };
 pub use edits::Axis;
 pub use hierarchy::{ancestors, parent_of};
-pub use hint::view_hint;
+pub use hint::{view_corner, view_hint};
 pub use layers::{layer_label, layer_names, layer_of};
 pub use marks::{Mark, MeshShape, MeshShapes, ViewMark, ViewMarks};
 pub use overlay::{ViewMode, ViewModeUse, ViewModes, ViewOverlay, ViewOverlays};
