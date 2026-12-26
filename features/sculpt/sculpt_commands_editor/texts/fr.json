@@ -1,4 +1,5 @@
 {
+  "Apply": "Appliquer",
   "At random, by group": "Au hasard, par groupe",
   "At random, by part": "Au hasard, par partie",
   "At random, by vertex": "Au hasard, par sommet",
@@ -27,6 +28,8 @@
   "Invert": "Inverser",
   "Isolate the group": "Isoler le groupe",
   "Less contrast": "Moins de contraste",
+  "Make symmetric": "Rendre symétrique",
+  "Make the faces again": "Refaire le maillage",
   "Mask": "Masque",
   "Middle of what is free": "Milieu de ce qui est libre",
   "More contrast": "Plus de contraste",
@@ -43,6 +46,7 @@
   "Protect a part of the mesh first": "Protégez d'abord une partie du maillage",
   "Protect everything": "Tout protéger",
   "Release everything": "Tout libérer",
+  "Remesh with voxels": "Refaire en voxels",
   "Show everything": "Tout afficher",
   "Show less": "Réduire le visible",
   "Show more": "Agrandir le visible",

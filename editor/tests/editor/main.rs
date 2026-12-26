@@ -20,6 +20,7 @@ mod properties;
 mod scenes;
 mod sculpt_areas;
 mod sculpt_filters;
+mod sculpt_remakes;
 mod sculpt_transform;
 mod sculpting;
 mod selection;

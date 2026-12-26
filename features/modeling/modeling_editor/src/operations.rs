@@ -7,12 +7,12 @@ use editor_api::WorldView;
 use editor_api::egui::Pos2;
 use editor_api::ui_kit::tr;
 use engine_api::Extensions;
-use engine_api::ecs::{ComponentDescriptor, Value};
+use engine_api::ecs::Value;
 use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
     CopiedNormal, Cursor, Given, KeptSettings, MeshToolLook, OperationEntry, OperationLook,
-    OperationLooks, apply_operation, find_operation,
+    OperationLooks, apply_operation, find_operation, operation_descriptor, operation_look,
 };
 use modeling_types::{Gesture, ObjectSpace, OperationKind, Operations};
 use scene_editor_types::{Projection, ToolContext, ToolSettings};
@@ -47,7 +47,7 @@ impl Choice {
         let operation = tool.operation?;
         let entry = OperationEntry::hidden(tool.label);
         Some(Self {
-            look: look(extensions, operation.id)?,
+            look: operation_look(extensions, operation.id)?,
             entry: entry.by_mouse(operation.by_mouse),
         })
     }
@@ -94,7 +94,7 @@ impl Choice {
     /// * `world` - The scene, which has the operations.
     /// * `kept` - What the user chose the last times.
     pub fn settings(&self, world: WorldView, kept: Option<&KeptSettings>) -> Option<Value> {
-        let descriptor = descriptor(world, self.look.id())?;
+        let descriptor = operation_descriptor(world, self.look.id())?;
         self.look.first_settings(&descriptor, &self.entry, kept)
     }
 }
@@ -177,17 +177,6 @@ pub fn set(settings: &mut Value, name: &str, value: Value) {
     }
 }
 
-/// How to show an operation. `None` if its plugin is gone.
-///
-/// # Arguments
-///
-/// * `extensions` - What the plugins bring to the editor.
-/// * `id` - The id of the operation.
-pub fn look(extensions: &Extensions, id: &str) -> Option<OperationLook> {
-    let mut looks = extensions.get::<OperationLooks>();
-    looks.find_map(|look| look.call(|look| (look.id() == id).then(|| look.clone()))?)
-}
-
 /// Every line whose operation is there, in the order of the plugins.
 ///
 /// # Arguments
@@ -228,16 +217,6 @@ fn with_operation<R>(
     run: impl FnOnce(&(dyn OperationKind + 'static)) -> R,
 ) -> Option<R> {
     find_operation(world, id)?.call(run)
-}
-
-/// What an operation has for settings. `None` if its plugin is gone.
-///
-/// # Arguments
-///
-/// * `world` - The scene, which has the operations.
-/// * `id` - The id of the operation.
-pub fn descriptor(world: WorldView, id: &str) -> Option<ComponentDescriptor> {
-    with_operation(world, id, |operation| operation.descriptor())
 }
 
 /// The settings of an operation once the user moved the mouse.

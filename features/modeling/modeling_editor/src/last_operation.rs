@@ -1,5 +1,5 @@
 use crate::menus::{Line, shortcuts};
-use crate::operations::{choices, descriptor, replace};
+use crate::operations::{choices, replace};
 use crate::state::Modeling;
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{Id, Ui};
@@ -9,7 +9,7 @@ use engine_api::ecs::{ComponentDescriptor, Resource, Value};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{
     ChangeLast, KeptSettings, LastOperation, MODELING, Operate, ReadyOperation, RunningOperation,
-    WorkOn,
+    WorkOn, operation_descriptor,
 };
 use scene_editor_types::ViewBox;
 use std::sync::Arc;
@@ -27,7 +27,8 @@ impl ViewBox for LastOperationBox {
         let session = &ctx.session;
         let last = session.get::<LastOperation>();
         let adjusting = session.get::<Adjusting>();
-        let is_there = |last: &&LastOperation| descriptor(ctx.world, last.look.id()).is_some();
+        let is_there =
+            |last: &&LastOperation| operation_descriptor(ctx.world, last.look.id()).is_some();
         last.filter(is_there).is_some_and(|last| {
             let is_shown = |it: &Adjusting| it.is_shown(ctx.world, last);
             let mut fields = last.look.settings.fields.iter();
@@ -79,7 +80,7 @@ impl Adjusting {
             return;
         };
         self.follow_last(&last);
-        let Some(descriptor) = descriptor(ctx.world, last.look.id()) else {
+        let Some(descriptor) = operation_descriptor(ctx.world, last.look.id()) else {
             return;
         };
         let title = tr(last.label);

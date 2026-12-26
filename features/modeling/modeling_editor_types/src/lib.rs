@@ -46,7 +46,10 @@ pub use mesh_tool::{
     ToolOperation, ToolStep,
 };
 pub use modifier::{ModifierLook, ModifierLooks, fade_field};
-pub use operate::{AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts, new_mesh};
+pub use operate::{
+    AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts, new_mesh, operation_descriptor,
+    operation_look,
+};
 pub use operation::{
     Carried, Given, MotionHandle, OperationEntry, OperationLook, OperationLooks, OperationMenu,
     Target, menus,

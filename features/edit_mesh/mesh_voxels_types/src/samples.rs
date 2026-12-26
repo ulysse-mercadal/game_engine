@@ -1,7 +1,7 @@
+use crate::VoxelError;
 use edit_mesh_types::{Domain, EditMesh};
 use glam::{DVec2, Vec3};
 use mesh_tools_types::in_parallel;
-use modeling_types::ModifierError;
 
 /// More points than this take too much memory.
 const MOST_POINTS: f32 = 3e7;
@@ -61,7 +61,7 @@ impl Samples {
     /// # Errors
     ///
     /// Fails if there are too many points, or if none is inside.
-    pub fn new(mesh: &EditMesh, size: f32) -> Result<Self, ModifierError> {
+    pub fn new(mesh: &EditMesh, size: f32) -> Result<Self, VoxelError> {
         let triangles = triangles(mesh);
         let places = triangles.iter().flat_map(|triangle| triangle.places);
         let low = places.clone().reduce(Vec3::min).unwrap_or_default();
@@ -70,7 +70,7 @@ impl Samples {
         let count = (cubes + 2.0).element_product();
         let is_right = size > 0.0 && count <= MOST_POINTS;
         if !is_right {
-            return Err(ModifierError::new("the size is too small for this mesh"));
+            return Err(VoxelError::new("the size is too small for this mesh"));
         }
         let mut samples = Self {
             triangles,
@@ -83,10 +83,10 @@ impl Samples {
         let lines = in_parallel(3, |axis| samples.lines(axis)).into_iter();
         samples.lines = lines
             .collect::<Option<_>>()
-            .ok_or_else(ModifierError::too_large)?;
+            .ok_or_else(VoxelError::too_large)?;
         samples.is_inside = samples.inside();
         if !samples.is_inside.contains(&true) {
-            return Err(ModifierError::new("the mesh has no volume of this size"));
+            return Err(VoxelError::new("the mesh has no volume of this size"));
         }
         Ok(samples)
     }

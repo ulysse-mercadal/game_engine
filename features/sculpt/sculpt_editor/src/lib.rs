@@ -18,6 +18,7 @@ mod guards;
 mod hand;
 mod pivot;
 mod plane;
+mod remake;
 mod sculptor;
 mod settings;
 mod size;
@@ -43,10 +44,12 @@ use editor_api::{
 };
 use engine_api::Manifest;
 use paint_editor_types::Falloffs;
+use remake::RemakePanel;
 use render_api::Pipeline;
 use scene_editor_types::{ViewButtons, ViewOverlay, ViewOverlays, ViewTools};
 use sculpt_editor_types::{
     SculptAreaTools, SculptBrushes, SculptCommands, SculptFilters, SculptGuards, SculptPivots,
+    SculptRemakes,
 };
 use std::sync::Arc;
 use tool::SculptTool;
@@ -60,6 +63,8 @@ const BRUSHES: &str = "sculpt.brushes";
 const BRUSH: &str = "sculpt.brush";
 /// Id of the panel with what changes a whole sculpture.
 const MASK: &str = "sculpt.mask";
+/// Id of the panel with what makes the faces again.
+const MESH: &str = "sculpt.mesh";
 
 #[derive(Default)]
 struct SculptEditor;
@@ -79,6 +84,7 @@ impl EditorPlugin for SculptEditor {
         registrar.extension_point::<SculptAreaTools>();
         registrar.extension_point::<SculptFilters>();
         registrar.extension_point::<SculptPivots>();
+        registrar.extension_point::<SculptRemakes>();
         registrar.extension_point::<Falloffs>();
         registrar.workspace(
             Workspace::new(WORKSPACE, "Sculpture", Icon::Bump)
@@ -88,11 +94,13 @@ impl EditorPlugin for SculptEditor {
                 .panel("scene.viewport", Place::Center)
                 .panel(BRUSH, Place::Right)
                 .panel(MASK, Place::Right)
+                .panel(MESH, Place::Right)
                 .with_own_tools(),
         );
         registrar.workspace_panel(BRUSHES, BrushesPanel::default());
         registrar.workspace_panel(BRUSH, BrushPanel);
         registrar.workspace_panel(MASK, CommandPanel);
+        registrar.workspace_panel(MESH, RemakePanel);
         registrar.provide::<ViewButtons>(Box::new(CommandMenus));
         for overlay in overlays() {
             registrar.provide::<ViewOverlays>(Box::new(overlay));

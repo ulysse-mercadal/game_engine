@@ -1,14 +1,14 @@
 use crate::area::{Mode, SMALLEST_BRUSH};
 use crate::held_tool::Tool;
 use crate::mesh_actions::SetMode;
-use crate::operations::{Choice, descriptor};
+use crate::operations::Choice;
 use crate::own_tool::OwnTool;
 use crate::state::Modeling;
 use editor_api::egui::{Id, ScrollArea, Ui};
 use editor_api::ui_kit::{Block, Icon, Number, Property, caption, check_row, choice, number, tr};
 use editor_api::{Panel, PanelContext};
 use inspector_editor_types::{About, edit_value};
-use modeling_editor_types::{HeldTool, KeptSettings, ToolChoices, WorkOn};
+use modeling_editor_types::{HeldTool, KeptSettings, ToolChoices, WorkOn, operation_descriptor};
 
 /// The settings of the tool that the user holds.
 pub struct ToolPanel;
@@ -115,7 +115,7 @@ fn ways(
 /// * `does` - The operation, with what the user chose already.
 /// * `id` - What the choices are kept for.
 fn operation(ui: &mut Ui, ctx: &mut PanelContext, does: &Choice, id: &'static str) -> bool {
-    let Some(descriptor) = descriptor(ctx.world, does.look.id()) else {
+    let Some(descriptor) = operation_descriptor(ctx.world, does.look.id()) else {
         return false;
     };
     let kept = ctx.session.get_or_default::<KeptSettings>();
