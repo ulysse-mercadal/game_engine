@@ -1,5 +1,6 @@
 //! The mesh that the user sculpts, with what finds and changes a part of it fast, however large it is.
 
+mod area;
 mod change;
 mod dab;
 mod drawn;
@@ -20,6 +21,7 @@ mod surface;
 mod symmetry;
 mod texture;
 
+pub use area::{Area, AreaInput, Outline};
 pub use change::SculptChange;
 pub use dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape};
 pub use drawn::{DrawnSource, DrawnSurface};

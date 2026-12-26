@@ -26,6 +26,8 @@ pub enum SculptEdit {
     Groups(Vec<i32>),
     /// Whether each face is put away.
     Hidden(Vec<bool>),
+    /// Where each vertex is.
+    Places(Vec<Vec3>),
 }
 
 impl SculptInput<'_> {
