@@ -3989,6 +3989,7 @@ dependencies = [
  "modeling_types",
  "render_api",
  "scene_editor_types",
+ "scene_render_types",
  "scene_types",
  "serde_json",
 ]

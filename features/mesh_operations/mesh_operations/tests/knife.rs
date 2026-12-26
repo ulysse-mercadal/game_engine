@@ -185,6 +185,78 @@ fn a_plane_cuts_a_shape() {
     assert!(half.apply(&cube()).is_err());
 }
 
+/// Only the front of a cube is seen from there.
+#[test]
+fn a_plane_leaves_what_is_hidden() {
+    let seen = Bisect {
+        point: Vec3::new(0.0, 0.5, 0.0),
+        seen_from: Some(SeenFrom {
+            eye: Some(Vec3::Z * 9.0),
+            ..SeenFrom::default()
+        }),
+        ..Bisect::default()
+    };
+    let mesh = seen.apply(&all(cube())).unwrap();
+    assert_closed(&mesh);
+    assert_eq!(counts(&mesh), [10, 15, 7]);
+    let from_afar = Bisect {
+        seen_from: Some(SeenFrom {
+            eye: None,
+            direction: Vec3::new(-1.0, 0.0, -1.0),
+        }),
+        ..seen.clone()
+    };
+    assert_eq!(cuts(&from_afar.apply(&all(cube())).unwrap()), 2);
+    for whole in [
+        Bisect {
+            cuts_through: true,
+            ..seen.clone()
+        },
+        Bisect {
+            fills: true,
+            ..seen.clone()
+        },
+    ] {
+        assert_eq!(cuts(&whole.apply(&all(cube())).unwrap()), 4);
+    }
+    let nowhere = Bisect {
+        seen_from: Some(SeenFrom::default()),
+        ..seen
+    };
+    assert!(nowhere.apply(&all(cube())).is_err());
+}
+
+/// Nothing is behind the gap of a U: the line of the back only goes through its arms, which are hidden.
+#[test]
+fn a_plane_leaves_what_is_behind_a_gap() {
+    let around = [
+        [0, 0],
+        [3, 0],
+        [3, 3],
+        [2, 3],
+        [2, 1],
+        [1, 1],
+        [1, 3],
+        [0, 3],
+    ];
+    let around = around.map(|[x, y]| Vec3::new(x as f32, y as f32, 0.0));
+    let flat = EditMesh::new(around.to_vec(), &[(0..8).collect()], &[]).unwrap();
+    let offset = Vec3::Z * 0.5;
+    let solid = Extrude { offset }.apply(&all(flat)).unwrap();
+    let seen = Bisect {
+        point: Vec3::Y * 2.0,
+        seen_from: Some(SeenFrom {
+            eye: None,
+            direction: Vec3::new(1e-7, 0.0, -1.0),
+        }),
+        ..Bisect::default()
+    };
+    let mesh = seen.apply(&all(solid)).unwrap();
+    let is_behind = |vertex: u32| mesh.position(vertex).z == 0.0;
+    let vertices = 0..mesh.count(Domain::Vertex) as u32;
+    assert_eq!(vertices.filter(|it| is_behind(*it)).count(), 8);
+}
+
 /// The plane goes through vertices that are there: nothing is cut twice.
 #[test]
 fn a_plane_follows_the_edges_that_are_on_it() {

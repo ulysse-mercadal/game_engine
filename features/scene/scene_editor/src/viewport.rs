@@ -325,6 +325,7 @@ impl SceneView {
         request.settings.insert(Highlight {
             selected: ctx.selection.entities().to_vec(),
             hovered: ctx.selection.hovered().filter(is_alive),
+            without: None,
         });
         request
     }
