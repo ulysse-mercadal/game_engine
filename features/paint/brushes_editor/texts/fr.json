@@ -17,6 +17,7 @@
   "Hard light": "Lumière crue",
   "Hue": "Teinte",
   "Inverse square": "Carré inverse",
+  "Larger brush": "Pinceau plus grand",
   "Lighten": "Éclaircir",
   "Linear": "Linéaire",
   "Luminosity": "Luminosité",
@@ -28,10 +29,13 @@
   "Screen": "Superposition",
   "Sharp curve": "Pointue",
   "Sharper": "Plus pointue",
+  "Size of the brush": "Taille du pinceau",
+  "Smaller brush": "Pinceau plus petit",
   "Smear": "Étaler",
   "Smooth curve": "Lisse",
   "Smoother": "Plus lisse",
   "Soft light": "Lumière tamisée",
   "Sphere": "Sphère",
+  "Strength of the brush": "Force du pinceau",
   "Subtract": "Soustraire"
 }

@@ -4,7 +4,9 @@ mod adjust;
 mod circle;
 mod moves;
 
-pub use adjust::{Adjusted, Adjusting, Adjustment, RADIUS, is_pressed, resized, resizing};
+pub use adjust::{
+    Adjusted, Adjusting, Adjustment, BRUSH_KEYS, RADIUS, is_pressed, resized, resizing,
+};
 pub use circle::draw_circles;
 pub use moves::{Move, by_press, from_press, has_release, is_drag, moves, pen_moves};
 

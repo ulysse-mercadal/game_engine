@@ -38,7 +38,7 @@ fn bones(window: &Window) -> usize {
 pub fn add_bone(window: &mut Window, place: Pos2) -> Entity {
     window.hover_at(place);
     window.run_steps(1);
-    press(window, Modifiers::NONE, Key::E);
+    press(window, Modifiers::SHIFT, Key::B);
     window.hover_at(place);
     window.run_steps(1);
     click_at(window, place);
@@ -72,7 +72,7 @@ fn bones_are_added_one_after_the_other() {
     redo(&mut window);
     assert_eq!(bones(&window), 2);
 
-    press(&mut window, Modifiers::NONE, Key::E);
+    press(&mut window, Modifiers::SHIFT, Key::B);
     press(&mut window, Modifiers::NONE, Key::Escape);
     click_at(&mut window, CRATE + vec2(0.0, -120.0));
     assert_eq!(bones(&window), 2);

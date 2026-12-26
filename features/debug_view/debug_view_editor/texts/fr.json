@@ -1,6 +1,9 @@
 {
   "Depth": "Profondeur",
+  "Material preview": "Aperçu du matériau",
   "Normals": "Normales",
+  "Solid": "Solide",
   "Unlit": "Non éclairé",
-  "Wireframe": "Fil de fer"
+  "Wireframe": "Fil de fer",
+  "Wireframe over the objects": "Fil de fer par-dessus"
 }

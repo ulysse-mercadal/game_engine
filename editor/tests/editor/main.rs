@@ -20,6 +20,7 @@ mod properties;
 mod scenes;
 mod sculpting;
 mod selection;
+mod shortcuts;
 mod texture_coordinates;
 mod tools;
 mod weights;
@@ -517,23 +518,25 @@ fn choose(window: &mut Window, menu: &str, item: &str) {
     click(window, item);
 }
 
+/// Numbers do not change how the scene is drawn: they are for the elements of a mesh.
 #[test]
-fn each_way_to_draw_has_a_key() {
+fn a_key_opens_the_ways_to_draw() {
     let mut window = open();
     let shown = |window: &Window| {
         let menu = window.get_by_role_and_label(Role::ComboBox, "Rendu");
         menu.value().expect("the menu shows the mode")
     };
-    assert_eq!(shown(&window), "Éclairé");
-    window.hover_at(pos2(695.0, 397.0));
-    for (key, label) in [
-        (Key::Num2, "Non éclairé"),
-        (Key::Num3, "Fil de fer"),
-        (Key::Num4, "Normales"),
-        (Key::Num5, "Profondeur"),
-        (Key::Num1, "Éclairé"),
-    ] {
-        press(&mut window, Modifiers::NONE, key);
+    let over = pos2(695.0, 397.0);
+    for label in ["Solide", "Fil de fer", "Éclairé"] {
+        let before = shown(&window);
+        window.hover_at(over);
+        for key in [Key::Num1, Key::Num2, Key::Num3] {
+            press(&mut window, Modifiers::NONE, key);
+            assert_eq!(shown(&window), before);
+        }
+        press(&mut window, Modifiers::NONE, Key::Z);
+        window.run_steps(2);
+        click(&mut window, label);
         assert_eq!(shown(&window), label);
     }
     no_message(&window);
