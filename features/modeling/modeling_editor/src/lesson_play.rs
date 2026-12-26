@@ -2,13 +2,13 @@
 
 use crate::lesson_example::Example;
 use crate::motion::Motion;
-use crate::operation_handles::{OnEdge, on_edge, value};
+use crate::operation_handles::OnEdge;
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{Pos2, Rect, Ui, Vec2, vec2};
 use editor_api::{Lens, Viewpoint};
 use engine_api::ecs::{Resource, Value};
 use glam::{Affine3A, Vec3};
-use modeling_editor_types::{Grab, Handle, Lesson};
+use modeling_editor_types::{Drawn, Grab, Handle, Lesson};
 use scene_editor_types::Projection;
 use scene_types::Transform;
 use std::sync::Arc;
@@ -27,6 +27,8 @@ const RELEASED: f64 = 2.9;
 /// When everything starts again.
 const END: f64 = 4.2;
 
+/// Where a value is, from the mouse.
+const BESIDE: Vec2 = vec2(46.0, 8.0);
 /// How far the mouse is when an example starts.
 const FROM: Vec2 = vec2(70.0, 45.0);
 
@@ -139,9 +141,9 @@ impl Play {
         frame.mesh = self.result(example, &settings)?;
         if frame.is_pressed {
             frame.axes = motion.held_axes(&Affine3A::IDENTITY);
-            frame.on_edge = on_edge(&example.choice, &settings, &self.cube, &Affine3A::IDENTITY);
+            frame.on_edge = example.on_edge(&settings, &self.cube);
             let place = frame.pointer + beside(grip + Vec2::from(lesson.pull), area);
-            frame.value = value(&example.choice, &settings).map(|value| (place, value));
+            frame.value = example.value(&settings).map(|value| (place, value));
         } else if held.handle.is_some() {
             (_, frame.handles) = example.handles(&frame.mesh, &projection)?;
         }
@@ -176,7 +178,7 @@ impl Play {
     /// * `time` - In seconds from the start.
     /// * `example` - What to show.
     /// * `projection` - How the picture shows the cube.
-    /// * `places` - What the line goes through. There are at least two.
+    /// * `places` - What the line goes through. There is at least one.
     /// * `is_dragged` - Whether the button stays pressed.
     fn draw(
         &mut self,
@@ -188,19 +190,32 @@ impl Play {
     ) -> Option<Frame> {
         const CLICK: f32 = 0.12;
         let last = places.len().checked_sub(1)?;
-        let done = part(time, PULLS, STOPS) * last as f32;
-        let before = (done as usize).min(last.checked_sub(1)?);
-        let now = places[before].lerp(places[before + 1], done - before as f32);
+        let progress = part(time, PULLS, STOPS);
+        let done = progress * last as f32;
+        let before = done as usize;
+        let after = (before + 1).min(last);
+        let now = places[before].lerp(places[after], done - before as f32);
         let away = FROM * (1.0 - part(time, 0.0, THERE));
         let mut frame = self.still(projection, projection.point(now)? + away);
-        if time >= RELEASED {
-            let settings = example.drawn(places, projection)?;
-            frame.mesh = self.result(example, &settings)?;
-        } else if time >= PRESSED {
-            frame.is_pressed = is_dragged || (done - done.round()).abs() < CLICK;
-            frame.drawn = places[..=before].to_vec();
-            frame.drawn.push(now);
+        if time < PRESSED {
+            return Some(frame);
         }
+        let line: Vec<_> = places[..=before].iter().copied().chain([now]).collect();
+        let is_over = time >= RELEASED;
+        match example.drawn(&self.cube, &line, projection) {
+            Some(Drawn::Settings(settings)) if is_over => {
+                frame.mesh = self.result(example, &settings)?;
+                return Some(frame);
+            }
+            Some(Drawn::Text(text)) => frame.value = Some((frame.pointer + BESIDE, text)),
+            _ => {}
+        }
+        let is_clicked = match last {
+            0 => progress > 1.0 - CLICK,
+            _ => (done - done.round()).abs() < CLICK,
+        };
+        frame.is_pressed = !is_over && (is_dragged || is_clicked);
+        frame.drawn = line;
         Some(frame)
     }
 
@@ -228,11 +243,10 @@ impl Play {
 /// * `end` - Where the mouse stops.
 /// * `area` - Where the picture is.
 fn beside(end: Pos2, area: Rect) -> Vec2 {
-    const RIGHT: Vec2 = vec2(46.0, 8.0);
     const LONGEST: f32 = 85.0;
     match end.x + LONGEST < area.right() {
-        true => RIGHT,
-        false => vec2(-RIGHT.x, RIGHT.y),
+        true => BESIDE,
+        false => vec2(-BESIDE.x, BESIDE.y),
     }
 }
 

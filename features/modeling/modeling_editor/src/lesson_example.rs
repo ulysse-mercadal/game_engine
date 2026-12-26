@@ -1,6 +1,6 @@
 //! What the example of a tool needs from it: its operation, its handles, and how to read what they give.
 
-use crate::operation_handles::{Anchor, Around, Seen, handles};
+use crate::operation_handles::{Anchor, Around, OnEdge, Seen, handles, on_edge, value};
 use crate::operations::{Choice, apply, axes_of_view, follow, set};
 use crate::state::Modeling;
 use edit_mesh_types::{Domain, EditMesh};
@@ -11,8 +11,8 @@ use engine_api::ecs::Value;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
-    Given, Gizmo, Grab, Handle, HeldTool, Lesson, MeshTool, MeshToolLook, MeshTools, MotionHandle,
-    StartMotion, Target, ToolChoices,
+    Drawn, Given, Gizmo, Grab, Handle, HeldTool, Lesson, MeshTool, MeshToolLook, MeshTools,
+    MotionHandle, StartMotion, Target, ToolChoices,
 };
 use modeling_types::Gesture;
 use scene_editor_types::Projection;
@@ -25,7 +25,8 @@ pub struct Example<'a> {
     extensions: &'a Extensions,
     pub look: MeshToolLook,
     pub lesson: Lesson,
-    pub choice: Choice,
+    /// The operation that it does. `None` for a tool that changes nothing.
+    choice: Option<Choice>,
 }
 
 /// What the mouse pulls in an example.
@@ -52,16 +53,16 @@ impl<'a> Example<'a> {
     pub fn of_held(ctx: &PanelContext<'a>) -> Option<Self> {
         let state = ctx.session.get::<Modeling>()?;
         let (look, choice) = match &state.held_operation {
-            Some(choice) => (choice.entry.tool.clone()?, choice.clone()),
+            Some(choice) => (choice.entry.tool.clone()?, Some(choice.clone())),
             None => {
                 let id = ctx.session.get::<HeldTool>()?.id?;
                 let looks = ctx.extensions.get::<MeshTools>();
                 let mut looks = looks.filter_map(|tool| tool.call(|tool| tool.look()));
                 let look = looks.find(|look| look.id == id && look.lesson.is_some())?;
-                let choice = Choice::of_tool(ctx.extensions, &look)?;
+                let choice = Choice::of_tool(ctx.extensions, &look);
                 let chosen = ctx.session.get::<ToolChoices>();
                 let chosen = chosen.map_or(&[][..], |choices| choices.of(id));
-                (look, choice.with(chosen))
+                (look, choice.map(|choice| choice.with(chosen)))
             }
         };
         Some(Self {
@@ -75,11 +76,11 @@ impl<'a> Example<'a> {
 
     /// The keys of the tool, or those of its operation if both have the same name.
     pub fn shortcuts(&self) -> &[KeyboardShortcut] {
-        let entries = self.choice.look.entries.iter();
+        let entries = self.choice.iter().flat_map(|choice| &choice.look.entries);
         let same = entries.filter(|entry| entry.label == self.look.label);
-        let same = same.map(|entry| &entry.shortcuts);
-        let own = [&self.choice.entry.shortcuts, &self.look.shortcuts];
-        let mut all = own.into_iter().chain(same);
+        let own = self.choice.iter().map(|choice| &choice.entry.shortcuts);
+        let all = own.chain([&self.look.shortcuts]);
+        let mut all = all.chain(same.map(|entry| &entry.shortcuts));
         all.find(|keys| !keys.is_empty()).map_or(&[], Vec::as_slice)
     }
 
@@ -90,6 +91,7 @@ impl<'a> Example<'a> {
     /// * `mesh` - The mesh before the operation.
     /// * `projection` - How the picture shows the mesh.
     pub fn held(&self, mesh: &EditMesh, projection: &Projection) -> Option<Held> {
+        let choice = self.choice.as_ref()?;
         let start = self.first_settings(projection)?;
         if let Grab::Edge(place) = self.lesson.grab {
             return self.edge(mesh, start, Vec3::from(place));
@@ -97,8 +99,8 @@ impl<'a> Example<'a> {
         let (center, handles) = self.handles(mesh, projection)?;
         let forward = projection.forward();
         let is_ours = |handle: &Handle| {
-            let is_for_it = handle.motion.operation == self.choice.look.id();
-            self.lesson.grab.is(handle) && (is_for_it || self.choice.entry.handle.is_some())
+            let is_for_it = handle.motion.operation == choice.look.id();
+            self.lesson.grab.is(handle) && (is_for_it || choice.entry.handle.is_some())
         };
         let near = handles.iter().enumerate();
         let near = near.filter(|(_, handle)| is_ours(handle));
@@ -124,7 +126,8 @@ impl<'a> Example<'a> {
     /// * `place` - The middle of the edge.
     fn edge(&self, mesh: &EditMesh, mut start: Value, place: Vec3) -> Option<Held> {
         const CLOSE: f32 = 1e-4;
-        let Some(Target::Edge(setting)) = self.choice.entry.target else {
+        let choice = self.choice.as_ref()?;
+        let Some(Target::Edge(setting)) = choice.entry.target else {
             return None;
         };
         let edge = mesh.edges().iter().position(|ends| {
@@ -137,7 +140,7 @@ impl<'a> Example<'a> {
             center: place,
             grip: place,
             motion: StartMotion {
-                operation: self.choice.look.id(),
+                operation: choice.look.id(),
                 center: None,
                 limit: None,
                 is_straight: false,
@@ -153,8 +156,9 @@ impl<'a> Example<'a> {
     ///
     /// * `projection` - How the picture shows the mesh.
     fn first_settings(&self, projection: &Projection) -> Option<Value> {
-        let mut settings = self.choice.settings(self.world, None)?;
-        for (name, given) in &self.choice.entry.given {
+        let choice = self.choice.as_ref()?;
+        let mut settings = choice.settings(self.world, None)?;
+        for (name, given) in &choice.entry.given {
             if *given == Given::View {
                 let axes = axes_of_view(projection, &Affine3A::IDENTITY);
                 set(&mut settings, name, json!(axes));
@@ -172,7 +176,7 @@ impl<'a> Example<'a> {
     pub fn handles(&self, mesh: &EditMesh, projection: &Projection) -> Option<(Vec3, Vec<Handle>)> {
         const SIZE: f32 = 0.5;
         let place = Affine3A::IDENTITY;
-        let kind = self.choice.entry.handle;
+        let kind = self.choice.as_ref()?.entry.handle;
         let anchor = Anchor::of(
             mesh,
             Around::Selection,
@@ -201,18 +205,27 @@ impl<'a> Example<'a> {
         Some((center, handles?))
     }
 
-    /// The settings for a line that the mouse draws. `None` if the tool draws none.
+    /// What a line of the mouse gives: every setting of the operation, or a text. `None` if the tool draws none.
     ///
     /// # Arguments
     ///
+    /// * `mesh` - The mesh before the operation.
     /// * `places` - What the line goes through.
     /// * `projection` - How the picture shows the mesh.
-    pub fn drawn(&self, places: &[Vec3], projection: &Projection) -> Option<Value> {
-        let found = self.with_tool(|tool| tool.drawn(places, projection))??;
-        let mut settings = self.choice.settings(self.world, None)?;
+    pub fn drawn(
+        &self,
+        mesh: &EditMesh,
+        places: &[Vec3],
+        projection: &Projection,
+    ) -> Option<Drawn> {
+        let drawn = self.with_tool(|tool| tool.drawn(mesh, places, projection))??;
+        let Drawn::Settings(found) = &drawn else {
+            return Some(drawn);
+        };
+        let mut settings = self.choice.as_ref()?.settings(self.world, None)?;
         let found = found.as_object()?.iter();
         found.for_each(|(name, value)| set(&mut settings, name, value.clone()));
-        Some(settings)
+        Some(Drawn::Settings(settings))
     }
 
     /// Asks something to the tool. `None` if it is not one of a plugin.
@@ -236,7 +249,8 @@ impl<'a> Example<'a> {
     /// * `mesh` - The mesh before the operation.
     /// * `gesture` - The movement.
     pub fn follow(&self, start: &Value, mesh: &EditMesh, gesture: &Gesture) -> Option<Value> {
-        follow(self.world, self.choice.look.id(), start, mesh, gesture).ok()
+        let operation = self.choice.as_ref()?.look.id();
+        follow(self.world, operation, start, mesh, gesture).ok()
     }
 
     /// What the operation does to a mesh. `None` if it cannot be done.
@@ -246,7 +260,27 @@ impl<'a> Example<'a> {
     /// * `settings` - Its settings.
     /// * `mesh` - The mesh.
     pub fn apply(&self, settings: &Value, mesh: &EditMesh) -> Option<Arc<EditMesh>> {
-        apply(self.world, self.choice.look.id(), settings, mesh).ok()
+        let operation = self.choice.as_ref()?.look.id();
+        apply(self.world, operation, settings, mesh).ok()
+    }
+
+    /// What the mouse gives to the operation, to read beside it.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings now.
+    pub fn value(&self, settings: &Value) -> Option<String> {
+        value(self.choice.as_ref()?, settings)
+    }
+
+    /// The edge that the operation slides along.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings now.
+    /// * `mesh` - The mesh before the operation.
+    pub fn on_edge(&self, settings: &Value, mesh: &EditMesh) -> Option<OnEdge> {
+        on_edge(self.choice.as_ref()?, settings, mesh, &Affine3A::IDENTITY)
     }
 }
 

@@ -1,15 +1,20 @@
+use crate::lessons;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use editor_api::egui::{Key, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Entity, Resource};
+use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
-    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolStep, WorkOn,
-    sections,
+    Drawn, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolChoices,
+    ToolStep, WorkOn, sections,
 };
-use scene_editor_types::{ToolContext, distance_to_line};
+use scene_editor_types::{Projection, ToolContext, distance_to_line};
 use serde_json::json;
 use std::sync::Arc;
+
+const ID: &str = "draw_tools.build";
+const OPERATION: &str = "mesh.build_face";
 
 /// Builds a surface face by face: each click adds a triangle to the closest border. A vertex is moved by
 /// dragging it, and Shift removes what is under the mouse.
@@ -45,14 +50,25 @@ struct Pressed {
 
 impl MeshTool for BuildTool {
     fn look(&self) -> MeshToolLook {
-        let look = MeshToolLook::new(
-            "draw_tools.build",
-            "Free faces",
-            Icon::Build,
-            &sections::BUILD,
-            40,
-        );
-        look.only_on(WorkOn::Mesh)
+        let look = MeshToolLook::new(ID, "Free faces", Icon::Build, &sections::BUILD, 40);
+        look.does(OPERATION, &["edge", "point", "direction"])
+            .only_on(WorkOn::Mesh)
+            .taught_by(lessons::BUILD)
+    }
+
+    fn drawn(&self, mesh: &EditMesh, places: &[Vec3], projection: &Projection) -> Option<Drawn> {
+        let point = *places.last()?;
+        let pointer = projection.point(point)?;
+        let edge = closest(
+            &border_of(mesh),
+            mesh,
+            &Affine3A::IDENTITY,
+            projection,
+            pointer,
+        )?;
+        let direction = projection.forward();
+        let settings = json!({ "edge": edge, "point": point, "direction": direction });
+        Some(Drawn::Settings(settings))
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -238,22 +254,18 @@ fn build(
     vertex: Option<u32>,
     pointer: Pos2,
 ) -> Option<Operate> {
-    let edges = border(ctx, &edited.mesh);
     let mesh = &edited.mesh;
     let place = |vertex: u32| edited.place.transform_point3(mesh.position(vertex));
     let ends_of = |edge: u32| mesh.edges()[edge as usize];
-    let distance = |edge: u32| {
-        let ends = ctx.projection.line(ends_of(edge).map(place))?;
-        Some(distance_to_line(pointer, ends))
-    };
     let has = |it: &BorderEdge, vertex: u32| {
         let is_around = |face| mesh.face(face).vertices().any(|other| other == vertex);
         ends_of(it.edge).contains(&vertex) || it.face.is_some_and(is_around)
     };
-    let edges = edges.iter();
+    let edges = border(ctx, mesh);
+    let edges = edges.iter().copied();
     let edges = edges.filter(|it| vertex.is_none_or(|vertex| !has(it, vertex)));
-    let edges = edges.filter_map(|it| Some((it.edge, distance(it.edge)?)));
-    let (edge, _) = edges.min_by(|(_, a), (_, b)| a.total_cmp(b))?;
+    let edges: Vec<_> = edges.collect();
+    let edge = closest(&edges, mesh, &edited.place, ctx.projection, pointer)?;
     let [a, b] = ends_of(edge).map(place);
     let point = match vertex {
         Some(vertex) => place(vertex),
@@ -268,8 +280,10 @@ fn build(
         |vertex| mesh.position(vertex),
     );
     let direction = to_mesh.transform_vector3(ctx.projection.forward());
-    let settings = json!({ "edge": edge, "point": point, "direction": direction });
-    Some(edited.operate("mesh.build_face", settings))
+    let mut settings = json!({ "edge": edge, "point": point, "direction": direction });
+    let choices = ctx.session.get_or_default::<ToolChoices>();
+    choices.fill(ID, &mut settings);
+    Some(edited.operate(OPERATION, settings))
 }
 
 /// The visible edges that have one face at most.
@@ -283,6 +297,21 @@ fn border(ctx: &mut ToolContext, mesh: &Arc<EditMesh>) -> Arc<[BorderEdge]> {
     if let Some(known) = known.filter(|known| Arc::ptr_eq(&known.mesh, mesh)) {
         return known.edges.clone();
     }
+    let border = Border {
+        mesh: mesh.clone(),
+        edges: border_of(mesh).into(),
+    };
+    let edges = border.edges.clone();
+    ctx.session.insert(border);
+    edges
+}
+
+/// The same, without remembering them.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn border_of(mesh: &EditMesh) -> Vec<BorderEdge> {
     let topology = Topology::new(mesh);
     let hidden = mesh.values::<bool>(Domain::Edge, names::HIDDEN);
     let is_seen = |edge: &u32| hidden.is_none_or(|hidden| !hidden[*edge as usize]);
@@ -295,11 +324,32 @@ fn border(ctx: &mut ToolContext, mesh: &Arc<EditMesh>) -> Arc<[BorderEdge]> {
         }),
         _ => None,
     });
-    let border = Border {
-        mesh: mesh.clone(),
-        edges: edges.collect(),
+    edges.collect()
+}
+
+/// The edge that is the closest to the mouse on the screen.
+///
+/// # Arguments
+///
+/// * `edges` - The edges to choose from.
+/// * `mesh` - The mesh.
+/// * `object` - Where its object is.
+/// * `projection` - How the view shows the world.
+/// * `pointer` - Where the mouse is.
+fn closest(
+    edges: &[BorderEdge],
+    mesh: &EditMesh,
+    object: &Affine3A,
+    projection: &Projection,
+    pointer: Pos2,
+) -> Option<u32> {
+    let place = |vertex: u32| object.transform_point3(mesh.position(vertex));
+    let distance = |edge: u32| {
+        let ends = projection.line(mesh.edges()[edge as usize].map(place))?;
+        Some(distance_to_line(pointer, ends))
     };
-    let edges = border.edges.clone();
-    ctx.session.insert(border);
-    edges
+    let edges = edges.iter();
+    let edges = edges.filter_map(|it| Some((it.edge, distance(it.edge)?)));
+    let (edge, _) = edges.min_by(|(_, a), (_, b)| a.total_cmp(b))?;
+    Some(edge)
 }

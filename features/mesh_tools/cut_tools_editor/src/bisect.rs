@@ -1,11 +1,12 @@
 use crate::lessons;
+use edit_mesh_types::EditMesh;
 use editor_api::egui::{Key, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{
-    MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolChoices, ToolStep, WorkOn, sections,
+    Drawn, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolChoices, ToolStep, WorkOn, sections,
 };
 use scene_editor_types::Projection;
 use serde_json::{Value, json};
@@ -29,12 +30,12 @@ impl MeshTool for BisectTool {
             .taught_by(lessons::BISECT)
     }
 
-    fn drawn(&self, places: &[Vec3], projection: &Projection) -> Option<Value> {
+    fn drawn(&self, _: &EditMesh, places: &[Vec3], projection: &Projection) -> Option<Drawn> {
         let [start, end] = places else {
             return None;
         };
         let line = [projection.point(*start)?, projection.point(*end)?];
-        plane(&Affine3A::IDENTITY, projection, line)
+        plane(&Affine3A::IDENTITY, projection, line).map(Drawn::Settings)
     }
 
     fn leave(&self, session: &mut ResourceMap) {
