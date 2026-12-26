@@ -122,9 +122,18 @@ impl Studio {
     }
 
     fn render(&mut self) -> Vec<[u8; 4]> {
+        self.render_in(SIZE)
+    }
+
+    /// Draws an image.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - The width and the height, in pixels.
+    fn render_in(&mut self, size: [u32; 2]) -> Vec<[u8; 4]> {
         let failures = self.engine.update(Duration::ZERO);
         assert!(failures.is_empty(), "{failures:?}");
-        let result = self.renderer.render(self.engine.world(), SIZE);
+        let result = self.renderer.render(self.engine.world(), size);
         result.expect("the frame is drawn");
         let image = self.renderer.image().expect("an image was drawn");
         let pixels = self.gpu.read(&image.texture).expect("the pixels are read");
@@ -944,6 +953,90 @@ fn a_part_of_an_image_can_change() {
             assert_eq!(strongest(&image, 0.3, 0.2), 0);
             assert_eq!(strongest(&image, 0.7, 0.8), channel);
         }
+    });
+}
+
+/// How far an image is from a much larger one of the same scene, as the light of both.
+///
+/// # Arguments
+///
+/// * `image` - The image.
+/// * `large` - The other one.
+/// * `times` - How many times larger it is on each side.
+fn distance(image: &[[u8; 4]], large: &[[u8; 4]], times: usize) -> f32 {
+    let light = |pixel: &[u8; 4]| pixel.map(|part| (f32::from(part) / 255.0).powi(2));
+    let width = SIZE[0] as usize;
+    let distances = image.iter().enumerate().map(|(index, pixel)| {
+        let corner = (index / width * width * times + index % width) * times;
+        let rows = (0..times).map(|row| corner + row * width * times);
+        let parts = rows.flat_map(|start| &large[start..start + times]);
+        let sum = parts.fold([0.0; 4], |sum, part| {
+            let part = light(part);
+            std::array::from_fn(|i| sum[i] + part[i])
+        });
+        let count = (times * times) as f32;
+        let differences = light(pixel).into_iter().zip(sum);
+        differences
+            .map(|(a, b)| (a - b / count).powi(2))
+            .sum::<f32>()
+    });
+    distances.sum()
+}
+
+/// An image without stairs is closer to what an image with much smaller pixels shows.
+#[test]
+fn edges_have_no_stairs() {
+    const TIMES: u32 = 8;
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::new(0.0, 0.0, 4.0));
+        studio.material("red", glowing(RED));
+        studio.material("green", glowing(GREEN));
+        let turned = |x: f32, angle: f32| Transform {
+            translation: Vec3::X * x,
+            rotation: Quat::from_rotation_z(angle),
+            ..Transform::default()
+        };
+        studio.object("cube", "red", turned(-0.8, 0.1));
+        studio.object("cube", "green", turned(0.5, 0.6));
+        studio.object("ball", "red", Transform::at(Vec3::new(1.4, 0.5, 0.0)));
+        let mut set = |is_on| {
+            let values = [("smooth_edges", Value::Bool(is_on))];
+            let world = studio.engine.world();
+            studio.renderer.set_parameters(world, values).unwrap();
+            studio.render()
+        };
+        let [smooth, stairs] = [true, false].map(&mut set);
+        let large = studio.render_in(SIZE.map(|side| side * TIMES));
+        let [smooth, stairs] = [&smooth, &stairs].map(|it| distance(it, &large, TIMES as usize));
+        assert!(smooth * 2.0 < stairs, "{smooth} {stairs}");
+    });
+}
+
+/// Nothing changes where there is no edge.
+#[test]
+fn a_flat_image_stays_as_it_is() {
+    with_every_api(|studio| {
+        studio.camera(Vec3::Z * 5.0);
+        studio.sun(Vec3::new(-1.0, -1.0, -1.0), 3.0);
+        studio.material("white", matte(Vec3::ONE));
+        let place = Transform {
+            scale: Vec3::splat(30.0),
+            ..Transform::at(Vec3::Z * -40.0)
+        };
+        studio.object("ball", "white", place);
+        let smooth = studio.render();
+        let values = [("smooth_edges", Value::Bool(false))];
+        let world = studio.engine.world();
+        studio.renderer.set_parameters(world, values).unwrap();
+        let plain = studio.render();
+        let middle = |image: &[[u8; 4]]| {
+            let rows = image.chunks(SIZE[0] as usize).skip(50).take(20);
+            rows.flat_map(|row| row[70..90].to_vec())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(middle(&smooth), middle(&plain));
+        assert_ne!(smooth, plain);
     });
 }
 
