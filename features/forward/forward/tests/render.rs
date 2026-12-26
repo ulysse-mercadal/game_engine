@@ -854,6 +854,84 @@ fn hundreds_of_lamps_light_their_own_part() {
     });
 }
 
+/// Changes something in a scene of small objects, which are on the points of a grid and never touch each other.
+///
+/// # Arguments
+///
+/// * `world` - The world.
+/// * `objects` - The objects. Some may be gone.
+/// * `numbers` - What to change, each from 0 to 999.
+fn change(world: &mut World, objects: &mut Vec<Entity>, numbers: [usize; 3]) {
+    let [action, which, value] = numbers;
+    let entity = objects[which % objects.len()];
+    let other = objects[value % objects.len()];
+    let index = objects.len();
+    let place = Transform {
+        scale: Vec3::new(if value.is_multiple_of(5) { -0.4 } else { 0.4 }, 0.5, 0.4),
+        ..Transform::at(Vec3::new((index % 20) as f32, (index / 20) as f32, 0.0) * 0.6 - 4.0)
+    };
+    let look = MeshInstance {
+        mesh: ["cube", "ball", "gone"][value % 7 % 3].to_owned(),
+        material: ["red", "green", "white"][value % 3].to_owned(),
+    };
+    let is_alive = world.is_alive(entity);
+    match action % 14 {
+        0..4 => objects.push(world.spawn((look, place)).unwrap()),
+        4 => objects.push(world.spawn((look, place, ChildOf(other))).unwrap_or(entity)),
+        5 | 6 => _ = world.despawn(entity),
+        _ if !is_alive => {}
+        7 => _ = world.insert(entity, look),
+        8 => _ = world.insert(entity, DrawnMeshes(vec![look.clone(), look])),
+        9 => _ = world.remove::<DrawnMeshes>(entity),
+        10 if world.has::<Hidden>(entity) => _ = world.remove::<Hidden>(entity),
+        10 => _ = world.insert(entity, Hidden),
+        11 => _ = world.insert(entity, Layer(["", "a", "b"][value % 3].to_owned())),
+        12 if world.has::<Inactive>(entity) => _ = world.remove::<Inactive>(entity),
+        12 => _ = world.insert(entity, Inactive),
+        _ => {
+            if let Some(mut place) = world.get_mut::<Transform>(entity) {
+                place.scale.x *= -1.0;
+            }
+        }
+    }
+}
+
+/// What is kept from one frame to the next gives the same image as a world that is read from nothing.
+#[test]
+fn what_changes_is_drawn_as_in_a_new_world() {
+    with_every_api(|studio| {
+        studio.sun(Vec3::new(-0.3, -0.5, -1.0), 3.0);
+        for (name, color) in [("red", RED), ("green", GREEN), ("white", Vec3::ONE)] {
+            studio.material(name, matte(color));
+        }
+        let camera = studio.camera(Vec3::Z * 12.0);
+        let layers = ["", "a"].map(str::to_owned).to_vec();
+        let seen = studio.engine.world_mut().get_mut::<Camera>(camera);
+        seen.unwrap().layers = layers;
+        let mut objects = vec![studio.object("cube", "red", Transform::at(Vec3::Y * 4.5))];
+        let mut other = new_renderer(studio.gpu, &studio.engine);
+        let nothing = World::new();
+        let mut seed = 7_u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 40) as usize % 1000
+        };
+        for step in 0..150 {
+            for _ in 0..1 + random() % 4 {
+                let numbers = [random(), random(), random()];
+                change(studio.engine.world_mut(), &mut objects, numbers);
+            }
+            let image = studio.render();
+            _ = other.render(&nothing, SIZE);
+            std::mem::swap(&mut studio.renderer, &mut other);
+            assert!(studio.render() == image, "step {step}");
+            let drawn = [&studio.renderer, &other].map(|it| it.stats().scene[DRAWN_OBJECTS]);
+            assert_eq!(drawn[0], drawn[1], "step {step}");
+            std::mem::swap(&mut studio.renderer, &mut other);
+        }
+    });
+}
+
 #[test]
 fn too_much_light_is_white() {
     with_every_api(|studio| {
