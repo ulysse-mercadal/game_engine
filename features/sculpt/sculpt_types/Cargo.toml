@@ -14,6 +14,7 @@ edit_mesh_types.workspace = true
 engine_api.workspace = true
 glam.workspace = true
 mesh_tools_types.workspace = true
+mesh_volumes_types.workspace = true
 paint_types.workspace = true
 scene_types.workspace = true
 

@@ -2,7 +2,9 @@
 
 use crate::assistant::{Session, run};
 use crate::scenes::Copy;
-use crate::sculpting::{CENTER, add_ball, groups, open_ball, protected, put_away, ready, stroke};
+use crate::sculpting::{
+    CENTER, add_ball, groups, open_ball, protected, put_away, ready, stroke, volume,
+};
 use crate::weights::mesh;
 use crate::window::*;
 use edit_mesh_types::{Domain, names};
@@ -188,6 +190,35 @@ fn a_line_groups_one_side_and_flattens_another_one() {
 }
 
 #[test]
+fn a_box_cuts_the_mesh_and_what_is_left_can_be_sculpted() {
+    let (mut window, object) = open_ball();
+    click_tool(&mut window, "Couper");
+    let before = mesh(&window, object);
+    drag(
+        &mut window,
+        Modifiers::NONE,
+        vec2(-300.0, -300.0),
+        vec2(300.0, -60.0),
+    );
+    let cut = mesh(&window, object);
+    assert!(volume(&cut) < volume(&before) * 0.9);
+    choose_shape(&mut window, "Ajouter");
+    drag(
+        &mut window,
+        Modifiers::NONE,
+        vec2(-60.0, -20.0),
+        vec2(60.0, 300.0),
+    );
+    assert!(volume(&mesh(&window, object)) > volume(&cut));
+    undo(&mut window);
+    ready(&mut window);
+    click_tool(&mut window, "Couper");
+    stroke(&mut window, Modifiers::NONE, vec2(60.0, 40.0));
+    assert_ne!(mesh(&window, object).positions(), cut.positions());
+    no_message(&window);
+}
+
+#[test]
 fn an_ai_protects_what_is_behind_an_outline() {
     let mut session = Session::of(Copy::new(), open());
     let object = add_ball(&mut session.window);
@@ -218,4 +249,48 @@ fn an_ai_protects_what_is_behind_an_outline() {
         let error = session.refused("run_actions", refused);
         assert!(error.contains(reason), "{error}");
     }
+}
+
+#[test]
+fn an_ai_cuts_the_other_side_of_a_line() {
+    let mut session = Session::of(Copy::new(), open());
+    let object = add_ball(&mut session.window);
+    let cut = |options: &[u32]| {
+        json!([{
+            "action": "sculpt.area",
+            "settings": {
+                "tool": "sculpt.area_trim",
+                "outline": [[0.0, 39.5, 1.0], [0.0, 40.5, 1.0]],
+                "view": { "from": [0.0, 40.0, 5.0], "ahead": [0.0, 0.0, -1.0], "up": [0.0, 1.0, 0.0] },
+                "is_outside": true,
+                "options": options,
+            },
+        }])
+    };
+    for (options, reason) in [([7, 0], "1 Ajouter"), ([0, 1], "surface")] {
+        let refused = json!({ "label": "Non", "actions": cut(&options) });
+        let error = session.refused("run_actions", refused);
+        assert!(error.contains(reason), "{error}");
+    }
+    run(&mut session, cut(&[]));
+    let after = mesh(&session.window, object);
+    assert!(after.positions().iter().all(|place| place.x > -1e-3));
+    assert!(after.positions().iter().any(|place| place.x > 0.4));
+}
+
+#[test]
+fn a_cut_around_its_start_can_be_drawn_from_beside_the_mesh() {
+    let (mut window, object) = open_ball();
+    click_tool(&mut window, "Couper");
+    let [from, to] = [vec2(-300.0, -300.0), vec2(20.0, 300.0)];
+    drag(&mut window, Modifiers::NONE, from, to);
+    let whole = volume(&mesh(&window, object));
+    undo(&mut window);
+    ready(&mut window);
+    choose_shape(&mut window, "Locale");
+    drag(&mut window, Modifiers::NONE, from, to);
+    let around = volume(&mesh(&window, object));
+    undo(&mut window);
+    assert!(whole < around && around < volume(&mesh(&window, object)));
+    no_message(&window);
 }

@@ -5,7 +5,7 @@ use mesh_tools_types::FaceMerger;
 use std::collections::HashMap;
 
 /// Makes a mesh of pieces of its faces: each face gets back what is left of it, with its
-/// attributes.
+/// attributes. A vertex where several faces meet is like the first one of them.
 ///
 /// # Arguments
 ///
@@ -16,7 +16,9 @@ pub fn assemble(mesh: &EditMesh, pieces: &Pieces) -> EditMesh {
     let mut builder = MeshBuilder::new(mesh);
     let mut vertices = vec![None; pieces.positions.len()];
     let mut faces = Vec::with_capacity(pieces.triangles.len());
-    for piece in &pieces.triangles {
+    let mut triangles: Vec<_> = pieces.triangles.iter().collect();
+    triangles.sort_by_key(|piece| piece.face);
+    for piece in triangles {
         let corners = piece.vertices.map(|vertex| {
             let place = pieces.positions[vertex as usize];
             let corners = sources.corners(piece.face, place);

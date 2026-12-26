@@ -42,6 +42,8 @@ fn done(
         },
         area: &Area::new(outline, camera, &SculptSymmetry::NONE),
         is_opposite: state.is_opposite,
+        start: None,
+        options: &[],
     })
 }
 

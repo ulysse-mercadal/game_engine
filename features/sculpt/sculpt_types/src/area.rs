@@ -1,3 +1,4 @@
+use crate::area_volume::AreaStart;
 use crate::{SculptCamera, SculptInput, SculptSymmetry};
 use edit_mesh_types::Domain;
 use glam::{Affine3A, Vec2, Vec3};
@@ -20,23 +21,23 @@ pub enum Outline {
 /// A part of the view that goes through a whole mesh, on each side of its symmetry.
 #[derive(Clone, Debug)]
 pub struct Area {
-    outline: Outline,
+    pub(crate) outline: Outline,
     /// Around the points of the outline.
     bounds: [Vec2; 2],
-    is_flat: bool,
+    pub(crate) is_flat: bool,
     /// Whether it has what is out of the outline on every side instead. It does not change a line.
     pub is_outside: bool,
     /// Whether it leaves out what does not face the user.
     pub is_front_only: bool,
-    sides: Vec<AreaSide>,
+    pub(crate) sides: Vec<AreaSide>,
 }
 
 /// One of the sides of the symmetry.
 #[derive(Clone, Copy, Debug)]
-struct AreaSide {
+pub(crate) struct AreaSide {
     /// See [`SculptCamera::to_eye`].
-    to_eye: Affine3A,
-    to_mesh: Affine3A,
+    pub to_eye: Affine3A,
+    pub to_mesh: Affine3A,
 }
 
 /// What a tool that works on an area starts from.
@@ -45,6 +46,10 @@ pub struct AreaInput<'a> {
     pub area: &'a Area,
     /// Whether the user wants the opposite of what the tool usually does.
     pub is_opposite: bool,
+    /// Where they started, in the mesh. `None` beside it.
+    pub start: Option<AreaStart>,
+    /// What they chose for each option of the tool, by number.
+    pub options: &'a [usize],
 }
 
 impl Area {
@@ -82,6 +87,11 @@ impl Area {
         }
     }
 
+    /// Whether it has what is out of a loop. A line has no outside, only another side.
+    pub fn is_inverted(&self) -> bool {
+        self.is_outside && matches!(self.outline, Outline::Loop(_))
+    }
+
     /// Whether a place of the mesh is in the area.
     ///
     /// # Arguments
@@ -92,11 +102,9 @@ impl Area {
         let is_shown =
             |side: &AreaSide| !self.is_front_only || self.faces_user(side, place, normal);
         let is_inside = |side: &AreaSide| self.is_inside(side.to_eye.transform_point3(place));
-        match (&self.outline, self.is_outside) {
-            (Outline::Loop(_), true) => {
-                !self.sides.iter().any(is_inside) && self.sides.iter().any(is_shown)
-            }
-            _ => self
+        match self.is_inverted() {
+            true => !self.sides.iter().any(is_inside) && self.sides.iter().any(is_shown),
+            false => self
                 .sides
                 .iter()
                 .any(|side| is_shown(side) && is_inside(side)),
@@ -189,6 +197,15 @@ impl Area {
 }
 
 impl AreaInput<'_> {
+    /// What the user chose for an option of the tool. 0 if they did not.
+    ///
+    /// # Arguments
+    ///
+    /// * `option` - The number of the option.
+    pub fn option(&self, option: usize) -> usize {
+        self.options.get(option).copied().unwrap_or(0)
+    }
+
     /// Whether each vertex is in the area.
     pub fn vertices(&self) -> Vec<bool> {
         let mesh = self.sculpture.mesh;
@@ -231,7 +248,7 @@ impl AreaInput<'_> {
 ///
 /// * `points` - The points of the loop, in order.
 /// * `point` - The one to look for.
-fn is_around(points: &[Vec2], point: Vec2) -> bool {
+pub fn is_around(points: &[Vec2], point: Vec2) -> bool {
     let next = points.iter().cycle().skip(1);
     let is_on_the_left = |(a, b): &(&Vec2, &Vec2)| {
         let is_level = (a.y > point.y) != (b.y > point.y);

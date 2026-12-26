@@ -104,6 +104,7 @@
   "The mesh is not read yet.": "Le maillage n'est pas encore lu.",
   "The number of `{guard}` goes from {lowest} to {highest}": "Le nombre de `{guard}` va de {lowest} à {highest}",
   "The object is flat. Give a size to all its sides.": "L'objet est aplati. Donnez une taille à tous ses côtés.",
+  "The option `{name}` is one of: {choices}": "L'option `{name}` est l'un de ces choix : {choices}",
   "The outline needs at least two points": "Le contour a besoin d'au moins deux points",
   "The user does not see all the outline": "Une partie du contour est derrière la vue",
   "There is no such brush.": "Aucun pinceau ne porte ce nom.",

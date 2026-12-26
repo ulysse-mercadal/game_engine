@@ -28,6 +28,8 @@ pub enum SculptEdit {
     Hidden(Vec<bool>),
     /// Where each vertex is.
     Places(Vec<Vec3>),
+    /// Another mesh.
+    Mesh(Box<EditMesh>),
 }
 
 impl SculptInput<'_> {

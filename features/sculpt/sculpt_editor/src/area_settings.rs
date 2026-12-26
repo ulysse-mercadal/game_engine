@@ -3,6 +3,7 @@ use editor_api::egui::Ui;
 use editor_api::ui_kit::{Property, segments, tr};
 use engine_api::Extensions;
 use sculpt_editor_types::{AreaShape, AreaTool, area_tools};
+use std::collections::HashMap;
 
 /// What the user chose for the tools that work on a part of the view.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -14,6 +15,8 @@ pub struct AreaSettings {
     pub is_outside: bool,
     pub is_front_only: bool,
     pub is_limited: bool,
+    /// What the user chose for the options of each tool, by id and by number.
+    options: HashMap<&'static str, Vec<usize>>,
 }
 
 impl AreaSettings {
@@ -48,6 +51,31 @@ impl AreaSettings {
                 }
             }
         }
-        self.is_front_only ^= switch(ui, tr("Front only"), self.is_front_only);
+        if !tool.is_volume {
+            self.is_front_only ^= switch(ui, tr("Front only"), self.is_front_only);
+        }
+        let chosen = self.options.entry(tool.id).or_default();
+        chosen.resize(tool.options.len(), 0);
+        for (index, option) in tool.options.iter().enumerate() {
+            if !(option.is_used)(chosen) {
+                continue;
+            }
+            let chosen = &mut chosen[index];
+            let label = tr(option.label);
+            let names: Vec<_> = option.choices.iter().map(|it| tr(it)).collect();
+            let field = |ui: &mut Ui| segments(ui, label, *chosen, &names);
+            if let Some(new) = Property::new(label).show(ui, field).0 {
+                *chosen = new;
+            }
+        }
+    }
+
+    /// What the user chose for each option of a tool, by number.
+    ///
+    /// # Arguments
+    ///
+    /// * `tool` - The tool.
+    pub fn options(&self, tool: &AreaTool) -> &[usize] {
+        self.options.get(tool.id).map_or(&[], Vec::as_slice)
     }
 }
