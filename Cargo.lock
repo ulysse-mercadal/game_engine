@@ -1788,6 +1788,9 @@ dependencies = [
  "network_types",
  "normal_edit_modifier",
  "normal_edit_modifier_editor",
+ "notes",
+ "notes_editor",
+ "notes_types",
  "object_tools_editor",
  "overlay",
  "overlay_editor",
@@ -3933,6 +3936,38 @@ dependencies = [
  "editor_api",
  "engine_api",
  "modeling_editor_types",
+]
+
+[[package]]
+name = "notes"
+version = "0.1.0"
+dependencies = [
+ "engine_api",
+ "notes_types",
+]
+
+[[package]]
+name = "notes_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "modeling_editor_types",
+ "notes_types",
+ "scene_editor_types",
+ "scene_types",
+ "serde_json",
+]
+
+[[package]]
+name = "notes_types"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "engine_api",
+ "glam",
 ]
 
 [[package]]

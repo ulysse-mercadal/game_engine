@@ -264,6 +264,12 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - With whole objects, Ctrl+J joins them in the last one and P divides them. Ctrl+A puts their place in
   the mesh, Alt with G, R or S puts it back to zero, and Ctrl+M mirrors them. Alt+D duplicates an
   object that keeps the same mesh. The menu `Object` has the rest: origin, shading, modifiers.
+- The buttons at the left of the view are tools for the mouse. K takes the knife, and others cut in two
+  along a line, draw shapes, build faces point by point, measure, and resize, move, turn or spin with
+  handles.
+- D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
+  the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
+- Ctrl and the right button extrude the selection to the mouse.
 - The panel `Last operation` changes what was just done.
 - The other operations are in the menus over the view and in the one of the right click:
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
@@ -277,6 +283,10 @@ modifier, write a component that implements `Modifier`, and register it with
 `provide_modifier`. Its crate `_editor` gives its name and those of its settings with a
 `ModifierLook`. An operation is the same with `provide_operation` and `OperationLook`, which
 also has its menus and its shortcuts.
+
+A tool of the view implements `MeshTool`, in the extension point `MeshTools` of `modeling_editor_types`.
+It only turns what the mouse does into settings, then runs an action. Those that come with the editor are
+in `features/mesh_tools`, and the ones of notes in `features/notes`.
 
 ### Use it with an AI
 

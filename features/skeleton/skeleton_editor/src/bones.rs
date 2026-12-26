@@ -20,6 +20,7 @@ impl ViewMark for BoneMarks {
         let bones: BTreeSet<_> = bones.collect();
         let marks = bones.iter().map(|entity| Mark {
             entity: *entity,
+            color: None,
             lines: lines(world, *entity),
         });
         marks.collect()
