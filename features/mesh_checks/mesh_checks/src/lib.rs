@@ -42,6 +42,10 @@ impl LogicPlugin for MeshChecksPlugin {
     }
 }
 
+/// How far an angle can be past a limit and still be at it, in degrees: it is rounded, and not in the same way
+/// once the mesh turns.
+const MARGIN: f32 = 0.01;
+
 /// How wrong something is, from almost 0 to 1. 0 if it is not past a limit.
 ///
 /// # Arguments
@@ -51,8 +55,11 @@ impl LogicPlugin for MeshChecksPlugin {
 /// * `worst` - Where it cannot be worse.
 fn badness(value: f32, limit: f32, worst: f32) -> f32 {
     const LEAST: f32 = 0.05;
-    let share = (value - limit) / (worst - limit);
-    match share > 0.0 {
+    let share = match worst > limit {
+        true => (value - limit) / (worst - limit),
+        false => 1.0,
+    };
+    match value > limit {
         true => LEAST + (1.0 - LEAST) * share.min(1.0),
         false => 0.0,
     }
