@@ -23,6 +23,9 @@ const FAR: f32 = 1e4;
 #[resource(id = "sculpt.sculpting")]
 pub struct Sculpting {
     stroke: Option<Active>,
+    /// The keys that were held when the button went down beside the surface. The stroke starts where the mouse meets
+    /// it.
+    waiting: Option<Modifiers>,
     /// The button that is down is for the brush.
     is_held: bool,
 }
@@ -36,6 +39,8 @@ struct Active {
     trail: BrushPath,
     /// Where it touched the surface first.
     start: Cursor,
+    /// The same on the screen.
+    pressed: Pos2,
     /// Between two times that it touches the surface, in points.
     step: f32,
     /// The vertices that changed since the last frame.
@@ -52,6 +57,7 @@ impl Sculpting {
     /// Forgets a stroke that cannot go on, such as when nothing is selected anymore. Returns whether there was one.
     pub fn give_up(&mut self) -> bool {
         self.is_held = false;
+        self.waiting = None;
         self.stroke.take().is_some()
     }
 }
@@ -77,6 +83,7 @@ impl Hand<'_, '_> {
         self.ctx.commands.hold(shown);
         self.check_stroke(ui);
         if self.sculpting.stroke.is_none() && !self.follow_mesh() {
+            self.sculpting.waiting = None;
             ui.ctx().request_repaint();
             return std::mem::take(&mut self.sculpting.is_held);
         }
@@ -125,6 +132,7 @@ impl Hand<'_, '_> {
         *self.settings.adjusted(adjusting.value, kind) = new.value;
         if new.is_over {
             self.settings.adjusting = None;
+            self.sculpting.is_held = true;
         }
         self.ctx.commands.hold_shortcuts();
         let strength = self.settings.of(kind).strength;
@@ -172,9 +180,12 @@ impl Hand<'_, '_> {
         };
         let parts = by_press(moves(ui)).into_iter().filter(is_ours);
         for step in parts.collect::<Vec<_>>().into_iter().flatten() {
-            if let Move::Press(place, modifiers) = step {
+            if let Move::Press(_, modifiers) = step {
                 self.end_stroke();
-                self.press(ui, place, modifiers);
+                self.sculpting.waiting = Some(modifiers).filter(|it| !it.alt);
+            }
+            if let Some(modifiers) = self.sculpting.waiting {
+                self.start(ui, step.place(), modifiers);
             }
             self.go_to(step.place());
             if matches!(step, Move::Release(_)) {
@@ -184,17 +195,14 @@ impl Hand<'_, '_> {
     }
 
     /// Starts a stroke if the surface is there. With Shift, the brush is the one that smooths, and with Ctrl it does
-    /// the opposite. Alt is for turning around the object.
+    /// the opposite.
     ///
     /// # Arguments
     ///
     /// * `ui` - What has the mouse.
-    /// * `place` - Where the button went down.
+    /// * `place` - Where the mouse is.
     /// * `modifiers` - The keys that were held.
-    fn press(&mut self, ui: &Ui, place: Pos2, modifiers: Modifiers) {
-        if modifiers.alt {
-            return;
-        }
+    fn start(&mut self, ui: &Ui, place: Pos2, modifiers: Modifiers) {
         let kind = self.held_kind(modifiers.shift);
         let hit = self.cursor(place);
         let Some((kind, cursor)) = kind.zip(hit) else {
@@ -205,18 +213,22 @@ impl Hand<'_, '_> {
         let is_opposite = modifiers.command != settings.is_inverted;
         let brush = settings.held(&kind, self.ctx.extensions, is_opposite, symmetry);
         let mut action = Sculpt::new(self.target.object, &kind, &settings, symmetry);
+        let falloff = settings.falloff(self.ctx.extensions);
+        action.falloff = falloff.map(|shape| shape.id.to_owned());
         action.is_inverted = is_opposite;
         action.eye = Some(self.ctx.projection.eye_place().unwrap_or_else(|| {
             let ray = self.ctx.projection.ray(place);
             cursor.center - ray.direction * FAR
         }));
         self.sculpting.is_held = true;
+        self.sculpting.waiting = None;
         self.sculpting.stroke = Some(Active {
             stroke: SculptStroke::new(brush),
             reach: kind.reach,
             action,
             trail: BrushPath::default(),
             start: cursor,
+            pressed: place,
             step: self.settings.radius * 2.0 * settings.spacing,
             changed: Vec::new(),
             frame: ui.ctx().cumulative_frame_nr(),
@@ -282,11 +294,13 @@ impl Hand<'_, '_> {
     /// * `place` - Where the mouse is.
     fn drag(&mut self, active: &mut Active, place: Pos2) {
         let start = active.start;
-        let Some(center) = self.ctx.projection.level_with(place, start.center) else {
+        let places = [active.pressed, place];
+        let places = places.map(|place| self.ctx.projection.level_with(place, start.center));
+        let [Some(from), Some(center)] = places else {
             return;
         };
         if active.action.points.is_empty() {
-            self.touch(active, start.center, start.radius);
+            self.touch(active, from, start.radius);
         }
         active.action.points.truncate(1);
         active.action.radii.truncate(1);
@@ -327,10 +341,12 @@ impl Hand<'_, '_> {
     /// Ends the stroke, if there is one.
     fn end_stroke(&mut self) {
         self.show();
+        self.sculpting.waiting = None;
         let Some(active) = self.sculpting.stroke.take() else {
             return;
         };
-        if self.sculptor.keep(&active.action) {
+        if let Some(sculpted) = self.sculptor.keep(&active.action) {
+            sculpted.give(self.ctx.session);
             self.ctx.commands.act(&active.action);
         }
         if let Some(clay) = self.sculptor.clay() {

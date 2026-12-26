@@ -1,4 +1,5 @@
 use crate::WORKSPACE;
+use crate::actions::Known;
 use crate::hand::{Hand, Sculpting};
 use crate::sculptor::Sculptor;
 use crate::settings::SculptSettings;
@@ -50,6 +51,7 @@ impl ViewTool for SculptTool {
         let mut settings = ctx.session.remove::<SculptSettings>().unwrap_or_default();
         let mut sculpting = ctx.session.remove::<Sculpting>().unwrap_or_default();
         let mut sculptor = ctx.session.remove::<Sculptor>().unwrap_or_default();
+        ctx.session.remove::<Known>();
         let muted = Theme::of(ui).muted;
         let is_taken = match Target::find(ctx.world, ctx.selection.main()) {
             Ok(target) => {
