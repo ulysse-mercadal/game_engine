@@ -59,7 +59,7 @@ impl OwnTool {
             Self::Select => None,
             Self::Grab => Some("Click to select, or drag something to move it."),
             Self::Circle => {
-                Some("Drag to select, with Shift to remove. The wheel changes the size.")
+                Some("Drag to select, with Ctrl to remove. The wheel changes the size meanwhile.")
             }
             Self::Lasso => Some("Drag around what to select: Shift adds, Ctrl removes."),
             Self::Cursor => {

@@ -8,7 +8,7 @@ use editor_api::egui::{Id, RichText, Ui, vec2};
 use editor_api::ui_kit::{
     Icon, Property, Theme, caption, icon_tile, segments, semibold, tr, window_at_pointer,
 };
-use editor_api::{ActionSettings, Commands, WorldView};
+use editor_api::{ActionRequest, ActionSettings, WorldView};
 use engine_api::ecs::{Entity, Resource, Value};
 use engine_api::{Extensions, ResourceMap};
 use modeling_editor_types::menus::ADD;
@@ -30,7 +30,6 @@ enum AddPlace {
 pub struct Adding<'a> {
     pub world: WorldView<'a>,
     pub extensions: &'a Extensions,
-    pub commands: &'a mut Commands,
     pub session: &'a mut ResourceMap,
     /// The object whose mesh gets the shape. `None` to add another object.
     pub edited: Option<Entity>,
@@ -53,21 +52,24 @@ pub fn add_by_key(ui: &Ui, ctx: &mut ToolContext, edited: Option<Entity>, is_ove
     let mut adding = Adding {
         world: ctx.world,
         extensions: ctx.extensions,
-        commands: ctx.commands,
         session: ctx.session,
         edited,
     };
     let id = Id::unique("modeling add");
-    window_at_pointer(ui, id, opens, |ui| adding.ui(ui));
+    let mut request = None;
+    window_at_pointer(ui, id, opens, |ui| request = adding.ui(ui));
+    if let Some(request) = request {
+        ctx.commands.request(request);
+    }
 }
 
 impl Adding<'_> {
-    /// Shows the types, and adds the one that the user clicks.
+    /// Shows the types. Returns what adds the one that the user clicks, unless they draw it.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
-    pub fn ui(&mut self, ui: &mut Ui) {
+    pub fn ui(&mut self, ui: &mut Ui) -> Option<ActionRequest> {
         const TILE: f32 = 92.0;
         const GAP: f32 = 6.0;
         const COLUMNS: usize = 3;
@@ -91,10 +93,9 @@ impl Adding<'_> {
             Some(_) => self.choose_place(ui),
             None => AddPlace::Center,
         };
-        if let Some(line) = chosen {
-            self.add(line, drawer.filter(|_| place == AddPlace::Mouse));
-            ui.close();
-        }
+        let line = chosen?;
+        ui.close();
+        self.add(line, drawer.filter(|_| place == AddPlace::Mouse))
     }
 
     /// The types, in the order of the plugins. Those that are only for whole objects are at the end.
@@ -140,32 +141,41 @@ impl Adding<'_> {
         *place
     }
 
-    /// Adds a mesh, or lets the user draw it.
+    /// What adds a mesh, or `None` once the user has the tool to draw it.
     ///
     /// # Arguments
     ///
     /// * `line` - The type that the user chose.
     /// * `drawer` - The tool that draws it. `None` to add it at once.
-    fn add(&mut self, line: Line, drawer: Option<&'static str>) {
+    fn add(&mut self, line: Line, drawer: Option<&'static str>) -> Option<ActionRequest> {
         let choice = match line {
             Line::Operation(choice) => choice,
-            Line::Action(action) => return self.commands.request(action.request),
+            Line::Action(action) => return Some(action.request),
         };
         let settings = choice.settings(self.world, None).unwrap_or_default();
-        match (drawer, self.edited) {
-            (Some(tool), _) => self.draw(&choice, settings, tool),
-            (None, Some(object)) => self.commands.act(&Operate {
-                object: Some(object),
-                kind: choice.look.id().to_owned(),
-                settings: ActionSettings(settings),
-                ..Operate::default()
-            }),
-            (None, None) => self.commands.act(&AddMesh {
-                kind: choice.look.id().to_owned(),
-                settings: ActionSettings(settings),
-                ..AddMesh::default()
-            }),
+        if let Some(tool) = drawer {
+            self.draw(&choice, settings, tool);
+            return None;
         }
+        Some(match self.edited {
+            Some(object) => ActionRequest::new(
+                &Operate {
+                    object: Some(object),
+                    kind: choice.look.id().to_owned(),
+                    settings: ActionSettings(settings),
+                    ..Operate::default()
+                },
+                None,
+            ),
+            None => ActionRequest::new(
+                &AddMesh {
+                    kind: choice.look.id().to_owned(),
+                    settings: ActionSettings(settings),
+                    ..AddMesh::default()
+                },
+                None,
+            ),
+        })
     }
 
     /// Gives the user the tool that draws a shape, for once.

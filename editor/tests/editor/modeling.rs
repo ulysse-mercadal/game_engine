@@ -1679,6 +1679,14 @@ fn a_loop_is_cut_with_a_click_of_its_tool() {
     drag(&mut window, CORNER + vec2(0.0, 60.0), vec2(0.0, -40.0));
     assert_eq!(counts(&mut window), [12, 20, 10]);
     assert_ne!(middle(&mut window).y, 0.0);
+    undo(&mut window);
+    let edge = CORNER + vec2(0.0, 60.0);
+    window.hover_at(edge);
+    press(&mut window, Modifiers::COMMAND, Key::E);
+    click_at(&mut window, edge);
+    assert_eq!(counts(&mut window), [8, 12, 6]);
+    click_at(&mut window, edge);
+    assert_eq!(counts(&mut window), [12, 20, 10]);
     no_message(&window);
 }
 
@@ -1689,15 +1697,32 @@ fn the_tools_that_select_follow_the_left_button() {
     click(&mut window, "Cercle");
     drag(&mut window, CORNER, vec2(4.0, 0.0));
     assert_eq!(selected(&mut window, Domain::Vertex), 1);
-    let shift = Modifiers::SHIFT;
+    let ctrl = Modifiers::COMMAND;
+    let away = CORNER + vec2(0.0, 1000.0);
+    let line = [away, away, CORNER];
     drag_with(
         &mut window,
         PointerButton::Primary,
-        shift,
-        shift,
+        ctrl,
+        ctrl,
         &[CORNER; 2],
     );
     assert_eq!(selected(&mut window, Domain::Vertex), 0);
+    let line = line.map(|at| at - vec2(4.0, 0.0));
+    let from = [CORNER - vec2(100.0, 0.0)].into_iter().chain(line);
+    let from: Vec<_> = from.collect();
+    let none = Modifiers::NONE;
+    drag_with(&mut window, PointerButton::Primary, none, none, &from);
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    press(&mut window, Modifiers::ALT, Key::A);
+    window.hover_at(CORNER);
+    window.run_steps(1);
+    window.drag_at(CORNER);
+    window.run_steps(1);
+    window.drop_at(CORNER);
+    window.run_steps(3);
+    assert_eq!(selected(&mut window, Domain::Vertex), 1);
+    press(&mut window, Modifiers::ALT, Key::A);
     click(&mut window, "Lasso");
     let around = [
         vec2(-40.0, -40.0),
@@ -1706,7 +1731,6 @@ fn the_tools_that_select_follow_the_left_button() {
         vec2(-40.0, 40.0),
     ];
     let around = around.map(|side| CORNER + side);
-    let none = Modifiers::NONE;
     drag_with(&mut window, PointerButton::Primary, none, none, &around);
     assert_eq!(selected(&mut window, Domain::Vertex), 1);
     no_message(&window);
@@ -1727,12 +1751,28 @@ fn what_is_clicked_is_moved() {
     no_message(&window);
 }
 
+/// The circle resizes by how far the mouse is from the middle, as much as the user expects.
+#[test]
+fn a_circle_resizes_everything() {
+    let mut window = edit_cube();
+    take_tool(&mut window, "Redimensionner");
+    drag(&mut window, CENTER + vec2(-74.0, 0.0), vec2(-74.0, 0.0));
+    let [low, high] = bounds(&mesh(&mut window));
+    let size = high - low;
+    assert!(
+        (size - Vec3::splat(2.0)).abs().max_element() < 0.1,
+        "{size}"
+    );
+    no_message(&window);
+}
+
 /// A plane has no height: it is there as soon as its base is.
 #[test]
 fn a_plane_is_drawn_in_one_drag() {
     let mut window = open_modeling();
     window.hover_at(OVER);
     choose_with_the_mouse(&mut window, "Plan");
+    click_at(&mut window, OVER);
     drag(&mut window, OVER + vec2(-150.0, 180.0), vec2(120.0, 40.0));
     wait(&mut window);
     let object = main_object(&mut window);

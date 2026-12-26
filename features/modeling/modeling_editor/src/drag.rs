@@ -12,7 +12,7 @@ use glam::Affine3A;
 use mesh_tools_types::Selection;
 use modeling_editor_types::{KeptSettings, Operate, ReadyOperation, StartMotion, Target};
 use modeling_types::Gesture;
-use scene_editor_types::{Snap, ToolContext};
+use scene_editor_types::{Projection, Snap, ToolContext};
 use std::sync::Arc;
 
 pub struct Drag {
@@ -96,8 +96,11 @@ impl Drag {
     /// # Arguments
     ///
     /// * `asked` - What the handle does.
-    pub fn held_by(mut self, asked: &StartMotion) -> Self {
-        self.motion = self.motion.held_by(asked);
+    /// * `pressed` - Where they pressed it.
+    /// * `projection` - How the view shows the world.
+    pub fn held_by(mut self, asked: &StartMotion, pressed: Pos2, projection: &Projection) -> Self {
+        let motion = self.motion.held_by(asked);
+        self.motion = motion.from_press(pressed, projection);
         self
     }
 
@@ -130,7 +133,7 @@ impl Drag {
             center: None,
             limit: None,
         };
-        Some(self.held_by(&asked))
+        Some(self.held_by(&asked, pressed, ctx.projection))
     }
 
     /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What
@@ -181,7 +184,9 @@ impl Drag {
         }
         match end {
             None => Followed::GoesOn(self),
-            Some(End::Accept) if self.error.is_some() && !gives_up => Followed::GoesOn(self),
+            Some(End::Accept) if self.error.is_some() && !gives_up && !self.motion.is_held() => {
+                Followed::GoesOn(self)
+            }
             Some(_) if self.error.is_some() || end == Some(End::Cancel) => {
                 self.take_back(ctx);
                 Followed::Ended

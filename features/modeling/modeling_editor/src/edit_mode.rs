@@ -12,7 +12,7 @@ use crate::pick::Picker;
 use crate::state::{Awaited, Edited, Modeling};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
-use editor_api::egui::{Key, Modifiers, PointerButton, Pos2, Ui};
+use editor_api::egui::{Key, Modifiers, PointerButton, Popup, Pos2, Ui};
 use editor_api::ui_kit::{context_menu, is_pressed_on};
 use mesh_tools_types::{Selection, active};
 use modeling_editor_types::{KeptSettings, LastOperation, Operate, Target, WorkOn, menus};
@@ -95,6 +95,9 @@ fn pointer(
     chosen: &mut Option<Line>,
 ) {
     let modifiers = ui.input(|input| input.modifiers);
+    if ui.input(|input| input.pointer.any_pressed()) {
+        state.closes_menu = Popup::is_any_open(ui.ctx());
+    }
     let buttons = [PointerButton::Primary, PointerButton::Secondary];
     let clicked = buttons
         .into_iter()
@@ -114,9 +117,11 @@ fn pointer(
         }
     }
     match state.held_operation.clone() {
+        Some(_) if chosen.is_some() || state.closes_menu => {}
         Some(held) => use_held(ui, ctx, state, edited, &held),
         None => start_area(ui, ctx, state, edited, modifiers),
     }
+    start_lasso(ui, ctx, state, modifiers);
 }
 
 /// Whether a click starts the operation of a line.
@@ -194,8 +199,7 @@ fn use_held(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edite
     }
 }
 
-/// Starts to select a part of the view when the mouse is dragged: what the tool of the user draws, or a
-/// lasso with the right button and the command key.
+/// Starts to select a part of the view when the left button is dragged, with what the user holds.
 ///
 /// # Arguments
 ///
@@ -231,9 +235,21 @@ fn start_area(
             }),
         };
     }
+}
+
+/// Starts to draw a lasso with the right button and the command key, whatever the user holds.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - Where the user works.
+/// * `state` - What the user is doing.
+/// * `modifiers` - The keys that are held.
+fn start_lasso(ui: &Ui, ctx: &ToolContext, state: &mut Modeling, modifiers: Modifiers) {
     if ctx.view.drag_started_by(PointerButton::Secondary)
         && let Some(mode) = Mode::of_lasso(modifiers)
     {
+        let ends = ui.input(|input| [input.pointer.press_origin(), input.pointer.latest_pos()]);
         let line = ends.into_iter().flatten().collect();
         state.area = Some(Area::Lasso { line, mode });
     }

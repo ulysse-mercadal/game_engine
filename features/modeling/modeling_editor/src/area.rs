@@ -119,8 +119,19 @@ impl Area {
             } => {
                 let turned: f32 = ui.input(|input| input.events.iter().map(wheel).sum());
                 let radius = (radius * 1.1_f32.powf(turned)).max(SMALLEST_BRUSH);
-                let stroke = finder.follow_brush(ui, area, pointer, radius, stroke);
-                (stroke.is_some() || !is_held).then_some(Self::Brush {
+                let removes = ui.input(|input| match is_held {
+                    true => input.modifiers.command,
+                    false => input.modifiers.shift || input.pointer.middle_down(),
+                });
+                let is_down =
+                    ui.input(|input| input.pointer.primary_down() || input.pointer.middle_down());
+                let paints = is_down || is_held && stroke.is_none();
+                draw_circle(ui, area, pointer, radius);
+                let stroke = match paints && area.contains(pointer) {
+                    true => Some(finder.paint(ui, pointer, radius, removes, stroke)),
+                    false => stroke.filter(|_| is_down),
+                };
+                (is_down || !is_held).then_some(Self::Brush {
                     radius,
                     stroke,
                     is_held,
@@ -233,36 +244,29 @@ impl Finder<'_, '_> {
         None
     }
 
-    /// Selects what is under a circle while the button is pressed, or removes it from the selection
-    /// with the shift key or the middle button. Returns the stroke, until the button is released.
+    /// Selects what is under a circle, or removes it from the selection. Returns the stroke, for what follows
+    /// to be undone with it.
     ///
     /// # Arguments
     ///
     /// * `ui` - The view.
-    /// * `area` - Where the view is in the window.
     /// * `pointer` - Where the mouse is.
     /// * `radius` - The one of the circle.
-    /// * `stroke` - What is painted now, while the button is pressed.
-    fn follow_brush(
+    /// * `removes` - Whether it removes.
+    /// * `stroke` - What was painted since the button is pressed.
+    fn paint(
         &mut self,
         ui: &Ui,
-        area: Rect,
         pointer: Pos2,
         radius: f32,
+        removes: bool,
         stroke: Option<Id>,
-    ) -> Option<Id> {
-        draw_circle(ui, area, pointer, radius);
-        let input = ui.input(|input| {
-            let is_down = input.pointer.primary_down() || input.pointer.middle_down();
-            let is_down = is_down && area.contains(pointer);
-            is_down.then(|| input.modifiers.shift || input.pointer.middle_down())
-        });
-        let removes = input?;
+    ) -> Id {
         let frame = ui.ctx().cumulative_frame_nr();
         let stroke = stroke.unwrap_or_else(|| Id::unique(("brush", frame)));
         let mode = if removes { Mode::Remove } else { Mode::Add };
         self.select(Zone::Circle(pointer, radius), mode, Some(stroke));
-        Some(stroke)
+        stroke
     }
 }
 

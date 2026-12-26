@@ -33,11 +33,14 @@ impl Panel for ToolsPanel {
         let mut adding = Adding {
             world: ctx.world,
             extensions: ctx.extensions,
-            commands: ctx.commands,
             session: ctx.session,
             edited,
         };
-        window_below(&button, |ui| adding.ui(ui));
+        let mut request = None;
+        window_below(&button, |ui| request = adding.ui(ui));
+        if let Some(request) = request {
+            ctx.commands.request(request);
+        }
         ui.add_space(4.0);
         let work_on = match edited {
             Some(_) => WorkOn::Mesh,

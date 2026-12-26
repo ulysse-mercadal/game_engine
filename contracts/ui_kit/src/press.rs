@@ -1,7 +1,7 @@
-use egui::{Pos2, Response, Ui};
+use egui::{Popup, Pos2, Response, Ui};
 
 /// Whether the button went down on a view, and nothing over it. It may have gone up since, even in
-/// the same frame.
+/// the same frame. While a menu is open, the button only closes it.
 ///
 /// # Arguments
 ///
@@ -10,7 +10,8 @@ use egui::{Pos2, Response, Ui};
 /// * `place` - Where the button went down, on the screen.
 pub fn is_pressed_on(ui: &Ui, view: &Response, place: Pos2) -> bool {
     let Response { id, layer_id, .. } = *view;
-    if !view.rect.contains(place) || ui.ctx().layer_id_at(place) != Some(layer_id) {
+    let is_beside = !view.rect.contains(place) || Popup::is_any_open(ui.ctx());
+    if is_beside || ui.ctx().layer_id_at(place) != Some(layer_id) {
         return false;
     }
     let is_over = |margin: f32| {
