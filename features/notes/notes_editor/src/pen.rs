@@ -5,7 +5,7 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::Vec3;
 use modeling_editor_types::{
-    Cursor, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep,
+    Cursor, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep, sections,
 };
 use scene_editor_types::ToolContext;
 
@@ -37,14 +37,15 @@ enum Next {
 
 impl MeshTool for PenTool {
     fn look(&self) -> MeshToolLook {
-        let look = |id, icon, order| MeshToolLook::new(id, self.name(), icon, order);
+        let look =
+            |id, icon, order| MeshToolLook::new(id, self.name(), icon, &sections::MEASURE, order);
         match self {
             Self::Free => {
                 let key = KeyboardShortcut::new(Modifiers::NONE, Key::D);
-                look("notes.free", Icon::Note, 410).shortcut(key)
+                look("notes.free", Icon::Note, 20).shortcut(key)
             }
-            Self::Straight => look("notes.straight", Icon::NoteLine, 411),
-            Self::Polygon => look("notes.polygon", Icon::NotePolygon, 412),
+            Self::Straight => look("notes.straight", Icon::NoteLine, 21),
+            Self::Polygon => look("notes.polygon", Icon::NotePolygon, 22),
         }
     }
 

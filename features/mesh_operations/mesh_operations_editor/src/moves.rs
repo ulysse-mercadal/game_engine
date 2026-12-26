@@ -5,7 +5,8 @@ use crate::faces::angle;
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers, PointerButton};
-use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
+use editor_api::ui_kit::Icon;
+use modeling_editor_types::{Given, MeshToolLook, OperationEntry, OperationLook, menus, sections};
 
 /// How to show these operations.
 pub fn looks() -> Vec<OperationLook> {
@@ -49,7 +50,14 @@ fn center() -> FieldLook {
 
 fn slide_edges() -> OperationLook {
     let slide = FieldLook::new("slide", "Slide").limits(-1.0, 1.0);
-    let entry = OperationEntry::new("Slide the edges", &menus::EDGE);
+    let tool = MeshToolLook::new(
+        "mesh_operations.slide_edges",
+        "Slide edges",
+        Icon::SlideEdge,
+        &sections::DEFORM,
+        30,
+    );
+    let entry = OperationEntry::new("Slide the edges", &menus::EDGE).held_as(tool);
     OperationLook::new("mesh.slide_edges")
         .field(slide.decimals(3))
         .field(FieldLook::new("is_even", "Evenly"))
@@ -59,7 +67,14 @@ fn slide_edges() -> OperationLook {
 
 fn slide_vertices() -> OperationLook {
     let entry = OperationEntry::new("Slide the vertices", &menus::VERTEX);
-    let entry = entry.shortcut(Modifiers::SHIFT, Key::V);
+    let tool = MeshToolLook::new(
+        "mesh_operations.slide_vertices",
+        "Slide vertices",
+        Icon::SlideVertex,
+        &sections::DEFORM,
+        40,
+    );
+    let entry = entry.shortcut(Modifiers::SHIFT, Key::V).held_as(tool);
     OperationLook::new("mesh.slide_vertices")
         .field(FieldLook::new("slide", "Slide").decimals(3))
         .field(FieldLook::new("direction", "Direction").decimals(3))
@@ -68,7 +83,14 @@ fn slide_vertices() -> OperationLook {
 }
 
 fn offset_loops() -> OperationLook {
-    let entry = OperationEntry::new("Cut on both sides", &menus::EDGE);
+    let tool = MeshToolLook::new(
+        "mesh_operations.offset_loops",
+        "Border",
+        Icon::Border,
+        &sections::CUT,
+        20,
+    );
+    let entry = OperationEntry::new("Cut on both sides", &menus::EDGE).held_as(tool);
     OperationLook::new("mesh.offset_loops")
         .field(part("slide", "Slide").decimals(3))
         .field(FieldLook::new("goes_around", "Go around the ends"))
@@ -106,7 +128,15 @@ fn to_sphere() -> OperationLook {
     let look = OperationLook::new("mesh.to_sphere")
         .field(part("strength", "Strength"))
         .field(center());
-    with_spread(look).entry(adjust("To a sphere").shortcut(keys, Key::S))
+    let tool = MeshToolLook::new(
+        "mesh_operations.to_sphere",
+        "To sphere",
+        Icon::ToSphere,
+        &sections::DEFORM,
+        80,
+    );
+    let entry = adjust("To a sphere").shortcut(keys, Key::S);
+    with_spread(look).entry(entry.held_as(tool))
 }
 
 fn shear() -> OperationLook {
@@ -118,7 +148,14 @@ fn shear() -> OperationLook {
         .field(FieldLook::new("is_vertical", "Vertical"))
         .field(center())
         .field(FieldLook::new("view", "Axes of the view").closed());
-    let entry = adjust("Shear").given("view", Given::View);
+    let tool = MeshToolLook::new(
+        "mesh_operations.shear",
+        "Shear",
+        Icon::Shear,
+        &sections::DEFORM,
+        70,
+    );
+    let entry = adjust("Shear").given("view", Given::View).held_as(tool);
     with_spread(look).entry(entry.shortcut(keys, Key::S))
 }
 
@@ -126,14 +163,28 @@ fn push_pull() -> OperationLook {
     let look = OperationLook::new("mesh.push_pull")
         .field(length("distance", "Distance"))
         .field(center());
-    with_spread(look).entry(adjust("Push or pull"))
+    let tool = MeshToolLook::new(
+        "mesh_operations.push_pull",
+        "Push or pull",
+        Icon::PushPull,
+        &sections::DEFORM,
+        60,
+    );
+    with_spread(look).entry(adjust("Push or pull").held_as(tool))
 }
 
 fn randomize() -> OperationLook {
+    let tool = MeshToolLook::new(
+        "mesh_operations.randomize",
+        "Randomize",
+        Icon::Randomize,
+        &sections::DEFORM,
+        20,
+    );
     OperationLook::new("mesh.randomize")
         .field(length("distance", "Distance"))
         .field(part("evenness", "Evenness"))
         .field(part("along_normals", "Along the normals"))
         .field(FieldLook::new("seed", "Seed"))
-        .entry(adjust("Randomize"))
+        .entry(adjust("Randomize").held_as(tool))
 }

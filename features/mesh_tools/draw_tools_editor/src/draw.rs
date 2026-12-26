@@ -1,22 +1,28 @@
-use crate::shape::Shape;
+use crate::shape::Outline;
 use crate::work_plane::WorkPlane;
+use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, Pos2, Ui};
-use editor_api::ui_kit::tr;
+use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Affine3A, EulerRot, Mat3, Vec3};
-use modeling_editor_types::{AddMesh, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep};
+use modeling_editor_types::{
+    AddMesh, MeshTool, MeshToolContext, MeshToolLook, ShapeToDraw, Sketch, ToolStep, sections,
+};
 use scene_editor_types::{ToolContext, ToolSettings};
 use scene_types::Transform;
 use serde_json::{Value, json};
+use std::sync::Arc;
 
-/// Draws a shape: the user drags its base, then moves the mouse for its height.
-pub struct DrawTool(pub &'static Shape);
+/// Draws the shape that the user chose: they drag its base, then move the mouse for its height.
+pub struct DrawTool;
 
 /// What the user drew. Places are along the axes of the plane.
 #[derive(Resource, Clone, Debug, PartialEq)]
 #[resource(id = "draw_tools.drawn")]
 struct Drawn {
+    shape: ShapeToDraw,
+    outline: Arc<Outline>,
     plane: WorkPlane,
     /// Where they pressed the mouse, on the screen.
     pressed: Pos2,
@@ -37,8 +43,14 @@ struct Extent {
 
 impl MeshTool for DrawTool {
     fn look(&self) -> MeshToolLook {
-        let shape = self.0;
-        MeshToolLook::new(shape.id, shape.label, shape.icon, shape.order)
+        let look = MeshToolLook::new(
+            "draw_tools.shape",
+            "Draw a shape",
+            Icon::Build,
+            &sections::BUILD,
+            0,
+        );
+        look.draws_shapes()
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -48,22 +60,13 @@ impl MeshTool for DrawTool {
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
         let drawn = ctx.tool.session.remove::<Drawn>();
         let Some(mut drawn) = drawn else {
-            let help = tr("Drag the base over a surface or beside it, then move for the height.");
-            ctx.hint(ui, tr(self.0.label), help);
-            let Some(drawn) = ctx
-                .press(ui, false)
-                .and_then(|place| Drawn::start(ctx.tool, place))
-            else {
-                return ToolStep::Waits;
-            };
-            ctx.tool.session.insert(drawn);
-            return ToolStep::Busy;
+            return start(ui, ctx);
         };
         let help = tr(
             "Click to accept, Escape cancels. Shift for equal sides, Alt from the center, Ctrl for the \
              steps.",
         );
-        ctx.hint(ui, tr(self.0.label), help);
+        ctx.hint(ui, tr(drawn.shape.label), help);
         let is_given_up =
             ui.input(|input| input.key_pressed(Key::Escape) || input.pointer.secondary_pressed());
         if is_given_up {
@@ -72,17 +75,22 @@ impl MeshTool for DrawTool {
         let had_height = drawn.height.is_some();
         drawn.follow_mouse(ui, ctx.tool);
         let extent = drawn.extent(ui.input(|input| input.modifiers));
-        self.show(ui, ctx.tool, drawn.plane, extent);
-        let is_accepted = had_height
-            && (ctx.press(ui, true).is_some() || ui.input(|input| input.key_pressed(Key::Enter)));
-        if is_accepted {
-            self.add(ctx, extent.place(drawn.plane));
+        drawn.show(ui, ctx.tool, extent);
+        let has_base = !had_height && ui.input(|input| !input.pointer.primary_down());
+        if has_base && !drawn.has_base(ui) {
             return ToolStep::Done;
         }
-        if !had_height && ui.input(|input| !input.pointer.primary_down()) {
-            if !drawn.has_base(ui) {
-                return ToolStep::Done;
+        let is_accepted = match had_height {
+            true => {
+                ctx.press(ui, true).is_some() || ui.input(|input| input.key_pressed(Key::Enter))
             }
+            false => has_base && drawn.outline.is_flat,
+        };
+        if is_accepted {
+            drawn.add(ctx, extent);
+            return ToolStep::Done;
+        }
+        if has_base {
             drawn.height = Some(0.0);
         }
         ctx.tool.session.insert(drawn);
@@ -90,24 +98,86 @@ impl MeshTool for DrawTool {
     }
 }
 
-impl DrawTool {
-    /// Draws the lines of the shape where it will be.
+/// Waits for the user to press the mouse where the base starts.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - Where the user works.
+fn start(ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
+    let Some(shape) = ctx.tool.session.get::<ShapeToDraw>().cloned() else {
+        return ToolStep::Done;
+    };
+    let help = tr("Drag the base over a surface or beside it, then move for the height.");
+    ctx.hint(ui, tr(shape.label), help);
+    let Some(place) = ctx.press(ui, false) else {
+        return ToolStep::Waits;
+    };
+    match Drawn::start(ctx.tool, shape, place) {
+        Some(drawn) => {
+            ctx.tool.session.insert(drawn);
+            ToolStep::Busy
+        }
+        None => ToolStep::Waits,
+    }
+}
+
+/// Where a shape goes in a mesh, for it to be in the world as it was drawn.
+///
+/// # Arguments
+///
+/// * `object` - Where the object of the mesh is.
+/// * `place` - From the shape to the world.
+fn placement(object: &Affine3A, place: Affine3A) -> Value {
+    let (scale, turn, center) = place.to_scale_rotation_translation();
+    let (z, y, x) = turn.to_euler(EulerRot::ZYX);
+    json!({
+        "center": object.inverse().transform_point3(center),
+        "turn": Vec3::new(x, y, z).map(f32::to_degrees),
+        "scale": scale,
+        "stretch": Mat3::from(object.matrix3),
+    })
+}
+
+impl Drawn {
+    /// Starts a base under the mouse. `None` if the user looks away from the plane, or if the shape cannot
+    /// be drawn.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    /// * `shape` - What to draw.
+    /// * `pointer` - Where the mouse is.
+    fn start(ctx: &mut ToolContext, shape: ShapeToDraw, pointer: Pos2) -> Option<Self> {
+        let outline = Arc::new(Outline::of(ctx.world, &shape)?);
+        let plane = WorkPlane::under(ctx, pointer);
+        let start = plane.hit(&ctx.projection.ray(pointer))?;
+        Some(Self {
+            shape,
+            outline,
+            plane,
+            pressed: pointer,
+            start,
+            end: start,
+            height: None,
+        })
+    }
+
+    /// Draws the edges of the shape where it will be.
     ///
     /// # Arguments
     ///
     /// * `ui` - The view.
     /// * `ctx` - Where the user works.
-    /// * `plane` - The plane of its base.
     /// * `extent` - What it fills.
-    fn show(&self, ui: &Ui, ctx: &ToolContext, plane: WorkPlane, extent: Extent) {
+    fn show(&self, ui: &Ui, ctx: &ToolContext, extent: Extent) {
         let sketch = Sketch::new(ui, ctx, Sketch::DRAWN);
-        let in_world = |point: Vec3| plane.turn * (extent.center + point * extent.size);
-        for line in self.0.outline() {
-            let line: Vec<_> = line.into_iter().map(in_world).collect();
-            sketch.path(&line);
+        let in_world = |point: Vec3| self.plane.turn * (extent.center + point * extent.size);
+        for ends in &self.outline.edges {
+            sketch.line(ends.map(in_world));
         }
         let size = extent.size.to_array().map(|size| format!("{size:.2}"));
-        sketch.text(plane.turn * extent.center, &size.join(" × "));
+        sketch.text(self.plane.turn * extent.center, &size.join(" × "));
     }
 
     /// Adds the shape: to the mesh that the user changes, or as another object.
@@ -115,64 +185,28 @@ impl DrawTool {
     /// # Arguments
     ///
     /// * `ctx` - Where the user works.
-    /// * `place` - From the box of one meter that the shape fills to the world.
-    fn add(&self, ctx: &mut MeshToolContext, place: Affine3A) {
-        match &ctx.edited {
-            Some(edited) => {
-                let action = edited.operate(self.0.kind, placement(&edited.place, place));
-                ctx.tool.commands.act(&action);
+    /// * `extent` - What it fills.
+    fn add(self, ctx: &mut MeshToolContext, extent: Extent) {
+        let to_world = extent.place(self.plane, self.outline.is_flat) * self.outline.to_box;
+        let mut settings = self.shape.settings;
+        if let Some(edited) = &ctx.edited {
+            if let Some(at) = settings.get_mut("at") {
+                *at = placement(&edited.place, to_world);
             }
-            None => {
-                let (scale, rotation, translation) = place.to_scale_rotation_translation();
-                let action = AddMesh {
-                    kind: self.0.kind.to_owned(),
-                    transform: Transform {
-                        translation,
-                        rotation,
-                        scale,
-                    },
-                    ..AddMesh::default()
-                };
-                ctx.tool.commands.act(&action);
-            }
+            let action = edited.operate(self.shape.kind, settings);
+            return ctx.tool.commands.act(&action);
         }
-    }
-}
-
-/// The settings that add a shape to a mesh, for it to be in the world as it was drawn.
-///
-/// # Arguments
-///
-/// * `object` - Where the object of the mesh is.
-/// * `place` - From the box of one meter that the shape fills to the world.
-fn placement(object: &Affine3A, place: Affine3A) -> Value {
-    let (scale, turn, center) = place.to_scale_rotation_translation();
-    let (z, y, x) = turn.to_euler(EulerRot::ZYX);
-    json!({ "at": {
-        "center": object.inverse().transform_point3(center),
-        "turn": Vec3::new(x, y, z).map(f32::to_degrees),
-        "scale": scale,
-        "stretch": Mat3::from(object.matrix3),
-    } })
-}
-
-impl Drawn {
-    /// Starts a base under the mouse. `None` if the user looks away from the plane.
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx` - Where the user works.
-    /// * `pointer` - Where the mouse is.
-    fn start(ctx: &mut ToolContext, pointer: Pos2) -> Option<Self> {
-        let plane = WorkPlane::under(ctx, pointer);
-        let start = plane.hit(&ctx.projection.ray(pointer))?;
-        Some(Self {
-            plane,
-            pressed: pointer,
-            start,
-            end: start,
-            height: None,
-        })
+        let (scale, rotation, translation) = to_world.to_scale_rotation_translation();
+        ctx.tool.commands.act(&AddMesh {
+            kind: self.shape.kind.to_owned(),
+            settings: ActionSettings(settings),
+            transform: Transform {
+                translation,
+                rotation,
+                scale,
+            },
+            ..AddMesh::default()
+        });
     }
 
     /// Whether the user moved the mouse far enough for a base.
@@ -254,17 +288,20 @@ impl Drawn {
 }
 
 impl Extent {
-    /// From the box of one meter that a shape fills to the world. A shape without a height still gets a
-    /// very small one, for its sides to face somewhere.
+    /// From the box of one meter that a shape fills to the world. A shape that the user gave no height still
+    /// gets a very small one, for its sides to face somewhere. A flat one is not made any thinner.
     ///
     /// # Arguments
     ///
     /// * `plane` - The plane that has the axes of the box.
-    fn place(self, plane: WorkPlane) -> Affine3A {
+    /// * `is_flat` - Whether the shape itself has no height.
+    fn place(self, plane: WorkPlane, is_flat: bool) -> Affine3A {
         const THINNEST: f32 = 1e-3;
-        let size = self
-            .size
-            .max(Vec3::splat(self.size.max_element() * THINNEST));
+        let thinnest = Vec3::splat(self.size.max_element() * THINNEST);
+        let mut size = self.size.max(thinnest);
+        if is_flat {
+            size.y = 1.0;
+        }
         Affine3A::from_scale_rotation_translation(size, plane.turn, plane.turn * self.center)
     }
 }
@@ -278,6 +315,16 @@ mod tests {
     #[test]
     fn a_shape_fills_what_the_mouse_went_through() {
         let drawn = Drawn {
+            shape: ShapeToDraw {
+                label: "Shape",
+                kind: "test.shape",
+                settings: Value::Null,
+            },
+            outline: Arc::new(Outline {
+                edges: Vec::new(),
+                to_box: Affine3A::IDENTITY,
+                is_flat: false,
+            }),
             plane: WorkPlane {
                 turn: Quat::IDENTITY,
                 level: 1.0,
@@ -308,7 +355,10 @@ mod tests {
             turn: Quat::IDENTITY,
             level: 0.0,
         };
-        let (size, ..) = extent.place(plane).to_scale_rotation_translation();
-        assert!((size - Vec3::new(2.0, 2e-3, 1.0)).length() < 1e-5);
+        for (is_flat, height) in [(false, 2e-3), (true, 1.0)] {
+            let place = extent.place(plane, is_flat);
+            let (size, ..) = place.to_scale_rotation_translation();
+            assert!((size - Vec3::new(2.0, height, 1.0)).length() < 1e-5);
+        }
     }
 }

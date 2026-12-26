@@ -1,38 +1,138 @@
-//! The tools that plugins bring to the view, and the one that the user holds.
+//! The tools of the view, and the one that the user holds.
 
 use crate::keys;
+use crate::operations::{Choice, choices};
+use crate::own_tool::OwnTool;
 use crate::pick::Picker;
 use crate::state::{Edited, Modeling};
-use editor_api::egui::{Align, Frame, Key, Layout, Rect, Ui, UiBuilder, pos2, vec2};
-use editor_api::ui_kit::{Theme, tool_toggle, tr};
+use editor_api::WorldView;
+use editor_api::egui::{Key, KeyboardShortcut, Rect, Ui};
+use editor_api::ui_kit::{Theme, tr};
 use engine_api::{Extensions, ResourceMap};
 use modeling_editor_types::{
     HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, ToolStep, WorkOn,
 };
-use scene_editor_types::ToolContext;
+use scene_editor_types::{ToolContext, view_hint};
 
-/// Between the buttons at the top of the view and those of the tools.
-const SPACE: f32 = 8.0;
-/// The height of what tells how to use a tool, at the bottom of the view.
-const HINT: f32 = 50.0;
+/// A tool that the user can hold.
+#[derive(Clone)]
+pub struct Tool {
+    pub look: MeshToolLook,
+    kind: Kind,
+}
 
-/// The tools for what the user changes, in order.
+/// What a tool does.
+#[derive(Clone)]
+enum Kind {
+    Own(OwnTool),
+    /// A [`MeshTool`](modeling_editor_types::MeshTool) of a plugin.
+    Plugin,
+    Operation(Box<Choice>),
+}
+
+impl Tool {
+    /// The tools for what the user changes, in order.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene, which has the operations.
+    /// * `extensions` - What the plugins bring to the editor.
+    /// * `work_on` - What the user changes.
+    pub fn all(world: WorldView, extensions: &Extensions, work_on: WorkOn) -> Vec<Self> {
+        let own = OwnTool::ALL.into_iter().map(|own| Self {
+            look: own.look(work_on),
+            kind: Kind::Own(own),
+        });
+        let plugins = extensions.get::<MeshTools>();
+        let plugins = plugins.filter_map(|tool| tool.call(|tool| tool.look()));
+        let plugins = plugins.map(|look| Self {
+            look,
+            kind: Kind::Plugin,
+        });
+        let choices = choices(world, extensions).into_iter();
+        let operations = choices.filter_map(|choice| {
+            Some(Self {
+                look: choice.entry.tool.clone()?,
+                kind: Kind::Operation(Box::new(choice)),
+            })
+        });
+        let all = own.chain(plugins).chain(operations);
+        let is_for = |tool: &Self| tool.look.work_on.is_none_or(|only| only == work_on);
+        let mut all: Vec<_> = all.filter(is_for).collect();
+        all.sort_by_key(|tool| (tool.look.section.order, tool.look.order));
+        all
+    }
+
+    /// The keys that do the same as the tool.
+    pub fn shortcuts(&self) -> &[KeyboardShortcut] {
+        match &self.kind {
+            Kind::Operation(choice) => &choice.entry.shortcuts,
+            _ => &self.look.shortcuts,
+        }
+    }
+
+    /// Whether the user holds it.
+    ///
+    /// # Arguments
+    ///
+    /// * `held` - What they hold.
+    pub fn is_held(&self, held: HeldTool) -> bool {
+        match held.id {
+            Some(id) => self.look.id == id,
+            None => matches!(self.kind, Kind::Own(OwnTool::Select)),
+        }
+    }
+
+    /// What the user holds once they choose it. The one that they hold already is let go.
+    ///
+    /// # Arguments
+    ///
+    /// * `held` - What they hold.
+    pub fn chosen(&self, held: HeldTool) -> HeldTool {
+        let is_let_go = self.is_held(held) || self.is_held(HeldTool::default());
+        HeldTool {
+            id: (!is_let_go).then_some(self.look.id),
+            is_for_once: false,
+        }
+    }
+
+    /// Tells how to use a tool that is not from a plugin, which tells it by itself.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `view` - Where the image is.
+    fn hint(&self, ui: &mut Ui, view: Rect) {
+        let help = match &self.kind {
+            Kind::Own(own) => own.help(),
+            Kind::Plugin => None,
+            Kind::Operation(choice) if choice.entry.target.is_some() => {
+                Some("Click an edge, or drag it to change the settings.")
+            }
+            Kind::Operation(_) => Some("Drag to change what is selected. Click to select."),
+        };
+        if let Some(help) = help {
+            view_hint(ui, view, tr(self.look.label), tr(help), Theme::of(ui).muted);
+        }
+    }
+}
+
+/// Changes the tool that the user holds.
 ///
 /// # Arguments
 ///
 /// * `extensions` - What the plugins bring to the editor.
-/// * `work_on` - What the user changes.
-fn looks(extensions: &Extensions, work_on: WorkOn) -> Vec<MeshToolLook> {
-    let tools = extensions.get::<MeshTools>();
-    let looks = tools.filter_map(|tool| tool.call(|tool| tool.look()));
-    let looks = looks.filter(|look| look.work_on.is_none_or(|only| only == work_on));
-    let mut looks: Vec<_> = looks.collect();
-    looks.sort_by_key(|look| look.order);
-    looks
+/// * `session` - What has the tool.
+/// * `new` - The new one.
+pub fn hold(extensions: &Extensions, session: &mut ResourceMap, new: HeldTool) {
+    let old = *session.get_or_default::<HeldTool>();
+    if new.id != old.id {
+        leave(extensions, session, old);
+    }
+    session.insert(new);
 }
 
-/// Shows the tools at the left of the view, and does what the one that the user holds does. Returns
-/// `None` if they hold none.
+/// Does what the tool that the user holds does.
 ///
 /// # Arguments
 ///
@@ -47,123 +147,76 @@ pub fn use_tools(
     state: &mut Modeling,
     edited: Option<&Edited>,
     is_over: bool,
-) -> Option<ToolStep> {
+) -> ToolStep {
     let work_on = match edited {
         Some(_) => WorkOn::Mesh,
         None => WorkOn::Objects,
     };
-    let looks = looks(ctx.extensions, work_on);
-    let old = *ctx.session.get_or_default::<HeldTool>();
-    let mut held = old;
+    let tools = Tool::all(ctx.world, ctx.extensions, work_on);
+    let mut held = *ctx.session.get_or_default::<HeldTool>();
     if !state.is_tool_busy {
-        let top = state.bar_bottom.max(ctx.view.rect.top()) + SPACE;
-        held = choose(ui, ctx, &looks, old, is_over, top);
+        held = by_key(ui, ctx, &tools, held, is_over);
     }
-    if !looks.iter().any(|look| Some(look.id) == held.id) {
+    let tool = tools.iter().find(|tool| tool.is_held(held));
+    if tool.is_none() {
         held = HeldTool::default();
     }
-    if state.places_cursor && held.id == old.id {
-        held = HeldTool::default();
+    hold(ctx.extensions, ctx.session, held);
+    state.own_tool = OwnTool::Select;
+    state.held_operation = None;
+    match tool.map(|tool| &tool.kind) {
+        Some(Kind::Own(own)) => state.own_tool = *own,
+        Some(Kind::Operation(choice)) => state.held_operation = Some((**choice).clone()),
+        Some(Kind::Plugin) | None => {}
     }
-    state.places_cursor &= held.id.is_none();
-    if held.id != old.id {
-        leave(ctx.extensions, ctx.session, old);
+    if let Some(tool) = tool {
+        tool.hint(ui, ctx.view.rect);
     }
     let step = held
         .id
         .and_then(|id| run(ui, ctx, state, edited, id, is_over));
-    state.is_tool_busy = step == Some(ToolStep::Busy);
-    let is_left = step == Some(ToolStep::Done) && held.is_for_once;
-    let is_stopped =
-        step == Some(ToolStep::Waits) && is_over && keys::is_key_pressed(ui, Key::Escape);
+    let step = step.unwrap_or(ToolStep::Waits);
+    state.is_tool_busy = step == ToolStep::Busy;
+    let is_left = step == ToolStep::Done && held.is_for_once;
+    let is_stopped = step == ToolStep::Waits && is_over && keys::is_key_pressed(ui, Key::Escape);
     if is_left || is_stopped {
-        leave(ctx.extensions, ctx.session, held);
-        held = HeldTool::default();
+        hold(ctx.extensions, ctx.session, HeldTool::default());
     }
-    let mut held_looks = looks.iter().filter(|look| Some(look.id) == held.id);
-    state.has_tool = held_looks.any(|look| !look.selects);
-    ctx.session.insert(held);
+    let is_held = !(is_left || is_stopped);
+    state.has_tool = is_held && tool.is_some_and(|tool| !tool.look.selects);
     step
 }
 
-/// The tool that the user holds once they clicked a button or pressed a key.
+/// The tool that the user holds once they pressed a key.
 ///
 /// # Arguments
 ///
 /// * `ui` - The view.
 /// * `ctx` - Where the user works.
-/// * `looks` - The tools.
+/// * `tools` - The tools.
 /// * `held` - The one that they hold.
 /// * `is_over` - Whether the keys are for the view.
-/// * `top` - Where the buttons start on the screen.
-fn choose(
-    ui: &mut Ui,
+fn by_key(
+    ui: &Ui,
     ctx: &mut ToolContext,
-    looks: &[MeshToolLook],
+    tools: &[Tool],
     held: HeldTool,
     is_over: bool,
-    top: f32,
 ) -> HeldTool {
-    let mut place = ctx.view.rect;
-    place.min = pos2(place.left() + 10.0, top);
-    place.max.y -= HINT;
-    let clicked = buttons(ui, place, looks, held);
-    if clicked.is_some() {
-        return HeldTool {
-            id: clicked.filter(|id| held.id != Some(*id)),
-            is_for_once: false,
-        };
+    if !is_over {
+        return held;
     }
-    for shortcut in looks
-        .iter()
-        .flat_map(|look| &look.shortcuts)
-        .filter(|_| is_over)
-    {
+    for shortcut in tools.iter().flat_map(|tool| &tool.look.shortcuts) {
         ctx.commands.hold_shortcut(*shortcut);
     }
-    let mut looks = looks.iter();
-    match looks.find(|look| is_over && keys::is_pressed(ui, &look.shortcuts)) {
+    let mut looks = tools.iter().map(|tool| &tool.look);
+    match looks.find(|look| keys::is_pressed(ui, &look.shortcuts)) {
         Some(look) => HeldTool {
             id: Some(look.id),
             is_for_once: true,
         },
         None => held,
     }
-}
-
-/// A column with a button for each tool, or several in a small view. Returns the one that the user clicks.
-///
-/// # Arguments
-///
-/// * `ui` - The view.
-/// * `place` - Where they can go.
-/// * `looks` - The tools.
-/// * `held` - The one that the user holds.
-fn buttons(
-    ui: &mut Ui,
-    place: Rect,
-    looks: &[MeshToolLook],
-    held: HeldTool,
-) -> Option<&'static str> {
-    let layout = Layout::top_down(Align::Min).with_main_wrap(true);
-    let mut column = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
-    let mut clicked = None;
-    let frame = Frame::new().fill(Theme::of(ui).panel).corner_radius(8);
-    frame.inner_margin(2).show(&mut column, |ui| {
-        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-        for look in looks {
-            let name = tr(look.label);
-            let help = match keys::name(ui, &look.shortcuts) {
-                keys if keys.is_empty() => name.to_owned(),
-                keys => format!("{name} ({keys})"),
-            };
-            let button = tool_toggle(ui, look.icon, name, held.id == Some(look.id));
-            if button.on_hover_text(help).clicked() {
-                clicked = Some(look.id);
-            }
-        }
-    });
-    clicked
 }
 
 /// Lets the tool that the user holds follow the mouse. `None` if its plugin is gone.

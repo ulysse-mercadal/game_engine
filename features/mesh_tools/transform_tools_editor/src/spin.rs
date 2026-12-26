@@ -2,7 +2,7 @@ use crate::handle::{Handle, Shape, along, color_of, on_screen, ring, use_handles
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Icon, tr};
 use modeling_editor_types::{
-    Cursor, MeshTool, MeshToolContext, MeshToolLook, StartMotion, ToolStep, WorkOn,
+    Cursor, MeshTool, MeshToolContext, MeshToolLook, StartMotion, ToolStep, WorkOn, sections,
 };
 
 /// Circles around the cursor, that extrude the selection several times around an axis.
@@ -10,7 +10,13 @@ pub struct SpinTool;
 
 impl MeshTool for SpinTool {
     fn look(&self) -> MeshToolLook {
-        let look = MeshToolLook::new("transform_tools.spin", "Spin", Icon::Spin, 310);
+        let look = MeshToolLook::new(
+            "transform_tools.spin",
+            "Spin",
+            Icon::Spin,
+            &sections::BUILD,
+            50,
+        );
         look.only_on(WorkOn::Mesh).selects()
     }
 

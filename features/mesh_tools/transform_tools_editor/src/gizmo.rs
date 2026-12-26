@@ -5,17 +5,55 @@ use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
-    HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Sketch, StartMotion, ToolStep,
+    HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Sketch, StartMotion, ToolStep, sections,
 };
 use scene_editor_types::ToolSettings;
 
-/// Handles that move, turn and resize what is selected, all at once.
-pub struct GizmoTool;
+/// Handles that move, turn or resize what is selected.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum GizmoTool {
+    Move,
+    Rotate,
+    Resize,
+    /// All of them at once.
+    All,
+}
+
+impl GizmoTool {
+    /// The operation of its handles. `None` for all of them.
+    fn operation(self) -> Option<&'static str> {
+        match self {
+            Self::Move => Some("mesh.move"),
+            Self::Rotate => Some("mesh.rotate"),
+            Self::Resize => Some("mesh.resize"),
+            Self::All => None,
+        }
+    }
+
+    /// How to use it, in English.
+    fn help(self) -> &'static str {
+        match self {
+            Self::Move => "Drag an arrow to move along an axis, or the center to go anywhere.",
+            Self::Rotate => {
+                "Drag a circle to turn around an axis, or the large one to turn in the view."
+            }
+            Self::Resize => {
+                "Drag a point to resize along an axis, or the center to resize everything."
+            }
+            Self::All => "Arrows move, circles turn, points resize along an axis.",
+        }
+    }
+}
 
 impl MeshTool for GizmoTool {
     fn look(&self) -> MeshToolLook {
-        let look = MeshToolLook::new("transform_tools.gizmo", "All in one", Icon::Transform, 20);
-        look.selects()
+        let (id, label, icon, order) = match self {
+            Self::Move => ("transform_tools.move", "Move", Icon::Move, 10),
+            Self::Rotate => ("transform_tools.rotate", "Rotate", Icon::Rotate, 20),
+            Self::Resize => ("transform_tools.resize", "Resize", Icon::Scale, 30),
+            Self::All => ("transform_tools.gizmo", "All in one", Icon::Transform, 50),
+        };
+        MeshToolLook::new(id, label, icon, &sections::TRANSFORM, order).selects()
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -23,8 +61,7 @@ impl MeshTool for GizmoTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let help = tr("Arrows move, circles turn, points resize along an axis.");
-        ctx.hint(ui, tr("All in one"), help);
+        ctx.hint(ui, tr(self.look().label), tr(self.help()));
         let is_local = ctx.tool.session.get_or_default::<ToolSettings>().is_local;
         let Some(selected) = Selected::of(ctx) else {
             return ToolStep::Waits;
@@ -40,7 +77,7 @@ impl MeshTool for GizmoTool {
             is_local,
             grows_local: is_local || ctx.edited.is_none(),
         };
-        use_handles(ui, ctx, &gizmo.handles())
+        use_handles(ui, ctx, &gizmo.handles_of(self.operation()))
     }
 }
 
@@ -59,6 +96,22 @@ struct Gizmo {
 }
 
 impl Gizmo {
+    /// The handles of an operation, or every one.
+    ///
+    /// # Arguments
+    ///
+    /// * `operation` - The operation. `None` for every one.
+    fn handles_of(&self, operation: Option<&str>) -> Vec<Handle> {
+        let mut handles = self.handles();
+        if let Some(operation) = operation {
+            handles.retain(|handle| handle.motion.operation == operation);
+        }
+        if operation == Some("mesh.resize") {
+            handles.push(self.handle("mesh.resize", Shape::Dot(self.center), None));
+        }
+        handles
+    }
+
     /// Every handle, those that are the hardest to press at the end.
     fn handles(&self) -> Vec<Handle> {
         /// The radius of the circles, on the screen.
@@ -174,6 +227,9 @@ mod tests {
             grows_local: false,
         };
         assert_eq!(gizmo.handles().len(), 14);
+        let count = |operation| gizmo.handles_of(Some(operation)).len();
+        let counts = ["mesh.move", "mesh.rotate", "mesh.resize"].map(count);
+        assert_eq!(counts, [7, 4, 4]);
         gizmo.eye = Vec3::Z;
         assert_eq!(gizmo.handles().len(), 10);
     }

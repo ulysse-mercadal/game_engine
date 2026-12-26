@@ -3,12 +3,8 @@
   "Click to accept, Escape cancels. Shift for equal sides, Alt from the center, Ctrl for the steps.": "Cliquez pour valider, Échap annule. Maj pour des côtés égaux, Alt depuis le centre, Ctrl pour les pas.",
   "Click to add a face to the border, drag a vertex to move it, Shift removes.": "Cliquez pour ajouter une face au bord, tirez un sommet pour le déplacer, Maj supprime.",
   "Drag the base over a surface or beside it, then move for the height.": "Tracez la base sur une surface ou à côté, puis bougez la souris pour la hauteur.",
-  "Draw a cone": "Tracer un cône",
-  "Draw a cube": "Tracer un cube",
-  "Draw a cylinder": "Tracer un cylindre",
-  "Draw a round cube": "Tracer un cube arrondi",
-  "Draw a sphere": "Tracer une sphère",
-  "Draw an icosphere": "Tracer une icosphère",
+  "Draw a shape": "Tracer une forme",
   "Faces": "Faces",
+  "Free faces": "Faces libres",
   "Vertices": "Sommets"
 }

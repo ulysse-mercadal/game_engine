@@ -24,9 +24,7 @@ impl EditorPlugin for DrawToolsEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
-        for shape in &shape::SHAPES {
-            registrar.provide::<MeshTools>(Box::new(DrawTool(shape)));
-        }
+        registrar.provide::<MeshTools>(Box::new(DrawTool));
         registrar.provide::<MeshTools>(Box::new(BuildTool));
     }
 }

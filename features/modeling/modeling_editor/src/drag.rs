@@ -101,6 +101,38 @@ impl Drag {
         self
     }
 
+    /// The same operation, for a tool that the user drags: it ends when they release the mouse. One that needs
+    /// an edge takes the one where they pressed. `None` if there is none.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    /// * `cage` - What finds the edges under the mouse.
+    /// * `sees_through` - Whether what is behind the mesh can be chosen.
+    /// * `pressed` - Where the user pressed the mouse.
+    pub fn held_from(
+        mut self,
+        ctx: &mut ToolContext,
+        cage: &mut Cage,
+        sees_through: bool,
+        pressed: Pos2,
+    ) -> Option<Self> {
+        if let Aim::Choosing { setting, .. } = self.aim {
+            let picker = Picker::new(cage, &self.edited, ctx.projection, sees_through);
+            let edge = picker.at(Domain::Edge, pressed)?;
+            set(&mut self.start, setting, edge.into());
+            self.motion.restart(self.edited.edge_center(edge));
+            self.aim = Aim::Chosen;
+            self.update(ctx, self.motion.still_gesture(ctx.projection), true);
+        }
+        let asked = StartMotion {
+            operation: self.choice.look.id(),
+            center: None,
+            limit: None,
+        };
+        Some(self.held_by(&asked))
+    }
+
     /// Follows the mouse. Returns what goes on, until the user accepts it or gives up. What
     /// cannot be done now cannot be accepted. It also ends when something else changes the
     /// mesh, such as an undo.

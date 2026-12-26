@@ -27,7 +27,7 @@ impl ToolbarPart for EditModes {
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
         let main = ctx.selection.main();
-        let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
+        let state = ctx.session.remove::<Modeling>().unwrap_or_default();
         let edited = state.edited(ctx.world, main);
         if let Some(main) = main.filter(|main| objects::can_edit(ctx.world, *main)) {
             let name = tr("Edit the mesh");
@@ -39,11 +39,6 @@ impl ToolbarPart for EditModes {
         }
         if edited.is_some() {
             elements(ui, ctx, &state);
-        }
-        let cursor = tool_toggle(ui, Icon::Gizmo, tr("3D cursor"), state.places_cursor);
-        let help = tr("3D cursor: click to place it, or Shift and a right click");
-        if cursor.on_hover_text(help).clicked() {
-            state.places_cursor = !state.places_cursor;
         }
         ctx.session.insert(state);
         let settings = ctx.session.get_or_default::<ToolSettings>();

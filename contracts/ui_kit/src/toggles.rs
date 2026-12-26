@@ -1,6 +1,6 @@
-use crate::paint::{outline, pill, strong};
-use crate::{Theme, size};
-use egui::{Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use crate::paint::{line_text, outline, pill, strong};
+use crate::{Theme, semibold, size};
+use egui::{Align2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 const LETTERS: [&str; 3] = ["X", "Y", "Z"];
 
@@ -53,6 +53,46 @@ pub fn axis_toggles(ui: &mut Ui, name: &str, is_on: [Option<bool>; 3]) -> Option
             ui.painter().rect_filled(dash, 0.0, color);
         }
         if response.clicked() {
+            clicked = Some(index);
+        }
+    }
+    clicked
+}
+
+/// A few names side by side, one of which is chosen. Returns another one that was clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where they are drawn.
+/// * `name` - What is chosen.
+/// * `current` - The place of the one that is chosen now.
+/// * `all` - The names, in the language of the user.
+pub fn segments(ui: &mut Ui, name: &str, current: usize, all: &[&str]) -> Option<usize> {
+    let theme = Theme::of(ui);
+    let (_, area) = ui.allocate_space(vec2(ui.available_width(), size::FIELD));
+    pill(ui, area, theme.field);
+    let width = area.width() / all.len() as f32;
+    let mut clicked = None;
+    for (index, label) in all.iter().enumerate() {
+        let left = area.left() + width * index as f32;
+        let part = Rect::from_min_size(pos2(left, area.top()), vec2(width, area.height()));
+        let id = ui.scope_id().with(("segment", name, index));
+        let response = ui.interact(part, id, Sense::click());
+        let is_on = index == current;
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_on, *label));
+        if is_on {
+            pill(ui, part.shrink(2.0), theme.gauge);
+        }
+        if response.has_focus() {
+            outline(ui, part, theme.focus());
+        }
+        let color = match is_on || response.hovered() {
+            true => theme.text,
+            false => theme.secondary,
+        };
+        let font = semibold(11.0);
+        line_text(ui, part, label, font, color, Align2::CENTER_CENTER);
+        if response.clicked() && !is_on {
             clicked = Some(index);
         }
     }
