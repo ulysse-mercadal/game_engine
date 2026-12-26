@@ -10,6 +10,7 @@ mod origin;
 mod reset;
 mod separate;
 mod shade;
+mod shading_choice;
 mod targets;
 
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
@@ -38,6 +39,7 @@ impl EditorPlugin for ObjectToolsEditor {
         apply::register(registrar);
         reset::register(registrar);
         shade::register(registrar);
+        shading_choice::register(registrar);
         convert::register(registrar);
         modifiers::register(registrar);
     }

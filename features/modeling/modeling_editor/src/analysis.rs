@@ -1,11 +1,11 @@
 //! What the user looks for in the mesh that they edit, such as faces that cross. It is found in the background,
 //! again each time the mesh changes.
 
-use crate::state::Edited;
+use crate::state::{Edited, Modeling};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh};
-use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, caption, choice, tr, tr_with, window_below};
+use editor_api::egui::{Id, Ui};
+use editor_api::ui_kit::{Block, Entry, Icon, caption, tr, tr_with};
 use editor_api::{
     Action, ActionContext, ActionError, ActionKind, ActionLook, ActionSettings, PanelContext,
     Prepared, WorldView,
@@ -16,13 +16,13 @@ use glam::{Affine3A, Mat3A};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{CheckLook, CheckLooks, MODELING, MeshToChange};
 use modeling_types::{Findings, MeshCheckKind, MeshChecks};
-use scene_editor_types::{ToolContext, ViewButton, view_menu_button};
+use scene_editor_types::{ToolContext, ViewBox, ViewDisplay};
 use scene_types::GlobalTransform;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const LABEL: &str = "Analysis";
+const LABEL: &str = "Flaw to show";
 
 /// What the user looks for. It is in the session.
 #[derive(Resource, Default)]
@@ -426,10 +426,21 @@ pub fn check_action() -> ActionLook<CheckMesh> {
     ActionLook::new("Check the mesh")
 }
 
-/// Opens the window where the user chooses what to look for.
-pub struct AnalysisButton;
+/// The check that the user sees, with how to show it. `None` for none.
+///
+/// # Arguments
+///
+/// * `ctx` - Where the checks are.
+fn shown(ctx: &PanelContext) -> Option<CheckLook> {
+    let shown = ctx.session.get::<Analysis>()?.shown.as_deref()?;
+    let looks = looks(ctx.world, ctx.extensions);
+    looks.into_iter().find(|look| look.id() == shown)
+}
 
-impl ViewButton for AnalysisButton {
+/// The list of what to look for, in the list of what is drawn over the scene.
+pub struct AnalysisEntry;
+
+impl ViewDisplay for AnalysisEntry {
     fn order(&self) -> i32 {
         20
     }
@@ -439,54 +450,74 @@ impl ViewButton for AnalysisButton {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let looks = looks(ctx.world, ctx.extensions);
-        let analysis = ctx.session.get_or_default::<Analysis>();
-        let shown = analysis.shown.as_deref();
-        let shown = looks.iter().find(|look| shown == Some(look.id()));
-        let label = tr(shown.map_or(LABEL, |look| look.label));
-        let button = view_menu_button(ui, Icon::Warning, label, tr(LABEL));
-        window_below(&button, |ui| window(ui, ctx, &looks, shown));
+        let shown = shown(ctx);
+        let value = tr(shown.as_ref().map_or("None", |look| look.label));
+        let shown = shown.as_ref().map(CheckLook::id);
+        Entry::new(tr(LABEL)).value(value).show_menu(ui, |ui| {
+            if Entry::new(tr("None"))
+                .checked(shown.is_none())
+                .show(ui)
+                .clicked()
+            {
+                show(ctx, None, ActionSettings::default());
+            }
+            for look in looks(ctx.world, ctx.extensions) {
+                let entry = Entry::new(tr(look.label)).checked(shown == Some(look.id()));
+                if entry.show(ui).clicked() {
+                    show(ctx, Some(look.id()), ActionSettings::default());
+                }
+            }
+        });
     }
 }
 
-/// The list of the checks, then the settings of the one that is shown and what it found.
+/// Changes what the user sees.
 ///
 /// # Arguments
 ///
-/// * `ui` - The window.
-/// * `ctx` - What the button can read and change.
-/// * `looks` - The checks.
-/// * `shown` - The one that is shown.
-fn window(ui: &mut Ui, ctx: &mut PanelContext, looks: &[CheckLook], shown: Option<&CheckLook>) {
-    const WIDTH: f32 = 280.0;
-    ui.set_width(WIDTH);
-    let names = looks.iter().map(|look| tr(look.label));
-    let names: Vec<_> = [tr("No analysis")].into_iter().chain(names).collect();
-    let current = tr(shown.map_or("No analysis", |look| look.label));
-    if let Some(chosen) = choice(ui, tr("What to look for"), Some(current), &names) {
-        let chosen = chosen.checked_sub(1).map(|index| looks[index].id());
-        ctx.commands.act(&ShowCheck {
-            kind: chosen.map(str::to_owned),
-            settings: ActionSettings::default(),
+/// * `ctx` - What makes the change.
+/// * `kind` - The check. `None` for none.
+/// * `settings` - Its new settings.
+fn show(ctx: &mut PanelContext, kind: Option<&str>, settings: ActionSettings) {
+    ctx.commands.act(&ShowCheck {
+        kind: kind.map(str::to_owned),
+        settings,
+    });
+}
+
+/// The box over the view with the settings of the check, and what it found.
+pub struct AnalysisBox;
+
+impl ViewBox for AnalysisBox {
+    fn workspace(&self) -> Option<&str> {
+        Some(MODELING)
+    }
+
+    fn is_shown(&self, ctx: &PanelContext) -> bool {
+        let state = ctx.session.get::<Modeling>();
+        let edited = state.and_then(|state| state.edited(ctx.world, ctx.selection.main()));
+        edited.is_some() && shown(ctx).is_some()
+    }
+
+    fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let Some(look) = shown(ctx) else {
+            return;
+        };
+        let block = Block::new(Id::unique("analysis"), Icon::Warning, tr(look.label));
+        block.show(ui, |ui| {
+            caption(ui, tr(look.help));
+            settings(ui, ctx, &look);
+            caption(ui, &summary(ctx.session.get_or_default::<Analysis>()));
         });
     }
-    let Some(look) = shown else {
-        return caption(
-            ui,
-            tr("What is wrong in the mesh gets a color in the view."),
-        );
-    };
-    caption(ui, tr(look.help));
-    settings(ui, ctx, look);
-    caption(ui, &summary(ctx.session.get_or_default::<Analysis>()));
 }
 
 /// The settings of a check.
 ///
 /// # Arguments
 ///
-/// * `ui` - The window.
-/// * `ctx` - What the button can read and change.
+/// * `ui` - The box.
+/// * `ctx` - What the box can read and change.
 /// * `look` - The check.
 fn settings(ui: &mut Ui, ctx: &mut PanelContext, look: &CheckLook) {
     let Some(descriptor) = descriptor(ctx.world, look.id()) else {
@@ -499,10 +530,7 @@ fn settings(ui: &mut Ui, ctx: &mut PanelContext, look: &CheckLook) {
         look: Some(&look.settings),
     };
     if edit_value(ui, ctx, &mut settings, about).is_some() {
-        ctx.commands.act(&ShowCheck {
-            kind: Some(look.id().to_owned()),
-            settings: ActionSettings(settings),
-        });
+        show(ctx, Some(look.id()), ActionSettings(settings));
     }
 }
 

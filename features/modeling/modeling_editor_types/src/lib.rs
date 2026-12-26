@@ -10,6 +10,7 @@ mod kept;
 mod last;
 mod lesson;
 mod menu_action;
+mod menu_head;
 mod mesh;
 mod mesh_tool;
 mod modifier;
@@ -37,6 +38,7 @@ pub use kept::KeptSettings;
 pub use last::LastOperation;
 pub use lesson::{Drawn, Grab, Lesson};
 pub use menu_action::{MenuAction, MenuActions, WorkOn};
+pub use menu_head::{MenuHead, MenuHeads};
 pub use mesh::MeshToChange;
 pub use mesh_tool::{
     Aimed, HeldTool, MeshInView, MeshSight, MeshTool, MeshToolContext, MeshToolLook, MeshTools,
