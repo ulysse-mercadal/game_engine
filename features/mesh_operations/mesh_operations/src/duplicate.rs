@@ -2,7 +2,7 @@ use crate::common::{selected, selected_faces, with_selection};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use engine_api::ecs::Component;
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_types::{Gesture, Operation, OperationError};
 
@@ -26,7 +26,11 @@ impl Operation for Duplicate {
         let mut builder = MeshBuilder::new(mesh);
         builder.copy_all(|position| position);
         let first = builder.vertex_count() as u32;
-        copy_selected(&mut builder, &selection, self.offset);
+        copy_selected(
+            &mut builder,
+            &selection,
+            Affine3A::from_translation(self.offset),
+        );
         let mesh = builder.finish();
         let selection = Selection::of_vertices(&mesh, |vertex| vertex >= first);
         Ok(with_selection(mesh, &selection))
@@ -39,12 +43,12 @@ impl Operation for Duplicate {
 ///
 /// * `builder` - Where to add it.
 /// * `selection` - What to copy.
-/// * `offset` - How far the copy is from what it copies.
-fn copy_selected(builder: &mut MeshBuilder, selection: &Selection, offset: Vec3) {
+/// * `place` - Moves and turns the copy from what it copies.
+pub(crate) fn copy_selected(builder: &mut MeshBuilder, selection: &Selection, place: Affine3A) {
     let mesh = builder.source();
     let mut vertices = vec![0; mesh.count(Domain::Vertex)];
     for vertex in selection.elements(Domain::Vertex) {
-        let place = mesh.position(vertex) + offset;
+        let place = place.transform_point3(mesh.position(vertex));
         vertices[vertex as usize] = builder.vertex(place, Mix::copy(vertex));
     }
     for edge in selection.elements(Domain::Edge) {
@@ -52,7 +56,9 @@ fn copy_selected(builder: &mut MeshBuilder, selection: &Selection, offset: Vec3)
         builder.edge(ends, Mix::copy(edge));
     }
     for face in selection.elements(Domain::Face) {
-        builder.copy_face(face, |vertex| vertices[vertex as usize]);
+        if let Some(copy) = builder.copy_face(face, |vertex| vertices[vertex as usize]) {
+            builder.turn_normals(copy, place.matrix3.into());
+        }
     }
 }
 
@@ -104,7 +110,7 @@ impl Operation for Split {
             }
         }
         let first = builder.vertex_count() as u32;
-        copy_selected(&mut builder, &selection, Vec3::ZERO);
+        copy_selected(&mut builder, &selection, Affine3A::IDENTITY);
         let mesh = builder.finish();
         let selection = Selection::of_vertices(&mesh, |vertex| vertex >= first);
         Ok(with_selection(mesh, &selection))

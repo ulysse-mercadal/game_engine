@@ -3,7 +3,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{Selection, edge_ring, thickness_directions};
+use mesh_tools_types::{Selection, edge_ring, random_direction, random_part, thickness_directions};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::{HashMap, HashSet};
 
@@ -21,6 +21,12 @@ pub struct Subdivide {
     /// How much the new vertices follow a round surface that goes through the old ones: 0 for the flat faces as
     /// they were, 1 for about a ball from a cube. Faces with more than four sides only follow at their border.
     pub smoothness: f32,
+    /// How far the new vertices go at random, 1 for about the distance between them.
+    pub noise: f32,
+    /// From 0, where they go in any direction, to 1, where they go up or down from the surface.
+    pub along_normals: f32,
+    /// Another one gives other directions.
+    pub seed: u32,
 }
 
 impl Default for Subdivide {
@@ -28,6 +34,9 @@ impl Default for Subdivide {
         Self {
             cuts: 1,
             smoothness: 0.0,
+            noise: 0.0,
+            along_normals: 0.0,
+            seed: 0,
         }
     }
 }
@@ -44,11 +53,43 @@ impl Operation for Subdivide {
             if self.smoothness != 0.0 {
                 make_round(builder, self.smoothness);
             }
+            if self.noise != 0.0 {
+                self.add_noise(builder, cuts);
+            }
         })?;
         let edges = [cut.pieces, cut.lines].concat();
         let edges = membership(cut.mesh.count(Domain::Edge), edges);
         let selection = Selection::of_edges(&cut.mesh, |edge| edges[edge as usize]);
         Ok(with_selection(cut.mesh, &selection))
+    }
+}
+
+impl Subdivide {
+    /// Moves the new vertices of a mesh at random.
+    ///
+    /// # Arguments
+    ///
+    /// * `builder` - The mesh, which starts with the vertices of its source.
+    /// * `cuts` - How many times each edge was cut.
+    fn add_noise(&self, builder: &mut MeshBuilder, cuts: u32) {
+        let mesh = builder.source();
+        let normals = thickness_directions(mesh, &Topology::new(mesh), |_| true);
+        let seeds = [0, 1, 2].map(|index| self.seed.wrapping_mul(3).wrapping_add(index));
+        let along_normals = self.along_normals.clamp(0.0, 1.0);
+        for vertex in mesh.count(Domain::Vertex)..builder.vertex_count() {
+            let vertex = vertex as u32;
+            let source = builder.vertex_source(vertex);
+            let normal = source.sum(|old| normals[old].normalize_or_zero());
+            let height = random_part(vertex, seeds[2]) * 2.0 - 1.0;
+            let any = random_direction(vertex, [seeds[0], seeds[1]]) * height;
+            let way = any.lerp(normal.normalize_or_zero() * height, along_normals);
+            let ends = source.parts().map(|(end, _)| mesh.position(end));
+            let ends: Vec<_> = ends.collect();
+            let sizes = ends.iter().map(|end| end.distance(ends[0]));
+            let size = sizes.fold(0.0, f32::max) / (cuts + 1) as f32;
+            let place = builder.position(vertex);
+            builder.set_position(vertex, place + way * size * self.noise);
+        }
     }
 }
 

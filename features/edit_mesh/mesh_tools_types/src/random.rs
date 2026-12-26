@@ -1,3 +1,6 @@
+use glam::{Vec2, Vec3};
+use std::f32::consts::TAU;
+
 /// A number that looks random, always the same for the same element.
 ///
 /// # Arguments
@@ -10,4 +13,27 @@ pub fn random(element: u32, seed: u32) -> u64 {
     let mixed = (mixed ^ mixed >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     let mixed = (mixed ^ mixed >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
     mixed ^ mixed >> 31
+}
+
+/// The same, from 0 to 1.
+///
+/// # Arguments
+///
+/// * `element` - The element.
+/// * `seed` - Another one gives other numbers.
+pub fn random_part(element: u32, seed: u32) -> f32 {
+    (random(element, seed) >> 40) as f32 / (1_u32 << 24) as f32
+}
+
+/// A direction that looks random, always the same for the same element. No direction is more common.
+///
+/// # Arguments
+///
+/// * `element` - The element.
+/// * `seeds` - Those of its two numbers.
+pub fn random_direction(element: u32, seeds: [u32; 2]) -> Vec3 {
+    let [height, turn] = seeds.map(|seed| random_part(element, seed));
+    let height = height * 2.0 - 1.0;
+    let side = Vec2::from_angle(turn * TAU) * (1.0 - height * height).max(0.0).sqrt();
+    Vec3::new(side.x, side.y, height)
 }

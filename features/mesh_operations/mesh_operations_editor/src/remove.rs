@@ -32,7 +32,8 @@ fn delete() -> OperationLook {
 /// `Ctrl+X` dissolves what the user selects.
 fn dissolve() -> OperationLook {
     let mut look = OperationLook::new("mesh.dissolve")
-        .field(FieldLook::new("what", "What to remove").variants(ELEMENTS));
+        .field(FieldLook::new("what", "What to remove").variants(ELEMENTS))
+        .field(FieldLook::new("keeps_vertices", "Keep the vertices"));
     for (label, what, selects) in [
         ("Dissolve the vertices", "Vertices", Domain::Vertex),
         ("Dissolve the edges", "Edges", Domain::Edge),

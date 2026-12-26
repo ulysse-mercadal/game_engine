@@ -136,6 +136,12 @@ fn vertices_are_pushed_and_smoothed() {
     };
     let larger = push.apply(&mesh).unwrap();
     assert_near(larger.position(7), Vec3::splat(2.0));
+    let uneven = PushAlongNormals {
+        is_even: false,
+        ..push
+    };
+    let larger = uneven.apply(&mesh).unwrap();
+    assert_near(larger.position(7), Vec3::splat(1.0 + 1.0 / 3.0_f32.sqrt()));
     let smaller = SmoothVertices::default().apply(&mesh).unwrap();
     assert!(smaller.position(7).length() < mesh.position(7).length());
 }

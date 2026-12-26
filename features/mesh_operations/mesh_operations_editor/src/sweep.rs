@@ -31,6 +31,7 @@ fn spin() -> OperationLook {
     let entry = OperationEntry::new("Make a screw", &menus::EDGE_CUT);
     OperationLook::new("mesh.spin")
         .field(steps())
+        .field(FieldLook::new("copies", "Copies"))
         .field(angle.unit("°").decimals(1))
         .field(FieldLook::new("axis", "Axis").decimals(3))
         .field(length("center", "Center"))

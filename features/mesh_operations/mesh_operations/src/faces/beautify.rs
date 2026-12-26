@@ -4,7 +4,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, newell_normal};
 use engine_api::ecs::Component;
 use glam::Vec3;
-use mesh_tools_types::{angle_between, seen_edges};
+use mesh_tools_types::{CrossedLines, angle_between, seen_edges};
 use modeling_types::{Operation, OperationError};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,7 +31,7 @@ impl Operation for Beautify {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected_faces(mesh)?;
         let topology = Topology::new(mesh);
-        let stays = seen_edges(mesh, &topology);
+        let stays = seen_edges(mesh, &topology, CrossedLines::default());
         let patchwork = Patchwork::new(mesh);
         let is_triangle = |face: u32| selection.faces[face as usize] && mesh.face(face).len() == 3;
         let faces = 0..mesh.count(Domain::Face) as u32;

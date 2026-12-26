@@ -4,7 +4,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
-use mesh_tools_types::{collapse, flatten};
+use mesh_tools_types::{CrossedLines, collapse, flatten};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -70,7 +70,7 @@ impl Modifier for Decimate {
                 let ratio = self.ratio.clamp(0.0, 1.0);
                 collapse(mesh, ratio, self.triangulate, |_| true)
             }
-            Method::Planar => flatten(mesh, self.angle, |_, _| true),
+            Method::Planar => flatten(mesh, self.angle, CrossedLines::default(), |_, _| true),
         })
     }
 }

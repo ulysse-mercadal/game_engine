@@ -448,6 +448,7 @@ fn a_smooth_subdivision_is_round() {
         let operation = Subdivide {
             cuts: 5,
             smoothness,
+            ..Subdivide::default()
         };
         operation.apply(mesh).unwrap()
     };
@@ -481,10 +482,45 @@ fn a_smooth_subdivision_keeps_wires_straight() {
     let operation = Subdivide {
         cuts: 1,
         smoothness: 1.0,
+        ..Subdivide::default()
     };
     let cut = operation.apply(&select_all(mesh)).unwrap();
     let middle = Vec3::new(0.25, 1.0, 0.0);
     assert!(cut.positions().contains(&middle));
+}
+
+/// Nothing opens, and the same seed gives the same shape.
+#[test]
+fn a_subdivision_with_noise_moves_the_new_vertices_only() {
+    let shape = |mesh: &EditMesh, along_normals, seed| {
+        let operation = Subdivide {
+            cuts: 3,
+            noise: 0.5,
+            along_normals,
+            seed,
+            ..Subdivide::default()
+        };
+        operation.apply(mesh).unwrap()
+    };
+    let cube = select_all(cube());
+    let rough = shape(&cube, 0.0, 1);
+    assert_closed(&rough);
+    assert_eq!(rough.positions()[..8], *cube.positions());
+    assert_eq!(rough.positions(), shape(&cube, 0.0, 1).positions());
+    assert_ne!(rough.positions(), shape(&cube, 0.0, 2).positions());
+
+    let ground = select_all(grid(2));
+    let flat = Subdivide {
+        cuts: 3,
+        ..Subdivide::default()
+    };
+    let flat = flat.apply(&ground).unwrap();
+    let hills = shape(&ground, 1.0, 0);
+    let moves = hills.positions().iter().zip(flat.positions());
+    let moves: Vec<_> = moves.map(|(new, old)| *new - *old).collect();
+    assert!(moves.iter().all(|it| it.x.abs() + it.z.abs() < 1e-5));
+    let [down, up] = [f32::min, f32::max].map(|pick| moves.iter().map(|it| it.y).fold(0.0, pick));
+    assert!(down < -0.05 && up > 0.05, "{down} {up}");
 }
 
 #[test]
@@ -535,7 +571,13 @@ fn what_is_selected_is_deleted() {
 /// around another one cannot become a single face, because it would have a hole.
 #[test]
 fn what_is_selected_is_dissolved() {
-    let dissolve = |mesh: &EditMesh, what| Dissolve { what }.apply(mesh);
+    let dissolve = |mesh: &EditMesh, what| {
+        Dissolve {
+            what,
+            ..Dissolve::default()
+        }
+        .apply(mesh)
+    };
     let middle = select_vertices(grid(2), &[4]);
     let one = dissolve(&middle, Elements::Vertices).unwrap();
     assert_eq!(counts(&one), [8, 8, 1]);
@@ -552,6 +594,11 @@ fn what_is_selected_is_dissolved() {
     let back = dissolve(&cut, Elements::Edges).unwrap();
     assert_ball(&back);
     assert_eq!(counts(&back), counts(&cube()));
+    let keeps = Dissolve {
+        what: Elements::Edges,
+        keeps_vertices: true,
+    };
+    assert_eq!(counts(&keeps.apply(&cut).unwrap()), [12, 16, 6]);
     let ring = select_faces(grid(3), &[0, 1, 2, 3, 5, 6, 7, 8]);
     assert!(dissolve(&ring, Elements::Faces).is_err());
 }

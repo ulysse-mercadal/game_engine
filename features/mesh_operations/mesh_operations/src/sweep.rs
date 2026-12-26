@@ -2,13 +2,14 @@
 
 use crate::common::{membership, selected, with_selection};
 use crate::cut::cut_edges;
+use crate::duplicate::copy_selected;
 use crate::extrude::{Extrude, Pulled, pull};
 use crate::patchwork::Patchwork;
 use crate::transform::turn;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, LARGEST, MeshBuilder, Topology};
 use engine_api::ecs::Component;
-use glam::{Mat3, Vec3};
+use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::{Selection, keep_faces, rebuild};
 use modeling_types::{Gesture, Operation, OperationError};
 use std::collections::HashSet;
@@ -58,12 +59,14 @@ impl Operation for ExtrudeRepeat {
     }
 }
 
-/// Extrudes the selection several times around an axis.
+/// Extrudes the selection several times around an axis, or copies it.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.spin")]
 pub struct Spin {
-    /// How many times it is extruded.
+    /// How many times it is extruded or copied.
     pub steps: u32,
+    /// Makes a copy at each step, which nothing links to the others.
+    pub copies: bool,
     /// How far it turns in the end, in radians. The end of a full turn is linked to the start.
     pub angle: f32,
     /// The direction that it turns around.
@@ -81,6 +84,7 @@ impl Default for Spin {
     fn default() -> Self {
         Self {
             steps: 12,
+            copies: false,
             angle: FRAC_PI_2,
             axis: Vec3::Y,
             center: Vec3::ZERO,
@@ -106,23 +110,55 @@ impl Operation for Spin {
         let axis = self.axis.normalize_or(Vec3::Y);
         let steps = self.steps.clamp(1, MOST_STEPS);
         let angle = |step: u32| self.angle * step as f32 / steps as f32;
-        let turns = (0..=steps).map(|step| turn(axis, angle(step), self.stretch));
-        let turns: Vec<_> = turns.collect();
+        let places = (0..=steps).map(|step| {
+            let turn = turn(axis, angle(step), self.stretch);
+            let raised = axis * self.height * angle(step) / TAU;
+            Affine3A::from_mat3_translation(turn, self.center - turn * self.center + raised)
+        });
+        let places: Vec<_> = places.collect();
         let has_height = self.height != 0.0;
         let path = Path {
             steps,
             is_closed: !has_height && steps > 2 && (self.angle.abs() - TAU).abs() < 1e-4,
-            place: |step, place| {
-                let raised = axis * self.height * angle(step) / TAU;
-                self.center + turns[step as usize] * (place - self.center) + raised
-            },
+            place: |step, place| places[step as usize].transform_point3(place),
             stays: |place: Vec3| {
                 let from_axis = (place - self.center).cross(axis);
                 !has_height && from_axis.length() < CLOSE
             },
         };
-        path.sweep(mesh)
+        let last = places.len() - usize::from(path.is_closed);
+        match self.copies {
+            true => copies(mesh, &places[1..last]),
+            false => path.sweep(mesh),
+        }
     }
+}
+
+/// Copies the selection of a mesh. The last copy is selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `places` - What moves and turns each copy.
+///
+/// # Errors
+///
+/// Fails if nothing is selected, or if there would be too many elements.
+fn copies(mesh: &EditMesh, places: &[Affine3A]) -> Result<EditMesh, OperationError> {
+    let selection = selected(mesh)?;
+    let vertices = selection.elements(Domain::Vertex).count();
+    if vertices.saturating_mul(places.len()) > LARGEST {
+        return Err(OperationError::too_large());
+    }
+    let mut builder = MeshBuilder::new(mesh);
+    builder.copy_all(|position| position);
+    for place in places {
+        copy_selected(&mut builder, &selection, *place);
+    }
+    let first = (builder.vertex_count() - vertices) as u32;
+    let mesh = builder.finish();
+    let selection = Selection::of_vertices(&mesh, |vertex| vertex >= first);
+    Ok(with_selection(mesh, &selection))
 }
 
 /// Where a selection goes when it is extruded several times.

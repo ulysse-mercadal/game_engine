@@ -5,7 +5,7 @@ use crate::patchwork;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
-use mesh_tools_types::{Around, Kept, Selection, flatten, hull};
+use mesh_tools_types::{Around, CrossedLines, Kept, Selection, flatten, hull};
 use modeling_types::{Operation, OperationError};
 use std::collections::HashSet;
 
@@ -59,7 +59,12 @@ impl Operation for ConvexHull {
         let new = Selection::of(&wrapped);
         let takes =
             |domain, element: u32| domain == Domain::Edge && new.list(domain)[element as usize];
-        Ok(agreeing_with_faces(flatten(&wrapped, FLAT, takes)))
+        Ok(agreeing_with_faces(flatten(
+            &wrapped,
+            FLAT,
+            CrossedLines::default(),
+            takes,
+        )))
     }
 }
 

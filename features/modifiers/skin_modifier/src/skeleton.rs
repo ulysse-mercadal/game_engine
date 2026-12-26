@@ -1,7 +1,7 @@
 use crate::joint::{Joint, Limb, Ring, across, carried, link};
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, names};
 use glam::Vec3;
-use mesh_tools_types::{flatten, smooth};
+use mesh_tools_types::{CrossedLines, flatten, smooth};
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 
@@ -207,7 +207,7 @@ fn add_tube(builder: &mut MeshBuilder<'_>, ends: [Option<Ring<u32>>; 2]) {
 /// * `branches` - How many faces are in branches. They are the first ones.
 fn joined(skin: &EditMesh, branches: u32) -> EditMesh {
     let topology = Topology::new(skin);
-    flatten(skin, FLAT, |domain, element| {
+    flatten(skin, FLAT, CrossedLines::default(), |domain, element| {
         domain == Domain::Edge && topology.edge_faces(element).all(|face| face < branches)
     })
 }

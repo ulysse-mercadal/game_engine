@@ -6,9 +6,10 @@ use crate::lessons;
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers, PointerButton};
-use editor_api::ui_kit::Icon;
+use editor_api::ui_kit::{Icon, KeyPart};
 use modeling_editor_types::{
-    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, menus, sections,
+    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Switch, menus,
+    sections,
 };
 
 /// How to show these operations.
@@ -51,6 +52,21 @@ fn center() -> FieldLook {
     length("center", "Center")
 }
 
+const EDGE_KEYS: &[Switch] = &[
+    Switch::new(&[KeyPart::Key(Key::E)], "is_even", "Evenly"),
+    Switch::new(
+        &[KeyPart::Key(Key::F)],
+        "is_flipped",
+        "Follow the other side",
+    ),
+];
+
+const VERTEX_KEYS: &[Switch] = &[Switch::new(
+    &[KeyPart::Key(Key::C)],
+    "stays_on_edge",
+    "Stop at the ends",
+)];
+
 fn slide_edges() -> OperationLook {
     let slide = FieldLook::new("slide", "Slide").limits(-1.0, 1.0);
     let tool = MeshToolLook::new(
@@ -64,6 +80,7 @@ fn slide_edges() -> OperationLook {
     let entry = OperationEntry::new("Slide the edges", &menus::EDGE)
         .held_as(tool)
         .handle(MotionHandle::Closest)
+        .switched_by(EDGE_KEYS)
         .by_mouse(&["slide"]);
     OperationLook::new("mesh.slide_edges")
         .field(slide.decimals(3))
@@ -86,6 +103,7 @@ fn slide_vertices() -> OperationLook {
         .shortcut(Modifiers::SHIFT, Key::V)
         .held_as(tool)
         .handle(MotionHandle::Closest)
+        .switched_by(VERTEX_KEYS)
         .by_mouse(&["slide", "direction"]);
     OperationLook::new("mesh.slide_vertices")
         .field(FieldLook::new("slide", "Slide").decimals(3))

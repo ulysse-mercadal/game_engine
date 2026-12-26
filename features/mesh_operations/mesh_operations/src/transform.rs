@@ -389,13 +389,25 @@ impl Operation for Resize {
 }
 
 /// Moves each vertex along the direction that the surface looks to.
-#[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
 #[component(id = "mesh.push_along_normals")]
 pub struct PushAlongNormals {
     /// How far they go, in meters. Below 0, they go inside.
     pub distance: f32,
+    /// Moves the faces by this distance, so corners go farther. Otherwise, it is the vertices.
+    pub is_even: bool,
     /// Changes the other side of the mesh too.
     pub symmetry: Symmetry,
+}
+
+impl Default for PushAlongNormals {
+    fn default() -> Self {
+        Self {
+            distance: 0.0,
+            is_even: true,
+            symmetry: Symmetry::default(),
+        }
+    }
 }
 
 impl Operation for PushAlongNormals {
@@ -412,7 +424,12 @@ impl Operation for PushAlongNormals {
         let mut new = mesh.clone();
         let positions = new.positions_mut();
         for vertex in selection.elements(Domain::Vertex) {
-            positions[vertex as usize] += directions[vertex as usize] * self.distance;
+            let direction = directions[vertex as usize];
+            let direction = match self.is_even {
+                true => direction,
+                false => direction.normalize_or_zero(),
+            };
+            positions[vertex as usize] += direction * self.distance;
         }
         self.symmetry.follow(mesh, &mut new, &selection.vertices);
         Ok(new)

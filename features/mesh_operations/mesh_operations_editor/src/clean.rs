@@ -1,5 +1,6 @@
 //! What repairs a mesh.
 
+use crate::elements::crossed_lines;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{OperationEntry, OperationLook, menus};
 
@@ -62,6 +63,7 @@ fn degenerate() -> OperationLook {
 fn dissolve_flat() -> OperationLook {
     OperationLook::new("mesh.dissolve_flat")
         .field(angle("angle"))
+        .field(crossed_lines())
         .entry(OperationEntry::new("Limited dissolve", &menus::DISSOLVE))
 }
 

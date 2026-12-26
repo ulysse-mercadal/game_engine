@@ -42,3 +42,16 @@ pub fn for_each(look: OperationLook, entry: &OperationEntry) -> OperationLook {
     let entries = entries.map(|(what, selects)| entry.clone().with("what", what).only_for(selects));
     entries.fold(look, OperationLook::entry)
 }
+
+/// The setting `crossed`: what a change of the faces can go across.
+pub fn crossed_lines() -> FieldLook {
+    FieldLook::new("crossed", "Go across")
+        .field(FieldLook::new("seams", "Seams"))
+        .field(FieldLook::new("sharp", "Sharp edges"))
+        .field(FieldLook::new("materials", "Materials"))
+        .field(FieldLook::new(
+            "coordinates",
+            "Texture coordinates and colors",
+        ))
+        .closed()
+}
