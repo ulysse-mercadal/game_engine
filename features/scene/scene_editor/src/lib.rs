@@ -18,7 +18,7 @@ use editor_api::{
 };
 use engine_api::Manifest;
 use hierarchy::Hierarchy;
-use scene_editor_types::{ViewModes, ViewOverlays, ViewTools};
+use scene_editor_types::{ViewButtons, ViewModes, ViewOverlays, ViewTools};
 use scene_types::DRAWN_OBJECTS;
 use tools::ToolButtons;
 use viewport::{GameView, SceneView};
@@ -42,6 +42,7 @@ impl EditorPlugin for SceneEditor {
         registrar.panel("scene.game", Place::Center, GameView);
         registrar.extension_point::<ViewModes>();
         registrar.extension_point::<ViewOverlays>();
+        registrar.extension_point::<ViewButtons>();
         registrar.extension_point::<ViewTools>();
         registrar.provide::<ToolbarParts>(Box::new(ToolButtons));
         registrar.provide::<AssetKinds>(Box::new(SceneFiles));
