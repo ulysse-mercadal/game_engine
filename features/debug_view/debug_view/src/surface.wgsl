@@ -1,21 +1,10 @@
-/// How the numbers of a color look on a screen, as light.
-///
-/// # Arguments
-///
-/// * `color` - The numbers, from 0 to 1.
-fn to_linear(color: vec3f) -> vec3f {
-    let low = color / 12.92;
-    let high = pow((color + 0.055) / 1.055, vec3f(2.4));
-    return select(high, low, color <= vec3f(0.04045));
-}
-
 /// What the material says about a pixel.
 ///
 /// # Arguments
 ///
 /// * `in` - What the triangle gives for the pixel.
 fn point(in: Fragment) -> SurfaceOutput {
-    return surface(SurfaceInput(in.position, unit(in.normal), in.uv));
+    return surface(SurfaceInput(in.position, unit(in.normal), in.uv, in.color));
 }
 
 /// The colors of the material, without any light.

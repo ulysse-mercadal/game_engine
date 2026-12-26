@@ -330,6 +330,30 @@ fn a_malformed_mesh_is_left_out() {
     }
 }
 
+/// The numbers of a file are light, and those of a mesh are for a screen.
+#[test]
+fn a_mesh_has_the_colors_of_its_file() {
+    let mut content = file(4, &[0, 1, 2]);
+    let colors = [[1.0, 0.0, 0.0], [0.5, 0.5, 0.5], [0.0, 1.0, 2.0], [0.0; 3]];
+    let colors = colors.iter().flatten().copied().flat_map(f32::to_le_bytes);
+    let colors: Vec<_> = colors.collect();
+    let uri = BASE64_STANDARD.encode(&colors);
+    let uri = format!("data:application/octet-stream;base64,{uri}");
+    let buffers = content["buffers"].as_array_mut().unwrap();
+    buffers.push(json!({ "uri": uri, "byteLength": 48 }));
+    let views = content["bufferViews"].as_array_mut().unwrap();
+    views.push(json!({ "buffer": 1, "byteLength": 48 }));
+    let accessors = content["accessors"].as_array_mut().unwrap();
+    accessors.push(json!({ "bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC3" }));
+    let attributes = "/meshes/0/primitives/0/attributes";
+    change(&mut content, &format!("{attributes}/COLOR_0"), json!(2));
+    let model = import_json(&content).unwrap();
+    assert!(model.warnings.is_empty());
+    let colors = model.meshes[0].1.vertices().iter().map(|it| it.color);
+    let expected = [[255, 0, 0, 255], [188, 188, 188, 255], [0, 255, 255, 255]];
+    assert!(colors.eq(expected));
+}
+
 #[test]
 fn a_malformed_image_is_left_out() {
     for image in [

@@ -3,13 +3,14 @@ struct Influence {
     weights: vec4f,
 }
 
-/// Three numbers for the position, three for the normal, and two for the image.
-const SIZE: u32 = 8u;
+/// Three numbers for the position, three for the normal, two for the image, and the color. They stay as bits, since those of a
+/// color are not always a number.
+const SIZE: u32 = 9u;
 
-@group(0) @binding(0) var<storage, read> vertices: array<f32>;
+@group(0) @binding(0) var<storage, read> vertices: array<u32>;
 @group(0) @binding(1) var<storage, read> influences: array<Influence>;
 @group(0) @binding(2) var<storage, read> moves: array<mat4x4f>;
-@group(0) @binding(3) var<storage, read_write> bent: array<f32>;
+@group(0) @binding(3) var<storage, read_write> bent: array<u32>;
 
 /// Moves a vertex with the bones that pull it. What nothing pulls stays there.
 @compute @workgroup_size(64)
@@ -41,8 +42,9 @@ fn bend(@builtin(global_invocation_id) id: vec3u) {
     let normal = turn_normal(moved, load(first + 3u));
     store(first, position);
     store(first + 3u, normal);
-    bent[first + 6u] = vertices[first + 6u];
-    bent[first + 7u] = vertices[first + 7u];
+    for (var i = 6u; i < SIZE; i++) {
+        bent[first + i] = vertices[first + i];
+    }
 }
 
 /// Turns a normal, which stays at a right angle even if the matrix stretches. Returns it with a
@@ -68,7 +70,7 @@ fn turn_normal(matrix: mat4x4f, normal: vec3f) -> vec3f {
 ///
 /// * `first` - Index of the first one.
 fn load(first: u32) -> vec3f {
-    return vec3f(vertices[first], vertices[first + 1u], vertices[first + 2u]);
+    return bitcast<vec3f>(vec3u(vertices[first], vertices[first + 1u], vertices[first + 2u]));
 }
 
 /// Writes three numbers of a vertex, once it is moved.
@@ -78,7 +80,8 @@ fn load(first: u32) -> vec3f {
 /// * `first` - Index of the first one.
 /// * `value` - The numbers.
 fn store(first: u32, value: vec3f) {
-    bent[first] = value.x;
-    bent[first + 1u] = value.y;
-    bent[first + 2u] = value.z;
+    let bits = bitcast<vec3u>(value);
+    bent[first] = bits.x;
+    bent[first + 1u] = bits.y;
+    bent[first + 2u] = bits.z;
 }

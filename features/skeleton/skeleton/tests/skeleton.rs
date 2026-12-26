@@ -7,7 +7,7 @@ use engine_api::ecs::{ChildOf, Entity};
 use glam::{Affine3A, Quat, Vec3};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
-use scene_types::{Camera, Hidden, Material, Mesh, MeshInstance, Transform};
+use scene_types::{Camera, Hidden, Material, Mesh, MeshInstance, Transform, Vertex};
 use skeleton_types::{
     Bone, Clip, ClipLayer, ClipPlayer, Influence, Influences, Moves, Rest, Skeleton, SkeletonBone,
     Skin, Track, Values,
@@ -142,13 +142,18 @@ impl Studio {
 
     /// Which thirds of the image have something red: left, middle and right.
     fn seen(&mut self) -> [bool; 3] {
+        let pixels = self.pixels();
+        let row = (SIZE[1] / 2 * SIZE[0]) as usize;
+        [17, 45, 73].map(|x| pixels[(row + x) * 4] > 150)
+    }
+
+    /// The image, with four numbers for each pixel.
+    fn pixels(&mut self) -> Vec<u8> {
         self.renderer
             .render(self.engine.world(), SIZE)
             .expect("the frame is drawn");
         let image = self.renderer.image().unwrap();
-        let pixels = self.gpu.read(&image.texture).unwrap();
-        let row = (SIZE[1] / 2 * SIZE[0]) as usize;
-        [17, 45, 73].map(|x| pixels[(row + x) * 4] > 150)
+        self.gpu.read(&image.texture).unwrap()
     }
 
     /// Moves an entity.
@@ -204,6 +209,30 @@ fn a_mesh_follows_its_bone() {
         studio.place(mesh, Transform::at(Vec3::X * -2.0));
         studio.update(0.0);
         assert_eq!(studio.seen(), LEFT);
+    });
+}
+
+/// All the numbers of a white or of a dark color come through, even those that are not a number for a shader.
+#[test]
+fn a_mesh_keeps_its_colors() {
+    with_every_api(|studio| {
+        let cube = Mesh::cuboid(Vec3::ONE);
+        let colors = [[255; 4], [255, 0, 0, 255], [1, 0, 128, 255], [0; 4]];
+        let vertices = cube.vertices().iter().zip(colors.into_iter().cycle());
+        let vertices = vertices.map(|(vertex, color)| Vertex { color, ..*vertex });
+        let painted = Mesh::new(vertices.collect(), cube.indices().to_vec()).unwrap();
+        {
+            let mut assets = studio.engine.world().resource_mut::<Assets>().unwrap();
+            assets.insert("cube", painted);
+            assets.insert("glowing", Material::default());
+        }
+        studio.update(0.0);
+        let bent = studio.pixels();
+        let mesh = studio.mesh;
+        studio.engine.world_mut().remove::<Skin>(mesh);
+        studio.update(0.0);
+        assert_eq!(bent, studio.pixels());
+        assert!(bent.chunks(4).any(|pixel| pixel[0] > pixel[1] + 20));
     });
 }
 

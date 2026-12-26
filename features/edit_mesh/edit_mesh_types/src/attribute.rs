@@ -44,6 +44,9 @@ pub mod names {
     pub const MASK: &str = ".mask";
     /// Faces, `i32` above zero for those that are in a group: which one, for tools to work on it alone.
     pub const GROUP: &str = ".group";
+    /// Vertices or corners, `Vec4`: a color over the material, as light. The last number says how much it covers the material,
+    /// from 0 to 1, and the others are already multiplied by it: a value of zero leaves the material as it is.
+    pub const COLOR: &str = "color";
     /// The usual name for the first texture coordinates: corners, `Vec2`.
     pub const UV: &str = "uv";
 }

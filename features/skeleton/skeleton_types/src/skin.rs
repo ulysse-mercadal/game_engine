@@ -311,7 +311,7 @@ impl Influences {
             Vertex {
                 position: moved.transform_point3(vertex.position.into()).to_array(),
                 normal: normal.to_array(),
-                uv: vertex.uv,
+                ..*vertex
             }
         });
         Mesh::new(vertices.collect(), mesh.indices().to_vec()).ok()

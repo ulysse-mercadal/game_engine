@@ -15,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 /// Extension of the file, without the dot.
 const FILE_EXTENSION: &str = "meshes";
 const MAGIC: [u8; 8] = *b"READYMSH";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// Bytes before the list of the meshes: the magic, the version, and how many there are.
 const START: usize = 16;
 /// Bytes for each mesh in the list: its key and its length.
@@ -134,6 +134,7 @@ impl ReadyMesh {
             let sizes = [part.material, vertices.len(), indices.len()];
             numbers.integers(sizes.into_iter().map(|size| size as u32));
             numbers.floats(vertices.iter().flat_map(numbers_of));
+            numbers.integers(vertices.iter().map(|it| u32::from_le_bytes(it.color)));
             numbers.integers(indices.iter().copied());
             numbers.integers(part.vertices.iter().copied());
             numbers.integers(part.faces.iter().copied());
@@ -161,7 +162,7 @@ impl ReadyMesh {
     }
 }
 
-/// The numbers of a vertex, in the order of the file.
+/// The numbers of a vertex, in the order of the file, without its color.
 ///
 /// # Arguments
 ///
@@ -182,10 +183,12 @@ fn read_part(numbers: &mut Reader) -> Result<MeshPart, EditMeshError> {
     let sizes = numbers.integers(3)?;
     let [material, vertices, indices] = [0, 1, 2].map(|index: usize| sizes[index] as usize);
     let drawn = numbers.vectors::<8>(vertices)?.into_iter();
-    let drawn = drawn.map(|[x, y, z, right, up, back, u, v]| Vertex {
+    let drawn = drawn.zip(numbers.integers(vertices)?);
+    let drawn = drawn.map(|([x, y, z, right, up, back, u, v], color)| Vertex {
         position: [x, y, z],
         normal: [right, up, back],
         uv: [u, v],
+        color: color.to_le_bytes(),
     });
     let mesh = Mesh::new(drawn.collect(), numbers.integers(indices)?);
     Ok(MeshPart {
@@ -334,16 +337,21 @@ fn read_places(path: &Path) -> Option<BTreeMap<ReadyKey, (u64, u64)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3;
+    use edit_mesh_types::{Domain, names};
+    use glam::{Vec3, Vec4};
 
-    /// A mesh with a single face.
+    /// A mesh with a single face, that is painted.
     ///
     /// # Arguments
     ///
     /// * `x` - Where its first vertex is.
     fn triangle(x: f32) -> EditMesh {
         let positions = [Vec3::ZERO, Vec3::X, Vec3::Y].map(|it| it + Vec3::X * x);
-        EditMesh::new(positions.to_vec(), &[vec![0, 1, 2]], &[]).unwrap()
+        let mut mesh = EditMesh::new(positions.to_vec(), &[vec![0, 1, 2]], &[]).unwrap();
+        let colors = vec![Vec4::ZERO, Vec4::W, Vec4::ONE];
+        mesh.set_values(Domain::Vertex, names::COLOR, colors)
+            .unwrap();
+        mesh
     }
 
     /// The key of [`triangle`] without modifiers.

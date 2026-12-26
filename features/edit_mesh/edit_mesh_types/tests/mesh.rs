@@ -4,8 +4,8 @@ use edit_mesh_types::{
 };
 use engine_api::ecs::World;
 use engine_api::{Assets, Command};
-use glam::{Vec2, Vec3};
-use scene_types::Mesh;
+use glam::{Vec2, Vec3, Vec4};
+use scene_types::{Mesh, Vertex, color_of};
 
 fn cube() -> EditMesh {
     EditMesh::from_triangles(&Mesh::cuboid(Vec3::ONE))
@@ -387,4 +387,48 @@ fn no_texture_coordinates_are_lost_once_joined() {
     };
     assert_eq!(part(&drawn), values);
     assert_eq!(part("other"), vec![Vec2::Y; count]);
+}
+
+/// What covers half of the material with black halves its light.
+#[test]
+fn colors_are_drawn_over_the_material() {
+    let mut mesh = square();
+    let half = Vec4::W / 2.0;
+    let red = Vec4::new(1.0, 0.0, 0.0, 1.0);
+    let colors = vec![Vec4::ZERO, red, half, Vec4::W];
+    let grey = color_of(Vec3::splat(0.5));
+    let drawn = [[255; 3], [255, 0, 0], grey, [0; 3]];
+    for domain in [Domain::Vertex, Domain::Corner] {
+        mesh.remove_values(domain, names::COLOR);
+        mesh.set_values(domain, names::COLOR, colors.clone())
+            .unwrap();
+        let part = mesh.parts().remove(0);
+        for (vertex, source) in part.mesh.vertices().iter().zip(part.vertices) {
+            let [red, green, blue, _] = vertex.color;
+            assert_eq!([red, green, blue], drawn[source as usize]);
+        }
+        mesh.remove_values(domain, names::COLOR);
+    }
+}
+
+/// Two faces can have different colors at the same vertex.
+#[test]
+fn the_colors_of_triangles_are_kept() {
+    let model = Mesh::cuboid(Vec3::ONE);
+    let colors = (0..).zip(model.vertices());
+    let vertices = colors.map(|(index, vertex)| Vertex {
+        color: [index * 10, 0, 255, 255],
+        ..*vertex
+    });
+    let painted = Mesh::new(vertices.collect(), model.indices().to_vec()).unwrap();
+    let mesh = EditMesh::from_triangles(&painted);
+    assert_eq!(mesh.count(Domain::Vertex), 8);
+    let drawn = mesh.parts().remove(0).mesh;
+    let sorted = |mesh: &Mesh| {
+        let mut colors: Vec<_> = mesh.vertices().iter().map(|it| it.color).collect();
+        colors.sort_unstable();
+        colors
+    };
+    assert_eq!(sorted(&drawn), sorted(&painted));
+    assert!(cube().paint().is_none());
 }

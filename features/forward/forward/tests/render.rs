@@ -12,7 +12,7 @@ use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
 use scene_render_types::{Compression, Detail, Occlusion};
 use scene_types::{
     Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, IMAGE_MEMORY, Image, Layer, Material,
-    MaterialImages, Mesh, MeshInstance, Transform, Transparency,
+    MaterialImages, Mesh, MeshInstance, Transform, Transparency, Vertex,
 };
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
@@ -604,6 +604,27 @@ fn a_mesh_can_change_in_place() {
         studio.assets(|assets| assets.insert("cube", moved));
         assert_eq!(edited, studio.render());
         assert_ne!(edited, before);
+    });
+}
+
+#[test]
+fn the_color_of_a_mesh_multiplies_the_one_of_the_material() {
+    with_every_api(|studio| {
+        studio.camera(Vec3::Z * 1.5);
+        studio.material("paint", matte(Vec3::new(0.5, 0.5, 0.0)));
+        studio.object("cube", "paint", Transform::default());
+        let plain = at(&studio.render(), 0.5, 0.5);
+        assert!(plain[0] > 20 && plain[0] == plain[1], "{plain:?}");
+        let cube = Mesh::cuboid(Vec3::ONE);
+        let vertices = cube.vertices().iter().map(|vertex| Vertex {
+            color: [255, 0, 255, 255],
+            ..*vertex
+        });
+        let painted = Mesh::new(vertices.collect(), cube.indices().to_vec()).unwrap();
+        studio.assets(|assets| assets.insert("cube", painted));
+        let [red, green, blue, _] = at(&studio.render(), 0.5, 0.5);
+        assert_eq!([red, green], [plain[0], plain[2]]);
+        assert_eq!(blue, plain[2]);
     });
 }
 
