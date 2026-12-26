@@ -131,11 +131,12 @@ fn marks(mesh: &EditMesh, details: &MeshDetails) -> impl Fn(u32) -> u32 {
 ///
 /// * `mesh` - The mesh.
 /// * `topology` - Its topology.
+/// * `faces` - Where each face looks.
 /// * `vertex` - The vertex.
-fn vertex_normal(mesh: &EditMesh, topology: &Topology, vertex: u32) -> Vec3 {
+fn vertex_normal(mesh: &EditMesh, topology: &Topology, faces: &[Vec3], vertex: u32) -> Vec3 {
     let corners = topology.vertex_corners(vertex).iter();
     let normals = corners.map(|corner| {
-        let normal = mesh.face_normal(topology.corner_face(*corner));
+        let normal = faces[topology.corner_face(*corner) as usize];
         normal * mesh.corner_angle(topology, *corner)
     });
     normals.sum::<Vec3>().normalize_or_zero()
@@ -163,10 +164,12 @@ pub fn normals(mesh: &EditMesh, details: &MeshDetails) -> Vec<[Point; 2]> {
     }
     let topology = Topology::new(mesh);
     if details.vertex_normals {
+        let faces = 0..mesh.count(Domain::Face) as u32;
+        let faces: Vec<_> = faces.map(|face| mesh.face_normal(face)).collect();
         let is_hidden = hidden(mesh, Domain::Vertex);
         let vertices = (0..mesh.count(Domain::Vertex) as u32).filter(|it| !is_hidden(*it));
         vertices.for_each(|vertex| {
-            let normal = vertex_normal(mesh, &topology, vertex);
+            let normal = vertex_normal(mesh, &topology, &faces, vertex);
             add(VERTEX_NORMAL, mesh.position(vertex), normal);
         });
     }
