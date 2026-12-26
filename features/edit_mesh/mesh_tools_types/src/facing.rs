@@ -2,6 +2,7 @@ use edit_mesh_types::{Domain, EditMesh, Topology};
 use glam::Vec3;
 
 /// Which faces must turn for all of them to look outside of their shape. Those that are not looked at do not.
+/// A flat shape has no outside: its faces then look where most of them do.
 ///
 /// # Arguments
 ///
@@ -16,8 +17,7 @@ pub fn faces_to_turn(mesh: &EditMesh, takes: impl Fn(u32) -> bool) -> Vec<bool> 
             continue;
         }
         let part = turned_like(first, mesh, &topology, &takes, &mut turns);
-        let is_turned = |face: &u32| turns[*face as usize] == Some(true);
-        if outward(mesh, &part, is_turned) < 0.0 {
+        if looks_inside(mesh, &part, |face| turns[*face as usize] == Some(true)) {
             for face in part {
                 turns[face as usize] = turns[face as usize].map(|turn| !turn);
             }
@@ -66,27 +66,38 @@ fn turned_like(
     part
 }
 
-/// Above zero if faces look away from the middle of their shape, on the whole.
+/// Whether faces look towards the middle of their shape, on the whole. If they are all in a plane, whether
+/// most of their surface is turned over.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
 /// * `faces` - The faces of the shape.
 /// * `is_turned` - Tells whether each face counts as turned over.
-fn outward(mesh: &EditMesh, faces: &[u32], is_turned: impl Fn(&u32) -> bool) -> f32 {
+fn looks_inside(mesh: &EditMesh, faces: &[u32], is_turned: impl Fn(&u32) -> bool) -> bool {
+    /// The share of the whole below which a sum is only what is lost when numbers are rounded.
+    const NOTHING: f32 = 1e-5;
     let centers = faces.iter().map(|face| mesh.face_center(*face));
     let middle = centers.sum::<Vec3>() / faces.len() as f32;
-    let parts = faces.iter().map(|face| {
+    let [mut outside, mut whole, mut turned] = [0.0; 3];
+    for face in faces {
+        let sign = if is_turned(face) { -1.0 } else { 1.0 };
         let normal = mesh.face_area_normal(*face);
-        let part = normal.dot(mesh.face_center(*face) - middle);
-        if is_turned(face) { -part } else { part }
-    });
-    parts.sum()
+        let from_middle = mesh.face_center(*face) - middle;
+        outside += sign * normal.dot(from_middle);
+        whole += normal.length() * from_middle.length();
+        turned -= sign * normal.length();
+    }
+    match outside.abs() > whole * NOTHING {
+        true => outside < 0.0,
+        false => turned > 0.0,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::{Affine3A, EulerRot, Quat};
 
     /// Two triangles that share an edge but look at opposite sides, and one alone.
     #[test]
@@ -97,5 +108,18 @@ mod tests {
         let turns = faces_to_turn(&mesh, |_| true);
         assert_ne!(turns[0], turns[1]);
         assert_eq!(faces_to_turn(&mesh, |_| false), [false, false]);
+    }
+
+    /// Three squares in a line, where the first one is turned over, however the line is turned.
+    #[test]
+    fn a_flat_shape_looks_where_most_of_it_does() {
+        let points = (0..8).map(|index| Vec3::new((index / 2) as f32, 0.0, (index % 2) as f32));
+        let faces = [vec![0, 2, 3, 1], vec![2, 3, 5, 4], vec![4, 5, 7, 6]];
+        let mesh = EditMesh::new(points.collect(), &faces, &[]).unwrap();
+        for angle in 0..50 {
+            let turn = Quat::from_euler(EulerRot::XYZ, angle as f32, 0.7 * angle as f32, 0.3);
+            let mesh = mesh.placed(Affine3A::from_quat(turn));
+            assert_eq!(faces_to_turn(&mesh, |_| true), [true, false, false]);
+        }
     }
 }
