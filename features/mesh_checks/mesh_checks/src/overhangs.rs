@@ -1,4 +1,4 @@
-use crate::badness;
+use crate::{MARGIN, badness};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh};
@@ -39,8 +39,6 @@ impl Default for Overhangs {
 
 impl MeshCheck for Overhangs {
     fn find(&self, mesh: &EditMesh) -> Result<Findings, OperationError> {
-        /// A chamfer at the limit does not hang, even if it is turned and its angle is rounded.
-        const MARGIN: f32 = 0.01;
         let down = -Vec3::AXES[self.up as usize];
         let faces = 0..mesh.count(Domain::Face) as u32;
         let values = faces.map(|face| {
