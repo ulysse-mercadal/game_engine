@@ -34,6 +34,8 @@ pub use own::{
 };
 pub use ready::{Description, ReadyFile, ReadyKey, ReadyMesh, ReadyMeshes, describe, ready_path};
 pub use recipe::{Recipe, StepResult, steps_of};
-pub use sculpted::{MeshInSculpt, MoveDrawn, SculptLook, SculptObject};
+pub use sculpted::{
+    MeshInSculpt, MoveDrawn, ReplaceSculpture, SculptLook, SculptObject, Sculpture,
+};
 pub use space::ObjectSpace;
 pub use step::ModifierStep;

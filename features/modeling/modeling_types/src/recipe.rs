@@ -32,6 +32,28 @@ impl Recipe {
         })
     }
 
+    /// Reads the one of the mesh that the user sculpts. It has the first modifier that keeps what they do, or none. `None` if
+    /// the mesh of the object is not in memory.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - Where the object is.
+    /// * `object` - An entity with an [`EditableMesh`].
+    pub fn to_sculpt(world: &World, object: Entity) -> Option<Self> {
+        let path = &world.get::<EditableMesh>(object)?.path;
+        let source = world.resource::<Assets>()?;
+        let source = source.get::<StoredMesh>(path)?.0.clone();
+        let extensions = world.resource::<Extensions>()?;
+        let steps = modifiers_of(world, object).into_iter();
+        let mut steps =
+            steps.filter_map(|modifier| ModifierStep::read(world, &extensions, object, modifier));
+        let step = steps.find_map(|step| step.into_sculpted(&source));
+        Some(Self {
+            source,
+            steps: Arc::new(step.into_iter().collect()),
+        })
+    }
+
     /// Whether it gives a mesh that looks the same. Choosing vertices does not change it.
     ///
     /// # Arguments
@@ -70,9 +92,11 @@ impl Recipe {
             &results[..self.same_steps(before).min(results.len())]
         });
         let mut results = known.to_vec();
+        let flat = Arc::new(self.source.without_relief());
         for step in &self.steps[results.len()..] {
             step.remember(last_steps);
-            let result = step.apply(self.last(&results), &self.source);
+            let mesh = last_of(&results).unwrap_or(&flat);
+            let result = step.apply(mesh, &self.source);
             results.push(result.map(Arc::new).map_err(|error| error.to_string()));
         }
         results
@@ -84,8 +108,7 @@ impl Recipe {
     ///
     /// * `results` - What came out of the first modifiers.
     pub fn last<'a>(&'a self, results: &'a [StepResult]) -> &'a Arc<EditMesh> {
-        let mut meshes = results.iter().filter_map(|result| result.as_ref().ok());
-        meshes.next_back().unwrap_or(&self.source)
+        last_of(results).unwrap_or(&self.source)
     }
 
     /// How many steps are the same from the first one.
@@ -112,6 +135,16 @@ impl Debug for Recipe {
             .field("modifiers", &modifiers.collect::<Vec<_>>())
             .finish()
     }
+}
+
+/// The mesh after the last modifier that could be applied. `None` if there is none.
+///
+/// # Arguments
+///
+/// * `results` - What came out of the first modifiers.
+fn last_of(results: &[StepResult]) -> Option<&Arc<EditMesh>> {
+    let mut meshes = results.iter().filter_map(|result| result.as_ref().ok());
+    meshes.next_back()
 }
 
 /// The modifiers of an object that are known and enabled, the first one to apply first.
