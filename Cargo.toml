@@ -120,6 +120,8 @@ lattice_modifier = { path = "features/modifiers/lattice_modifier" }
 lattice_modifier_editor = { path = "features/modifiers/lattice_modifier_editor" }
 mask_modifier = { path = "features/modifiers/mask_modifier" }
 mask_modifier_editor = { path = "features/modifiers/mask_modifier_editor" }
+mesh_cache_modifier = { path = "features/modifiers/mesh_cache_modifier" }
+mesh_cache_modifier_editor = { path = "features/modifiers/mesh_cache_modifier_editor" }
 mesh_deform_modifier = { path = "features/modifiers/mesh_deform_modifier" }
 mesh_deform_modifier_editor = { path = "features/modifiers/mesh_deform_modifier_editor" }
 mirror_modifier = { path = "features/modifiers/mirror_modifier" }
@@ -132,6 +134,8 @@ screw_modifier = { path = "features/modifiers/screw_modifier" }
 screw_modifier_editor = { path = "features/modifiers/screw_modifier_editor" }
 shrinkwrap_modifier = { path = "features/modifiers/shrinkwrap_modifier" }
 shrinkwrap_modifier_editor = { path = "features/modifiers/shrinkwrap_modifier_editor" }
+skin_modifier = { path = "features/modifiers/skin_modifier" }
+skin_modifier_editor = { path = "features/modifiers/skin_modifier_editor" }
 smooth_modifier = { path = "features/modifiers/smooth_modifier" }
 smooth_modifier_editor = { path = "features/modifiers/smooth_modifier_editor" }
 solidify_modifier = { path = "features/modifiers/solidify_modifier" }

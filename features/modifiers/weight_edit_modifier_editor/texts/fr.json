@@ -1,18 +1,12 @@
 {
   "Add from": "Ajouter à partir de",
-  "Constant": "Constante",
   "Edit the weights": "Modifier les poids",
-  "Falloff": "Atténuation",
   "Group of vertices": "Groupe de sommets",
   "How much": "Quantité",
   "Invert": "Inverser",
-  "Linear": "Linéaire",
   "Mask": "Masque",
   "Never": "Jamais",
   "Remove below": "Retirer en dessous de",
-  "Round curve": "Ronde",
-  "Sharp curve": "Pointue",
-  "Smooth curve": "Lisse",
   "Strength": "Force",
   "Weight outside of the group": "Poids hors du groupe",
   "Who is in the group": "Sommets du groupe"

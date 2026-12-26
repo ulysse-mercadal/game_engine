@@ -220,15 +220,11 @@ fn sheets(inside: u8) -> [u8; EDGES] {
             *sheet = edge as u8;
         }
     }
-    for side in 0..6 {
-        for [one, other] in links(side, is_inside) {
-            let [one, other] = [sheets[one], sheets[other]];
-            for sheet in &mut sheets {
-                if *sheet == one.max(other) {
-                    *sheet = one.min(other);
-                }
-            }
-        }
+    let links = (0..6).flat_map(|side| links(side, is_inside));
+    for [one, other] in links {
+        let [one, other] = [sheets[one], sheets[other]];
+        let same = sheets.iter_mut().filter(|sheet| **sheet == one.max(other));
+        same.for_each(|sheet| *sheet = one.min(other));
     }
     sheets
 }
@@ -240,7 +236,7 @@ fn sheets(inside: u8) -> [u8; EDGES] {
 ///
 /// * `side` - The axis that the side looks along, plus three for the high side.
 /// * `is_inside` - Whether a corner is inside.
-fn links(side: usize, is_inside: impl Fn(usize) -> bool) -> Vec<[usize; 2]> {
+fn links(side: usize, is_inside: impl Fn(usize) -> bool + Copy) -> Vec<[usize; 2]> {
     let axis = side % 3;
     let [across, up] = [(axis + 1) % 3, (axis + 2) % 3];
     let base = side / 3 << axis;

@@ -6,7 +6,7 @@ use editor_api::{
 };
 use engine_api::Manifest;
 use modeling_editor_types::{ModifierLook, ModifierLooks};
-use std::f32::consts::PI;
+use std::f64::consts::PI;
 
 const COMPONENT: &str = "modifier.edge_split";
 

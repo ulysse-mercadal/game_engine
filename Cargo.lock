@@ -1898,6 +1898,8 @@ dependencies = [
  "material_editor",
  "material_types",
  "measure_tool_editor",
+ "mesh_cache_modifier",
+ "mesh_cache_modifier_editor",
  "mesh_deform_modifier",
  "mesh_deform_modifier_editor",
  "mesh_operations",
@@ -1957,6 +1959,8 @@ dependencies = [
  "skeleton",
  "skeleton_editor",
  "skeleton_types",
+ "skin_modifier",
+ "skin_modifier_editor",
  "smooth_modifier",
  "smooth_modifier_editor",
  "solidify_modifier",
@@ -3728,6 +3732,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "mesh_cache_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "mesh_cache_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "asset_editor_types",
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
@@ -5929,6 +5956,28 @@ dependencies = [
  "glam",
  "scene_types",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "skin_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "skin_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
