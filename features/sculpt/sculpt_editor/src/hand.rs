@@ -4,6 +4,7 @@ use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, SculptSettings};
 use crate::size::BrushSize;
 use crate::target::Target;
+use crate::texture::{BrushImages, BrushTexture, Found, View, can_follow};
 use crate::trail::{Method, Push, Touch, Trail};
 use editor_api::egui::{Color32, Key, Modifiers, Pos2, Stroke, Ui};
 use editor_api::ui_kit::is_pressed_on;
@@ -34,6 +35,8 @@ pub struct Sculpting {
     is_held: bool,
     /// How hard the user pushes the pen, from 0 to 1. 1 for a mouse.
     pressure: f32,
+    /// How many strokes were started.
+    count: u32,
 }
 
 /// A stroke that goes on.
@@ -86,6 +89,7 @@ pub struct Hand<'a, 'b> {
     pub settings: &'a mut SculptSettings,
     pub sculpting: &'a mut Sculpting,
     pub sculptor: &'a mut Sculptor,
+    pub images: &'a mut BrushImages,
     pub target: &'a Target,
 }
 
@@ -110,6 +114,7 @@ impl Hand<'_, '_> {
         if self.adjust(ui, &kind) {
             return true;
         }
+        self.follow_images();
         let was_held = self.sculpting.is_held;
         self.follow(ui);
         let is_down = ui.input(|input| input.pointer.primary_down());
@@ -134,6 +139,18 @@ impl Hand<'_, '_> {
             self.ctx.commands.preview(moved);
         }
         is_ready
+    }
+
+    /// Reads the images of the brushes that a stroke can start with, for it not to wait.
+    fn follow_images(&mut self) {
+        let kinds = [false, true].map(|is_quick| self.held_kind(is_quick));
+        let images = kinds.into_iter().flatten();
+        let images = images.map(|kind| self.settings.of(&kind).texture.image);
+        let images: Vec<_> = images.collect();
+        self.images.keep(&images);
+        for path in &images {
+            self.images.find(self.ctx.world, path);
+        }
     }
 
     /// Lets the mouse change the size or the strength, after F. Returns whether it does.
@@ -245,6 +262,21 @@ impl Hand<'_, '_> {
                 self.end_stroke();
             }
         }
+        self.start_late(ui);
+    }
+
+    /// Starts a stroke that waited for the image of its brush, even if the mouse does not move.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - What has the mouse.
+    fn start_late(&mut self, ui: &Ui) {
+        let place = ui.input(|input| input.pointer.latest_pos());
+        let Some(place) = place.filter(|_| self.sculpting.waiting.is_some()) else {
+            return;
+        };
+        self.start(ui, place);
+        self.go_to(place);
     }
 
     /// Starts a stroke if the surface is there. With Shift, the brush is the one that smooths, and with Ctrl it does
@@ -267,6 +299,14 @@ impl Hand<'_, '_> {
             return;
         };
         let mut settings = self.settings.of(&kind);
+        let pattern = match self.images.find(self.ctx.world, &settings.texture.image) {
+            Found::Ready(pattern) => Some(pattern),
+            Found::Soon => return ui.ctx().request_repaint(),
+            Found::Nothing | Found::Broken => {
+                settings.texture = BrushTexture::default();
+                None
+            }
+        };
         if kind.reach != Reach::Below {
             settings.trail.method = Method::Spaced;
             settings.trail.jitter = 0.0;
@@ -274,6 +314,7 @@ impl Hand<'_, '_> {
         }
         let method = settings.trail.method;
         settings.pen.radius &= method != Method::Anchored;
+        settings.texture.look.follows &= can_follow(&kind, method);
         let push = self.push(place, &size, settings.pen);
         let mut trail = Trail::new(settings.trail, settings.spacing, push);
         if method == Method::Line {
@@ -293,13 +334,19 @@ impl Hand<'_, '_> {
             let ray = self.ctx.projection.ray(place);
             cursor.center - ray.direction * FAR
         }));
+        action.view = Some(self.view());
+        self.sculpting.count = self.sculpting.count.wrapping_add(1);
+        action.seed = self.sculpting.count;
+        let look = settings.texture.look(&kind);
+        let texture = pattern.map(|pattern| action.laid(pattern, look, &self.target.space));
+        let stroke = match method.is_single() {
+            true => SculptStroke::new_with_return(brush),
+            false => SculptStroke::new(brush),
+        };
         self.sculpting.is_held = true;
         self.sculpting.waiting = None;
         self.sculpting.stroke = Some(Active {
-            stroke: match method.is_single() {
-                true => SculptStroke::new_with_return(brush),
-                false => SculptStroke::new(brush),
-            },
+            stroke: stroke.with_texture(texture),
             reach: kind.reach,
             action,
             trail,
@@ -316,6 +363,17 @@ impl Hand<'_, '_> {
             frame: ui.ctx().cumulative_frame_nr(),
             first_frame: ui.ctx().cumulative_frame_nr(),
         });
+    }
+
+    /// How the user sees the world.
+    fn view(&self) -> View {
+        let projection = self.ctx.projection;
+        View {
+            from: projection.eye().place.translation.into(),
+            ahead: projection.forward(),
+            up: projection.up(),
+            is_flat: projection.eye_place().is_none(),
+        }
     }
 
     /// How the user holds the brush.
@@ -552,6 +610,9 @@ impl Hand<'_, '_> {
         if let Some(mut active) = self.sculpting.stroke.take() {
             let places = active.trail.end(on_screen(active.last));
             self.touch_all(&mut active, &places);
+            if let Some(clay) = self.sculptor.clay() {
+                active.changed.extend(active.stroke.end(&mut clay.surface));
+            }
             self.sculpting.stroke = Some(active);
         }
         self.show();

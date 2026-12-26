@@ -28,6 +28,8 @@ pub struct SculptBrushKind {
     pub passes: u32,
     /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
     pub reads_start: bool,
+    /// Whether it goes where the colors of its texture say, see [`relief`](SculptSample::relief).
+    pub reads_relief: bool,
     /// Whether the user chooses if it [`builds_up`](sculpt_types::SculptBrush::builds_up). The others always do.
     pub can_build_up: bool,
     /// Whether it only does something while it moves.
@@ -130,6 +132,7 @@ impl SculptBrushKind {
             footprint: Footprint::Ball,
             passes: 1,
             reads_start: false,
+            reads_relief: false,
             can_build_up: false,
             needs_motion: false,
             plane_use: PlaneUse::Plane,
