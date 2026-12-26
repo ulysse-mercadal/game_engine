@@ -4,8 +4,8 @@ use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, Wor
 use engine_api::{Assets, Extensions, Task, Tasks};
 use modeling_types::{
     Description, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes, ModifierStep, Modifiers,
-    ReadyFile, ReadyKey, ReadyMesh, Recipe, StackedModifier, StepResult, describe, ready_path,
-    steps_of,
+    ReadyFile, ReadyKey, ReadyMesh, Recipe, SculptLook, StackedModifier, StepResult, describe,
+    ready_path, steps_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -64,6 +64,8 @@ struct Shape {
     /// `None` until something was computed.
     done: Option<Arc<Done>>,
     running: Option<Task<Done>>,
+    /// Whether the meshes of the renderer are not those that were computed anymore.
+    is_stale: bool,
 }
 
 /// A stack once its modifiers are applied.
@@ -246,17 +248,20 @@ impl Shapes {
         let (Some(mut assets), Some(tasks)) = resources else {
             return;
         };
-        let sculpted = world.resource::<MeshInSculpt>();
-        let drawn = sculpted.and_then(|it| it.drawn.clone());
+        let mut sculpted = world.resource_mut::<MeshInSculpt>();
+        let mut unknown = SculptLook::Unknown;
+        let look = sculpted.as_mut().map_or(&mut unknown, |it| &mut it.look);
         for (name, shape) in &mut self.shapes {
-            if let Some(drawn) = drawn.as_ref().filter(|it| shape.is_moved_to(it)) {
-                shape.follow_moves(drawn);
+            if shape.wanted.purpose == Purpose::Sculpt && !shape.follow_sculpture(look) {
+                continue;
             }
-            if let Some(result) = shape.running.as_ref().and_then(Task::take) {
-                shape.running = None;
-                if let Ok(done) = result {
-                    shape.replace(done, &mut assets);
+            let result = shape.running.as_ref().and_then(Task::take);
+            shape.running = shape.running.take().filter(|_| result.is_none());
+            if let Some(Ok(done)) = result {
+                if done.stack.purpose == Purpose::Sculpt {
+                    *look = SculptLook::Mesh(done.modified.mesh.clone());
                 }
+                shape.replace(done, &mut assets);
             }
             let waits = shape.wanted.recipe.waits_for_files();
             if shape.running.is_none() && !waits && !shape.is_up_to_date() {
@@ -326,45 +331,36 @@ impl Shapes {
 impl Shape {
     fn is_up_to_date(&self) -> bool {
         let done = self.done.as_ref();
-        done.is_some_and(|done| done.stack.looks_like(&self.wanted))
+        !self.is_stale && done.is_some_and(|done| done.stack.looks_like(&self.wanted))
     }
 
-    /// Whether what is drawn became the mesh that it should show, without being computed again.
+    /// Keeps what is drawn if it was moved to look like the mesh to show, instead of computing it again. Returns
+    /// whether something else may change what is drawn.
     ///
     /// # Arguments
     ///
-    /// * `drawn` - See [`MeshInSculpt::drawn`].
-    fn is_moved_to(&self, drawn: &Arc<EditMesh>) -> bool {
-        let is_sculpted =
-            |stack: &Stack| stack.purpose == Purpose::Sculpt && stack.recipe.steps.is_empty();
-        let done = self.done.as_ref();
-        done.is_some_and(|done| {
-            is_sculpted(&done.stack) && !Arc::ptr_eq(&done.modified.mesh, drawn)
-        }) && is_sculpted(&self.wanted)
-            && Arc::ptr_eq(&self.wanted.recipe.source, drawn)
-    }
-
-    /// Keeps what is drawn, that was moved to look like another mesh.
-    ///
-    /// # Arguments
-    ///
-    /// * `drawn` - The mesh that it looks like.
-    fn follow_moves(&mut self, drawn: &Arc<EditMesh>) {
-        self.running = None;
-        self.done = self.done.take().map(|done| {
-            let modified = Modified {
-                recipe: self.wanted.recipe.clone(),
-                mesh: drawn.clone(),
-                ..Modified::clone(&done.modified)
-            };
-            Arc::new(Done {
-                stack: self.wanted.clone(),
-                results: Vec::new(),
-                meshes: Vec::new(),
-                instances: done.instances.clone(),
-                modified: Arc::new(modified),
-            })
-        });
+    /// * `look` - What the renderer has.
+    fn follow_sculpture(&mut self, look: &SculptLook) -> bool {
+        let drawn = match look {
+            SculptLook::Moving => return false,
+            SculptLook::Mesh(drawn) => drawn,
+            SculptLook::Unknown => {
+                self.is_stale = true;
+                return true;
+            }
+        };
+        self.is_stale = false;
+        let is_sculpted = |done: &&Arc<Done>| done.stack.purpose == Purpose::Sculpt;
+        let Some(done) = self.done.as_ref().filter(is_sculpted) else {
+            return true;
+        };
+        if !Arc::ptr_eq(&done.modified.mesh, drawn) {
+            self.done = Some(Arc::new(done.moved_to(drawn)));
+        }
+        if self.is_up_to_date() {
+            self.running = None;
+        }
+        true
     }
 
     /// Gives the new meshes to the renderer, and takes back those that are not used anymore.
@@ -381,6 +377,7 @@ impl Shape {
             before.forget(assets, &done.instances);
         }
         self.done = Some(Arc::new(done));
+        self.is_stale = false;
     }
 }
 
@@ -507,6 +504,33 @@ impl Done {
             results,
             meshes,
             instances,
+            modified: Arc::new(modified),
+        }
+    }
+
+    /// The same meshes of the renderer once their vertices moved.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - What they look like. It has no modifier.
+    fn moved_to(&self, mesh: &Arc<EditMesh>) -> Self {
+        let recipe = Recipe {
+            source: mesh.clone(),
+            ..Recipe::default()
+        };
+        let modified = Modified {
+            recipe: recipe.clone(),
+            mesh: mesh.clone(),
+            ..Modified::clone(&self.modified)
+        };
+        Self {
+            stack: Stack {
+                recipe,
+                purpose: Purpose::Sculpt,
+            },
+            results: Vec::new(),
+            meshes: Vec::new(),
+            instances: self.instances.clone(),
             modified: Arc::new(modified),
         }
     }
