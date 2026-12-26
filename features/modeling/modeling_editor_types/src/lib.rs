@@ -35,7 +35,7 @@ pub use gizmo::Gizmo;
 pub use handle::{Handle, Shape, along, color_of, on_screen, ring, use_handles};
 pub use kept::KeptSettings;
 pub use last::LastOperation;
-pub use lesson::{Grab, Lesson};
+pub use lesson::{Drawn, Grab, Lesson};
 pub use menu_action::{MenuAction, MenuActions, WorkOn};
 pub use mesh::MeshToChange;
 pub use mesh_tool::{

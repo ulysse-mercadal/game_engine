@@ -122,9 +122,18 @@ impl Studio {
     }
 
     fn render(&mut self) -> Vec<[u8; 4]> {
+        self.render_in(SIZE)
+    }
+
+    /// Draws an image.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - The width and the height, in pixels.
+    fn render_in(&mut self, size: [u32; 2]) -> Vec<[u8; 4]> {
         let failures = self.engine.update(Duration::ZERO);
         assert!(failures.is_empty(), "{failures:?}");
-        let result = self.renderer.render(self.engine.world(), SIZE);
+        let result = self.renderer.render(self.engine.world(), size);
         result.expect("the frame is drawn");
         let image = self.renderer.image().expect("an image was drawn");
         let pixels = self.gpu.read(&image.texture).expect("the pixels are read");
@@ -1241,6 +1250,92 @@ fn a_part_of_an_image_can_change() {
             assert_eq!(strongest(&image, 0.3, 0.2), 0);
             assert_eq!(strongest(&image, 0.7, 0.8), channel);
         }
+    });
+}
+
+/// How far an image is from a much larger one of the same scene, as the light of both.
+///
+/// # Arguments
+///
+/// * `image` - The image.
+/// * `large` - The other one.
+/// * `times` - How many times larger it is on each side.
+fn distance(image: &[[u8; 4]], large: &[[u8; 4]], times: usize) -> f32 {
+    let light = |pixel: &[u8; 4]| pixel.map(|part| (f32::from(part) / 255.0).powi(2));
+    let width = SIZE[0] as usize;
+    let distances = image.iter().enumerate().map(|(index, pixel)| {
+        let corner = (index / width * width * times + index % width) * times;
+        let rows = (0..times).map(|row| corner + row * width * times);
+        let parts = rows.flat_map(|start| &large[start..start + times]);
+        let sum = parts.fold([0.0; 4], |sum, part| {
+            let part = light(part);
+            std::array::from_fn(|i| sum[i] + part[i])
+        });
+        let count = (times * times) as f32;
+        let differences = light(pixel).into_iter().zip(sum);
+        differences
+            .map(|(a, b)| (a - b / count).powi(2))
+            .sum::<f32>()
+    });
+    distances.sum()
+}
+
+/// An image without stairs is closer to what an image with much smaller pixels shows.
+#[test]
+fn edges_have_no_stairs() {
+    const TIMES: u32 = 8;
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::new(0.0, 0.0, 4.0));
+        studio.material("red", glowing(RED));
+        studio.material("green", glowing(GREEN));
+        let turned = |x: f32, angle: f32| Transform {
+            translation: Vec3::X * x,
+            rotation: Quat::from_rotation_z(angle),
+            ..Transform::default()
+        };
+        studio.object("cube", "red", turned(-0.8, 0.1));
+        studio.object("cube", "green", turned(0.5, 0.6));
+        studio.object("ball", "red", Transform::at(Vec3::new(1.4, 0.5, 0.0)));
+        let mut set = |is_on| {
+            let values = [("smooth_edges", Value::Bool(is_on))];
+            let world = studio.engine.world();
+            studio.renderer.set_parameters(world, values).unwrap();
+            studio.render()
+        };
+        let [smooth, stairs] = [true, false].map(&mut set);
+        let large = studio.render_in(SIZE.map(|side| side * TIMES));
+        let [smooth, stairs] = [&smooth, &stairs].map(|it| distance(it, &large, TIMES as usize));
+        assert!(smooth * 3.0 < stairs, "{smooth} {stairs}");
+    });
+}
+
+/// Even when the light changes along it, and next to something dark.
+#[test]
+fn a_straight_edge_stays_sharp() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 4.0);
+        studio.material("white", matte(Vec3::ONE));
+        let wall = Transform {
+            scale: Vec3::new(20.0, 1.0, 1.0),
+            ..Transform::default()
+        };
+        studio.object("cube", "white", wall);
+        let lamp = PointLight {
+            intensity: PointLight::lumens(8.0),
+            ..PointLight::default()
+        };
+        let place = Transform::at(Vec3::new(-2.0, 0.0, 2.5));
+        studio.engine.world_mut().spawn((lamp, place)).unwrap();
+        let smooth = studio.render();
+        let values = [("smooth_edges", Value::Bool(false))];
+        let world = studio.engine.world();
+        studio.renderer.set_parameters(world, values).unwrap();
+        let sharp = studio.render();
+        let parts = smooth.as_flattened().iter().zip(sharp.as_flattened());
+        let most = parts.map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(most.is_some_and(|most| most < 10), "{most:?}");
     });
 }
 

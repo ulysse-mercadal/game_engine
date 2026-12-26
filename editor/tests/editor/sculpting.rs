@@ -686,3 +686,29 @@ fn a_pen_that_is_pushed_softly_sculpts_less() {
     assert!(soft > 0.0 && hard > soft * 2.0, "{soft}, {hard}");
     assert_eq!(hard, mouse);
 }
+
+#[test]
+fn a_brush_does_the_same_around_an_axis_but_not_along_a_locked_one() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    click(&mut window, "Symétrie");
+    click_box(&mut window, "Verrouiller Y");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let (_, two) = change(&before, &mesh(&window, object));
+    let after = mesh(&window, object);
+    let mut heights = before.positions().iter().zip(after.positions());
+    assert!(heights.all(|(from, to)| from.y == to.y));
+    undo(&mut window);
+    click_box(&mut window, "Répéter Z");
+    let has = |field: &str| {
+        let field = window.query_by_role_and_label(Role::SpinButton, field);
+        field.is_some()
+    };
+    assert!(has("Distance Z") && !has("Distance X"));
+    click_box(&mut window, "Répéter Z");
+    click(&mut window, "Autour d’un axe");
+    write_number(&mut window, "Copies Y", "5");
+    draw_in_a_frame(&mut window, &[&[CENTER]]);
+    let (_, ten) = change(&before, &mesh(&window, object));
+    assert!(ten > two * 2, "{ten}, {two}");
+}

@@ -2,6 +2,7 @@
 
 mod bisect;
 mod knife;
+mod lessons;
 
 use bisect::BisectTool;
 use editor_api::ui_kit::Language;

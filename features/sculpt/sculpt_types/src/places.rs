@@ -36,6 +36,11 @@ impl Bounds {
         })
     }
 
+    /// The lowest and the highest one.
+    pub fn corners(&self) -> [Vec3; 2] {
+        [self.low, self.high]
+    }
+
     /// Whether a part of the box is in a ball.
     ///
     /// # Arguments

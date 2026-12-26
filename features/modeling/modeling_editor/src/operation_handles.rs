@@ -318,7 +318,8 @@ pub fn on_edge(
     })
 }
 
-/// What the mouse gives now to the operation, to read beside it.
+/// What the mouse gives now to the operation, to read beside it. For a size, it is the factor of the
+/// axis that changes the most.
 ///
 /// # Arguments
 ///
@@ -334,6 +335,11 @@ pub fn value(choice: &Choice, settings: &Value) -> Option<String> {
     }
     let numbers = value.as_array()?.iter().map(Value::as_f64);
     let numbers: Vec<f64> = numbers.collect::<Option<_>>()?;
+    if let [x, _, _, _, y, _, _, _, z] = numbers[..] {
+        let factors = [x, y, z].into_iter();
+        let most = factors.max_by(|a, b| (a - 1.0).abs().total_cmp(&(b - 1.0).abs()))?;
+        return Some(readable(most as f32, look));
+    }
     let [x, y, z] = numbers[..] else {
         return None;
     };
