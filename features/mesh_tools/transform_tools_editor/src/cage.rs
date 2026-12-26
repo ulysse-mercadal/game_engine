@@ -38,7 +38,9 @@ impl MeshTool for CageTool {
                 sketch.line(ends.map(|corner| place.transform_point3(corner)));
             }
         }
-        use_handles(ui, ctx, &handles(&place, bounds))
+        let mut handles = handles(&place, bounds);
+        handles.retain(|handle| handle.is_apart(ctx.tool.projection));
+        use_handles(ui, ctx, &handles)
     }
 }
 
