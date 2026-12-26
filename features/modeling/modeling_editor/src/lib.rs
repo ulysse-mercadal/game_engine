@@ -12,6 +12,7 @@ mod handle;
 mod held_tool;
 mod hint;
 mod keys;
+mod last_operation;
 mod menus;
 mod mesh_actions;
 mod modifier_actions;
@@ -20,13 +21,13 @@ mod motion;
 mod object_drag;
 mod object_mode;
 mod objects;
-mod operation_panel;
 mod operations;
 mod outline;
 mod own_tool;
 mod pick;
 mod state;
 mod tool;
+mod tool_panel;
 mod toolbar;
 mod tools_panel;
 mod wires;
@@ -40,20 +41,22 @@ use editor_api::{
 use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
+use last_operation::OperationPanel;
 use modeling_editor_types::{
     MODELING, MenuActions, MeshTools, ModifierBindings, ModifierLooks, OperationLooks,
 };
 use modifiers_panel::ModifiersPanel;
-use operation_panel::OperationPanel;
 use render_api::Pipeline;
 use scene_editor_types::{ViewMarks, ViewOverlay, ViewOverlays, ViewTools};
 use std::sync::Arc;
 use tool::ModelingTool;
+use tool_panel::ToolPanel;
 use toolbar::EditModes;
 use tools_panel::ToolsPanel;
 
 const TOOLS: &str = "modeling.tools";
 const OPERATION: &str = "modeling.operation";
+const TOOL: &str = "modeling.tool";
 const MODIFIERS: &str = "modeling.modifiers";
 
 #[derive(Default)]
@@ -75,6 +78,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.workspace(workspace());
         registrar.workspace_panel(TOOLS, ToolsPanel);
         registrar.workspace_panel(OPERATION, OperationPanel::default());
+        registrar.workspace_panel(TOOL, ToolPanel::default());
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);
         registrar.extension_point::<OperationLooks>();
         registrar.extension_point::<MenuActions>();
@@ -105,9 +109,9 @@ fn workspace() -> Workspace {
         .panel("scene.viewport", Place::Center)
         .panel(TOOLS, Place::Left)
         .panel("scene.hierarchy", Place::Left)
+        .panel(TOOL, Place::Right)
         .panel(MODIFIERS, Place::Right)
         .panel("inspector.entity", Place::Right)
-        .split_panel(OPERATION, Place::Below(MODIFIERS), 0.4)
 }
 
 /// The vertices, the edges and the faces of the mesh that the user edits.

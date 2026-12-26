@@ -17,6 +17,7 @@ mod shape_to_draw;
 mod sketch;
 mod start_motion;
 mod steps;
+mod tool_choices;
 mod tool_section;
 
 pub use actions::MakeMeshEditable;
@@ -28,7 +29,7 @@ pub use menu_action::{MenuAction, MenuActions, WorkOn};
 pub use mesh::MeshToChange;
 pub use mesh_tool::{
     Aimed, HeldTool, MeshInView, MeshSight, MeshTool, MeshToolContext, MeshToolLook, MeshTools,
-    ToolStep,
+    ToolOperation, ToolStep,
 };
 pub use modifier::{ModifierLook, ModifierLooks, fade_field};
 pub use operate::{AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts, new_mesh};
@@ -41,6 +42,7 @@ pub use shape_to_draw::ShapeToDraw;
 pub use sketch::Sketch;
 pub use start_motion::{HeldAxis, StartMotion};
 pub use steps::{InSteps, NewModifier, Steps, Stored, ancestors};
+pub use tool_choices::ToolChoices;
 pub use tool_section::{ToolSection, sections};
 
 /// Id of the workspace.

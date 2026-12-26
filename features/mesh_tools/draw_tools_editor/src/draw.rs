@@ -7,7 +7,8 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Affine3A, EulerRot, Mat3, Vec3};
 use modeling_editor_types::{
-    AddMesh, MeshTool, MeshToolContext, MeshToolLook, ShapeToDraw, Sketch, ToolStep, sections,
+    AddMesh, MeshTool, MeshToolContext, MeshToolLook, ShapeToDraw, Sketch, ToolChoices, ToolStep,
+    sections,
 };
 use scene_editor_types::{ToolContext, ToolSettings};
 use scene_types::Transform;
@@ -105,7 +106,7 @@ impl MeshTool for DrawTool {
 /// * `ui` - The view.
 /// * `ctx` - Where the user works.
 fn start(ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-    let Some(shape) = ctx.tool.session.get::<ShapeToDraw>().cloned() else {
+    let Some(mut shape) = ctx.tool.session.get::<ShapeToDraw>().cloned() else {
         return ToolStep::Done;
     };
     let help = tr(
@@ -115,6 +116,8 @@ fn start(ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
     let Some(place) = ctx.press(ui, false) else {
         return ToolStep::Waits;
     };
+    let choices = ctx.tool.session.get_or_default::<ToolChoices>();
+    choices.fill(shape.kind, &mut shape.settings);
     match Drawn::start(ctx.tool, shape, place) {
         Some(drawn) => {
             ctx.tool.session.insert(drawn);

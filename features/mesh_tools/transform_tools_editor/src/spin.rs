@@ -17,6 +17,7 @@ impl MeshTool for SpinTool {
             &sections::BUILD,
             50,
         );
+        let look = look.does("mesh.spin", &["angle", "axis", "center", "stretch"]);
         look.only_on(WorkOn::Mesh).selects()
     }
 

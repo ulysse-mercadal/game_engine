@@ -62,6 +62,9 @@ pub struct OperationEntry {
     pub again: &'static [&'static str],
     /// The tool that starts the operation where the user drags the mouse, if there is one.
     pub tool: Option<MeshToolLook>,
+    /// The names of the settings that the mouse gives, once the user holds the operation as a tool or draws
+    /// the shape. They are not in the panel of the tool.
+    pub by_mouse: &'static [&'static str],
 }
 
 /// What an operation works on, apart from the selection.
@@ -74,6 +77,17 @@ pub enum Target {
     Vertex(&'static str),
     /// This setting gets the number of the face under the mouse.
     Face(&'static str),
+}
+
+impl Target {
+    /// The kind of the element, and the name of the setting that gets its number.
+    pub fn setting(self) -> (Domain, &'static str) {
+        match self {
+            Self::Edge(name) => (Domain::Edge, name),
+            Self::Vertex(name) => (Domain::Vertex, name),
+            Self::Face(name) => (Domain::Face, name),
+        }
+    }
 }
 
 /// What an operation cannot know from the mesh. An AI gives the setting by itself.
@@ -283,6 +297,7 @@ impl OperationEntry {
             result: None,
             again: &[],
             tool: None,
+            by_mouse: &[],
         }
     }
 
@@ -412,6 +427,17 @@ impl OperationEntry {
     #[must_use]
     pub fn held_as(mut self, look: MeshToolLook) -> Self {
         self.tool = Some(look.only_on(WorkOn::Mesh).selects());
+        self
+    }
+
+    /// See [`by_mouse`](Self::by_mouse).
+    ///
+    /// # Arguments
+    ///
+    /// * `names` - The names of the settings.
+    #[must_use]
+    pub fn by_mouse(mut self, names: &'static [&'static str]) -> Self {
+        self.by_mouse = names;
         self
     }
 
