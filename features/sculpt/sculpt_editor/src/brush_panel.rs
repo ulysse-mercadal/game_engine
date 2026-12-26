@@ -5,7 +5,10 @@ use crate::stroke_panel::{
 };
 use crate::symmetry_panel;
 use crate::target::{Missing, Target};
+use crate::texture::BrushImages;
+use crate::texture_panel;
 use crate::trail::Method;
+use asset_editor_types::FileChoices;
 use editor_api::egui::{Pos2, ScrollArea, Sense, Shape, Stroke, Ui, vec2};
 use editor_api::ui_kit::{
     Block, Button, ButtonKind, Icon, Number, Property, Theme, caption, check_row, choice, number,
@@ -38,6 +41,11 @@ impl Panel for BrushPanel {
         let Some(kind) = settings.kind(ctx.extensions) else {
             return caption(ui, tr("No plugin has a brush."));
         };
+        let image = settings.of(&kind).texture.image;
+        let files = FileChoices::read(ui, ctx, [&*image]);
+        let images = ctx.session.get_or_default::<BrushImages>();
+        let is_broken = images.find(ctx.world, &image).is_broken();
+        let settings = ctx.session.get_or_default::<SculptSettings>();
         ScrollArea::vertical().show(ui, |ui| {
             let id = ui.scope_id();
             let title = tr(kind.label);
@@ -65,6 +73,15 @@ impl Panel for BrushPanel {
                     .closed(&summary)
                     .show(ui, |ui| trail_fields(ui, &kind, own));
             }
+            let own = settings.of_mut(&kind);
+            let summary = texture_panel::summary(&own.texture);
+            let block = Block::new(id.with("texture"), Icon::Texture, tr("Brush texture"));
+            block.closed(&summary).show(ui, |ui| {
+                texture_panel::fields(ui, &kind, &files, own);
+                if is_broken {
+                    caption(ui, tr("The image cannot be read."));
+                }
+            });
             if !kind.own.is_empty() {
                 Block::new(id.with("own"), Icon::Options, tr("Only this brush")).show(ui, |ui| {
                     own_fields(ui, &kind, settings.of_mut(&kind));
