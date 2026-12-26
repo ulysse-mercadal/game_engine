@@ -1935,7 +1935,7 @@ fn a_shared_setting_is_for_the_keys_too() {
     let moved = |vertex: &u32| before.position(*vertex) != after.position(*vertex);
     assert!((0..8).filter(moved).count() > 1);
     no_message(&window);
-||||||| e49ec63
+}
 
 /// The button can go down and up in a single slow frame.
 #[test]
