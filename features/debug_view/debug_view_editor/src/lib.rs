@@ -5,7 +5,7 @@ use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
 use render_api::Pipeline;
-use scene_editor_types::{ViewMode, ViewModes};
+use scene_editor_types::{ViewMode, ViewModeUse, ViewModes};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -31,6 +31,7 @@ impl EditorPlugin for DebugViewEditor {
             let pipeline = Pipeline::from_text(pipeline).expect("the pipeline is valid");
             registrar.provide::<ViewModes>(Box::new(ViewMode {
                 label,
+                usage: ViewModeUse::Check,
                 key: Some(key),
                 pipeline: Arc::new(pipeline),
             }));

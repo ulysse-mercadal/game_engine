@@ -38,22 +38,22 @@ fn dissolve() -> OperationLook {
         ("Dissolve the edges", "Edges", Domain::Edge),
         ("Dissolve the faces", "Faces", Domain::Face),
     ] {
-        let entry = OperationEntry::new(label, &menus::DELETE).with("what", what);
+        let entry = OperationEntry::new(label, &menus::DISSOLVE).with("what", what);
         let key = OperationEntry::hidden(label).with("what", what);
         let key = key.shortcut(Modifiers::COMMAND, Key::X);
         look = look.entry(entry).entry(key.only_for(selects));
     }
-    look.entry(OperationEntry::new("Edge loops", &menus::DELETE).with("what", "Edges"))
+    look
 }
 
 fn hide() -> OperationLook {
-    let entry = |label| OperationEntry::new(label, &menus::MESH);
     let mut look = OperationLook::new("mesh.hide")
         .field(what())
         .field(FieldLook::new("others", "The others"));
     for (what, selects) in BY_ELEMENTS {
-        let hide = entry("Hide").key(Key::H);
-        let others = entry("Hide the others").shortcut(Modifiers::SHIFT, Key::H);
+        let hide = OperationEntry::new("Hide", &menus::MESH).key(Key::H);
+        let others = OperationEntry::new("Hide the others", &menus::MESH_MORE)
+            .shortcut(Modifiers::SHIFT, Key::H);
         look = look.entry(hide.with("what", what).only_for(selects)).entry(
             others
                 .with("what", what)
@@ -65,6 +65,6 @@ fn hide() -> OperationLook {
 }
 
 fn show() -> OperationLook {
-    let entry = OperationEntry::new("Show what is hidden", &menus::MESH);
+    let entry = OperationEntry::new("Show what is hidden", &menus::MESH_MORE);
     OperationLook::new("mesh.show").entry(entry.shortcut(Modifiers::ALT, Key::H))
 }

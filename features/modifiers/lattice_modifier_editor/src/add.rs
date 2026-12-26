@@ -27,7 +27,7 @@ const THINNEST: f32 = 0.01;
 /// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
     registrar.action(ActionLook::<AddCage>::new(LABEL));
-    let line = MenuAction::new(LABEL, &menus::OBJECT, AddCage::default());
+    let line = MenuAction::new(LABEL, &menus::OBJECT_MORE, AddCage::default());
     registrar.provide::<MenuActions>(Box::new(line.only_on(WorkOn::Objects)));
 }
 

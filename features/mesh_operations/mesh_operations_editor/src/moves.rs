@@ -27,13 +27,13 @@ pub fn looks() -> Vec<OperationLook> {
     ]
 }
 
-/// A line of the menu that adjusts, which follows the mouse.
+/// A line of the menu that deforms, which follows the mouse.
 ///
 /// # Arguments
 ///
 /// * `label` - What the user reads.
-fn adjust(label: &'static str) -> OperationEntry {
-    OperationEntry::new(label, &menus::ALIGN).follows_mouse()
+fn deform(label: &'static str) -> OperationEntry {
+    OperationEntry::new(label, &menus::DEFORM).follows_mouse()
 }
 
 /// A part of something, from 0 to 1.
@@ -103,7 +103,7 @@ fn offset_loops() -> OperationLook {
         20,
     )
     .taught_by(lessons::OFFSET_LOOPS);
-    let entry = OperationEntry::new("Cut on both sides", &menus::EDGE)
+    let entry = OperationEntry::new("Cut on both sides", &menus::EDGE_CUT)
         .held_as(tool)
         .handle(MotionHandle::Middle)
         .by_mouse(&["slide"]);
@@ -114,14 +114,14 @@ fn offset_loops() -> OperationLook {
 }
 
 fn extrude_manifold() -> OperationLook {
-    let entry = OperationEntry::new("Extrude without extra edges", &menus::FACE);
+    let entry = OperationEntry::new("Extrude without extra edges", &menus::EXTRUDE);
     OperationLook::new("mesh.extrude_manifold")
         .field(length("offset", "Distance"))
         .entry(entry.only_for(Domain::Face).carries(Carried::Selection))
 }
 
 fn extrude_along_normals() -> OperationLook {
-    let entry = OperationEntry::new("Extrude along the normals", &menus::FACE);
+    let entry = OperationEntry::new("Extrude along the normals", &menus::EXTRUDE);
     OperationLook::new("mesh.extrude_along_normals")
         .field(length("distance", "Distance"))
         .field(FieldLook::new("is_even", "Evenly"))
@@ -129,7 +129,7 @@ fn extrude_along_normals() -> OperationLook {
 }
 
 fn extrude_to() -> OperationLook {
-    let entry = OperationEntry::new("Extrude to the cursor", &menus::MESH);
+    let entry = OperationEntry::new("Extrude to the cursor", &menus::MESH_MORE);
     let to_mouse = OperationEntry::hidden("Extrude to the mouse");
     let to_mouse = to_mouse.clicked_with(PointerButton::Secondary, Modifiers::COMMAND);
     OperationLook::new("mesh.extrude_to")
@@ -152,7 +152,7 @@ fn to_sphere() -> OperationLook {
         80,
     )
     .taught_by(lessons::TO_SPHERE);
-    let entry = adjust("To a sphere").shortcut(keys, Key::S);
+    let entry = deform("To a sphere").shortcut(keys, Key::S);
     with_spread(look).entry(
         entry
             .held_as(tool)
@@ -178,7 +178,7 @@ fn shear() -> OperationLook {
         70,
     )
     .taught_by(lessons::SHEAR);
-    let entry = adjust("Shear")
+    let entry = deform("Shear")
         .given("view", Given::View)
         .held_as(tool)
         .handle(MotionHandle::Middle)
@@ -199,7 +199,7 @@ fn push_pull() -> OperationLook {
     )
     .taught_by(lessons::PUSH_PULL);
     with_spread(look).entry(
-        adjust("Push or pull")
+        deform("Push or pull")
             .held_as(tool)
             .handle(MotionHandle::Size)
             .by_mouse(&["distance", "center"]),
@@ -221,7 +221,7 @@ fn randomize() -> OperationLook {
         .field(part("along_normals", "Along the normals"))
         .field(FieldLook::new("seed", "Seed"))
         .entry(
-            adjust("Randomize")
+            deform("Randomize")
                 .held_as(tool)
                 .handle(MotionHandle::Size)
                 .by_mouse(&["distance"]),

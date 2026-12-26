@@ -1,5 +1,6 @@
 use crate::area::{Area, Mode};
 use crate::drag::Drag;
+use crate::lists::Asked;
 use crate::object_drag::ObjectDrag;
 use crate::operations::Choice;
 use crate::own_tool::OwnTool;
@@ -54,6 +55,8 @@ pub struct Modeling {
     pub grabs: bool,
     /// The button of the mouse that was pressed for the cursor, until it is released.
     pub cursor_button: Option<PointerButton>,
+    /// What the user clicked in a list over the view.
+    pub asked: Option<Asked>,
     /// What to select once an operation is done.
     pub awaited: Option<Awaited>,
     /// Pixels in a point of the screen.
@@ -82,6 +85,7 @@ impl Default for Modeling {
             held_operation: None,
             grabs: false,
             cursor_button: None,
+            asked: None,
             awaited: None,
             scale: 1.0,
         }

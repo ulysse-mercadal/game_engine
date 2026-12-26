@@ -19,6 +19,7 @@ mod last_operation;
 mod lesson;
 mod lesson_example;
 mod lesson_play;
+mod lists;
 mod magnet;
 mod menus;
 mod mesh_actions;
@@ -53,11 +54,14 @@ use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
 use modeling_editor_types::{
-    CheckLooks, MODELING, MenuActions, MeshTools, ModifierBindings, ModifierLooks, OperationLooks,
+    CheckLooks, MODELING, MenuActions, MenuHeads, MeshTools, ModifierBindings, ModifierLooks,
+    OperationLooks,
 };
 use modifiers_panel::ModifiersPanel;
 use render_api::Pipeline;
-use scene_editor_types::{ViewBoxes, ViewButtons, ViewMarks, ViewOverlay, ViewOverlays, ViewTools};
+use scene_editor_types::{
+    ViewBoxes, ViewButtons, ViewDisplays, ViewMarks, ViewOverlay, ViewOverlays, ViewTools,
+};
 use std::sync::Arc;
 use tool::ModelingTool;
 use tool_panel::ToolPanel;
@@ -91,6 +95,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.extension_point::<OperationLooks>();
         registrar.extension_point::<CheckLooks>();
         registrar.extension_point::<MenuActions>();
+        registrar.extension_point::<MenuHeads>();
         registrar.extension_point::<MeshTools>();
         registrar.extension_point::<ModifierLooks>();
         registrar.extension_point::<ModifierBindings>();
@@ -106,10 +111,11 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<ToolbarParts>(Box::new(EditModes));
         registrar.provide::<ToolbarParts>(Box::new(pivot::PivotChoice));
         registrar.provide::<ToolbarParts>(Box::new(magnet::MagnetToggle));
-        registrar.provide::<ViewButtons>(Box::new(display::DisplayButton));
-        registrar.provide::<ViewButtons>(Box::new(analysis::AnalysisButton));
-        registrar.provide::<ViewButtons>(Box::new(display::LessonButton));
+        registrar.provide::<ViewButtons>(Box::new(lists::ActionLists));
+        registrar.provide::<ViewDisplays>(Box::new(display::DisplayEntries));
+        registrar.provide::<ViewDisplays>(Box::new(analysis::AnalysisEntry));
         registrar.provide::<ViewBoxes>(Box::new(last_operation::LastOperationBox));
+        registrar.provide::<ViewBoxes>(Box::new(analysis::AnalysisBox));
         registrar.provide::<ViewBoxes>(Box::new(lesson::LessonBox::default()));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
@@ -139,7 +145,6 @@ fn workspace() -> Workspace {
 fn cage() -> ViewOverlay {
     ViewOverlay {
         label: "Edited mesh",
-        icon: Icon::Vertex,
         pipeline: pipeline(include_str!("cage.json")),
     }
 }

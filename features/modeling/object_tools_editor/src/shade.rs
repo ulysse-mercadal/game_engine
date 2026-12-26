@@ -1,5 +1,4 @@
 use crate::targets::with_mesh;
-use crate::{line, provide};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh, names};
@@ -7,10 +6,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
 use engine_api::ecs::{Component, Entity};
 use mesh_tools_types::sharp_edges;
-use modeling_editor_types::{InSteps, OperationMenu, Steps, menus};
-
-const MENU: OperationMenu =
-    OperationMenu::new("object_tools.shade", "Shade", 50).inside(&menus::OBJECT);
+use modeling_editor_types::{InSteps, Steps};
 
 /// Adds the tool.
 ///
@@ -22,19 +18,6 @@ pub fn register(registrar: &mut EditorRegistrar) {
         .unit("°")
         .limits(0.0, 180.0);
     registrar.action(ActionLook::<ShadeObjects>::new("Shade").field(angle));
-    let lines = [
-        ("Smooth everywhere", Shading::Smooth),
-        ("Smooth by angle", Shading::SmoothByAngle),
-        ("Flat faces", Shading::Flat),
-    ];
-    let lines = lines.map(|(label, shading)| {
-        let action = ShadeObjects {
-            shading,
-            ..ShadeObjects::default()
-        };
-        line(label, &MENU, action)
-    });
-    provide(registrar, lines);
 }
 
 /// How light goes from one face to the next one.
@@ -49,6 +32,27 @@ pub enum Shading {
     SmoothByAngle,
     /// Each face looks flat.
     Flat,
+}
+
+impl Shading {
+    /// How light goes over a mesh. `None` if only some of its faces are smooth.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    pub fn of(mesh: &EditMesh) -> Option<Self> {
+        let marks = |domain, name| {
+            let marks = mesh.values::<bool>(domain, name);
+            marks.map(|marks| (marks.contains(&true), marks.contains(&false)))
+        };
+        let has_sharp = marks(Domain::Edge, names::SHARP).is_some_and(|(is_some, _)| is_some);
+        match marks(Domain::Face, names::SMOOTH) {
+            None | Some((false, _)) => Some(Self::Flat),
+            Some((true, true)) => None,
+            Some((true, false)) if has_sharp => Some(Self::SmoothByAngle),
+            Some((true, false)) => Some(Self::Smooth),
+        }
+    }
 }
 
 /// Changes how light goes over the whole mesh of objects, and of the others that have the same mesh.

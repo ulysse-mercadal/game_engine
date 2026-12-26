@@ -1,7 +1,56 @@
-use editor_api::egui::{Color32, Frame, Margin, Rect, RichText, Ui, UiBuilder, vec2};
+use editor_api::egui::{
+    Align, Color32, Frame, Id, Label, Layout, Margin, Rect, RichText, Ui, UiBuilder, vec2,
+};
 use editor_api::ui_kit::{Theme, semibold};
 
-/// Tells what a tool is doing, at the bottom of the view.
+const MARGIN: f32 = 10.0;
+
+/// The room of what is in the corner of the view, and the pass that drew it.
+#[derive(Clone, Copy)]
+struct Corner {
+    height: f32,
+    pass: u64,
+}
+
+/// Where the view keeps its [`Corner`] between two passes.
+///
+/// # Arguments
+///
+/// * `area` - The whole view.
+fn corner_id(area: Rect) -> Id {
+    let place = [area.left(), area.top()].map(f32::to_bits);
+    Id::unique(("view_corner", place))
+}
+
+/// Writes lines in the bottom left corner of the view, such as how many elements a mesh has.
+///
+/// # Arguments
+///
+/// * `ui` - What draws them.
+/// * `area` - The whole view.
+/// * `text` - The lines. Nothing is drawn without any.
+pub fn view_corner(ui: &mut Ui, area: Rect, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let id = corner_id(area);
+    let frame = Frame::new()
+        .fill(Color32::from_black_alpha(120))
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(8, 4));
+    let layout = Layout::bottom_up(Align::Min);
+    let place = area.shrink(MARGIN);
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
+    let drawn = frame.show(&mut ui, |ui| {
+        let text = RichText::new(text).monospace().size(11.0);
+        ui.add(Label::new(text.color(Color32::WHITE)).selectable(false));
+    });
+    let height = drawn.response.rect.height();
+    let pass = ui.ctx().cumulative_pass_nr();
+    ui.data_mut(|data| data.insert_temp(id, Corner { height, pass }));
+}
+
+/// Tells what a tool is doing, at the bottom of the view and above [what is in the corner](view_corner).
 ///
 /// # Arguments
 ///
@@ -11,9 +60,17 @@ use editor_api::ui_kit::{Theme, semibold};
 /// * `help` - What the user can do next.
 /// * `ink` - The color of `help`, for errors to be seen.
 pub fn view_hint(ui: &mut Ui, area: Rect, text: &str, help: &str, ink: Color32) {
+    const HEIGHT: f32 = 26.0;
+    const GAP: f32 = 6.0;
     let theme = Theme::of(ui);
-    let space = vec2(area.width() - 20.0, 26.0);
-    let place = Rect::from_min_size(area.left_bottom() + vec2(10.0, -36.0), space);
+    let id = corner_id(area);
+    let pass = ui.ctx().cumulative_pass_nr();
+    let corner = ui.data(|data| data.get_temp::<Corner>(id));
+    let corner = corner.filter(|corner| corner.pass + 1 >= pass);
+    let below = MARGIN + corner.map_or(0.0, |corner| corner.height + GAP);
+    let space = vec2(area.width() - 2.0 * MARGIN, HEIGHT);
+    let place = area.left_bottom() + vec2(MARGIN, -below - HEIGHT);
+    let place = Rect::from_min_size(place, space);
     let mut ui = ui.new_child(UiBuilder::new().max_rect(place));
     let frame = Frame::new()
         .fill(theme.panel)
