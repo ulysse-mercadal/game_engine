@@ -160,6 +160,7 @@ impl Bender {
             vertices,
             indices: source.indices.clone(),
             index_count: source.index_count,
+            levels: Arc::default(),
             bounds: Sphere::default(),
             revision: source.origin,
             edits: 0,
@@ -195,6 +196,7 @@ impl Bender {
         shape.mesh = Arc::new(GpuMesh {
             vertices: shape.mesh.vertices.clone(),
             indices: shape.mesh.indices.clone(),
+            levels: shape.mesh.levels.clone(),
             bounds: around(&shape.source.boxes, moves),
             ..*shape.mesh
         });

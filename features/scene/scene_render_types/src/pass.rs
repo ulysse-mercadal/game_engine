@@ -106,8 +106,8 @@ impl MeshPipelines {
         }
     }
 
-    /// Draws some instances of a batch, like [`draw_all`](Self::draw_all). An empty
-    /// mesh is left out, because its buffer cannot be bound.
+    /// Draws some instances of a batch, like [`draw_all`](Self::draw_all), each one with the
+    /// version of the mesh that it shows. An empty mesh is left out, because its buffer cannot be bound.
     ///
     /// # Arguments
     ///
@@ -132,8 +132,11 @@ impl MeshPipelines {
         pass.set_vertex_buffer(0, batch.mesh.vertices.slice(..));
         pass.set_vertex_buffer(1, meshes.instances.slice(..));
         pass.set_index_buffer(batch.mesh.indices.slice(..), IndexFormat::Uint32);
-        counts.add(u64::from(batch.mesh.index_count / 3) * instances.len() as u64);
-        pass.draw_indexed(0..batch.mesh.index_count, 0, instances);
+        for (instances, level) in meshes.by_level(instances) {
+            let triangles = batch.mesh.triangles(level);
+            counts.add((triangles.len() / 3 * instances.len()) as u64);
+            pass.draw_indexed(triangles, 0, instances);
+        }
     }
 
     /// The pipeline for a batch.
