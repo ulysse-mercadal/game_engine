@@ -174,7 +174,7 @@ impl Mesh {
         for row in 0..=rows {
             for column in 0..=columns {
                 let uv = [column as f32 / columns as f32, row as f32 / rows as f32];
-                let normal = on_sphere(uv);
+                let normal = on_sphere([(column % columns) as f32 / columns as f32, uv[1]]);
                 vertices.push(Vertex {
                     position: (normal * radius).to_array(),
                     normal: normal.to_array(),
@@ -220,7 +220,10 @@ impl Mesh {
 /// * `u` - How far around, from 0 to 1.
 /// * `v` - How far from the top to the bottom, from 0 to 1.
 fn on_sphere([u, v]: [f32; 2]) -> Vec3 {
-    let (height, ring) = ((v * PI).cos(), (v * PI).sin());
+    let (height, ring) = match v < 1.0 {
+        true => ((v * PI).cos(), (v * PI).sin()),
+        false => (-1.0, 0.0),
+    };
     let angle = u * 2.0 * PI;
     Vec3::new(ring * angle.sin(), height, ring * angle.cos())
 }

@@ -2,6 +2,7 @@
 
 mod camera;
 mod images;
+mod lightener;
 mod meshes;
 mod mipmaps;
 mod objects;
