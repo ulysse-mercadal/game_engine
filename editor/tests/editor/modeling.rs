@@ -12,7 +12,7 @@ use engine_api::{Assets, Command, Tasks};
 use glam::{Mat3, Quat, Vec3};
 use measure_tool_editor::Rulers;
 use mesh_tools_types::{Selection, active};
-use modeling_editor_types::{Cursor, HeldTool, LastOperation};
+use modeling_editor_types::{Cursor, HeldTool, KeptSettings, LastOperation};
 use modeling_types::{
     ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
 };
@@ -476,7 +476,7 @@ fn modifiers_are_stacked_then_applied() {
         modifiers.iter().count()
     };
     assert_eq!(modifiers(&window), 2);
-    click(&mut window, "Options de Subdivision");
+    click(&mut window, "Options : Subdivision");
     click(&mut window, "Appliquer");
     assert_eq!(modifiers(&window), 1);
     assert_eq!(counts(&mut window)[2], 24);
@@ -1925,6 +1925,7 @@ fn a_shared_setting_is_for_the_keys_too() {
     let before = mesh(&mut window);
     click_at(&mut window, CORNER);
     click(&mut window, "Déplacer");
+    click(&mut window, "Autour de la sélection");
     write_number(&mut window, "Rayon", "3");
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::G);
@@ -1962,4 +1963,175 @@ fn a_handle_that_is_released_at_once_changes_nothing() {
         assert!(Arc::ptr_eq(&mesh(&mut window), &before), "{tool}");
         no_message(&window);
     }
+}
+
+/// The corner on the left of the closest one, on the top of a cube that is looked at.
+const NEXT_CORNER: Pos2 = pos2(369.0, 314.0);
+
+/// Clicks on a box to check, in the window of a button of the toolbar.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `button` - What the button is called.
+/// * `name` - What is next to the box.
+fn check_option(window: &mut Window, button: &str, name: &str) {
+    click(window, &format!("Options : {button}"));
+    window.get_by_role_and_label(Role::CheckBox, name).click();
+    window.run_steps(2);
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+}
+
+/// Moves the corner of a cube with the mouse, almost onto the next one.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn move_corner(window: &mut Window) -> [Arc<EditMesh>; 2] {
+    click_at(window, CORNER);
+    let before = mesh(window);
+    window.hover_at(CORNER);
+    window.run_steps(1);
+    press(window, Modifiers::NONE, Key::G);
+    window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+    window.run_steps(2);
+    press(window, Modifiers::NONE, Key::Enter);
+    [before, mesh(window)]
+}
+
+#[test]
+fn a_corner_stops_on_another_one() {
+    let mut window = edit_cube();
+    let is_doubled = |mesh: &EditMesh| {
+        let place = Vec3::new(-0.5, 0.5, 0.5);
+        let there = mesh.positions().iter();
+        there.filter(|it| it.distance(place) < 1e-5).count() == 2
+    };
+    check_option(&mut window, "Aimant", "Sommets");
+    let [_, free] = move_corner(&mut window);
+    assert!(!is_doubled(&free), "the magnet is off");
+    undo(&mut window);
+    click(&mut window, "Aimant");
+    let [_, held] = move_corner(&mut window);
+    assert!(is_doubled(&held), "{:?}", held.positions());
+    no_message(&window);
+}
+
+/// A copy of the cube stops with a corner on one of the first cube.
+#[test]
+fn an_object_stops_on_another_one() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    check_option(&mut window, "Aimant", "Sommets");
+    click(&mut window, "Aimant");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::SHIFT, Key::D);
+    for key in [Key::X, Key::Num3, Key::Enter, Key::G] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let copy = main_object(&mut window);
+    let place = window.state().world().get::<Transform>(copy).unwrap();
+    let corner = Vec3::new(-0.5, 0.5, 0.5) - place.translation;
+    assert!(place.translation.distance(Vec3::X * 3.0) > 1.0);
+    assert!((corner.abs() - 0.5).abs().max_element() < 1e-5, "{corner}");
+    no_message(&window);
+}
+
+#[test]
+fn both_sides_of_a_mesh_move_at_once() {
+    let mut window = edit_cube();
+    click(&mut window, "Symétrie");
+    let [before, after] = move_corner(&mut window);
+    let moved = |from: Vec3| {
+        let index = before.positions().iter().position(|it| *it == from);
+        after.positions()[index.unwrap()] - from
+    };
+    let [right, left] = [0.5, -0.5].map(|x| moved(Vec3::new(x, 0.5, 0.5)));
+    assert!(right.length() > 0.1);
+    assert!(left.distance(right * Vec3::new(-1.0, 1.0, 1.0)) < 1e-5);
+    no_message(&window);
+}
+
+#[test]
+fn what_grows_goes_away_from_the_pivot() {
+    let mut window = edit_cube();
+    let start = bounds(&mesh(&mut window));
+    window
+        .state_mut()
+        .session()
+        .insert(Cursor(Vec3::splat(-0.5)));
+    let grown = |window: &mut Window| {
+        window.hover_at(OVER);
+        press(window, Modifiers::NONE, Key::A);
+        for key in [Key::S, Key::Num2, Key::Enter] {
+            press(window, Modifiers::NONE, key);
+        }
+        let grown = bounds(&mesh(window));
+        undo(window);
+        grown
+    };
+    let around_middle = grown(&mut window);
+    assert_eq!(around_middle, start.map(|corner| corner * 2.0));
+    window
+        .get_by_role_and_label(Role::ComboBox, "Point de pivot")
+        .click();
+    window.run_steps(3);
+    window
+        .get_all_by_role_and_label(Role::Button, "Curseur 3D")
+        .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+        .expect("it is in the list")
+        .click();
+    window.run_steps(3);
+    let around_cursor = grown(&mut window);
+    assert_eq!(around_cursor, [Vec3::splat(-0.5), Vec3::splat(1.5)]);
+    no_message(&window);
+}
+
+/// The objects also go away from each other.
+#[test]
+fn objects_grow_from_the_same_point() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let first = main_object(&mut window);
+    press(&mut window, Modifiers::SHIFT, Key::D);
+    for key in [Key::X, Key::Num2, Key::Enter] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    let second = main_object(&mut window);
+    window.state_mut().selection().toggle(first);
+    window.run_steps(1);
+    window.hover_at(OVER);
+    for key in [Key::S, Key::Num2, Key::Enter] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    let place = |object| {
+        let world = window.state().world();
+        *world.get::<Transform>(object).unwrap()
+    };
+    assert_eq!(place(first).translation, Vec3::X * -1.0);
+    assert_eq!(place(second).translation, Vec3::X * 3.0);
+    assert_eq!(place(second).scale, Vec3::splat(2.0));
+    no_message(&window);
+}
+
+/// A list in the window of the options does not close it.
+#[test]
+fn the_curve_of_the_spread_is_chosen_in_its_window() {
+    let mut window = edit_cube();
+    let button = "Déplacer aussi autour de la sélection";
+    click(&mut window, button);
+    click(&mut window, &format!("Options : {button}"));
+    choose_in(&mut window, "Atténuation", "Linéaire");
+    write_number(&mut window, "Rayon", "3");
+    let kept = window.state_mut().session().get::<KeptSettings>().unwrap();
+    let spread = &kept.0["spread"];
+    assert_eq!(spread["fade"], "Linear");
+    assert_eq!(spread["radius"], 3.0);
+    no_message(&window);
 }
