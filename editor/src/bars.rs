@@ -15,7 +15,7 @@ use editor_api::{GameState, ToolbarPart, ToolbarParts};
 
 /// Between the buttons of a bar.
 const SPACING: f32 = 2.0;
-/// Between what plugins add to the toolbar and the buttons of the game.
+/// Between the buttons of the game and the others.
 const GAP: f32 = 16.0;
 
 impl Editor {
@@ -102,9 +102,20 @@ impl Editor {
         ui.painter()
             .rect_filled(area, area.height() / 2.0, theme.panel);
         let end = self.toolbar_parts(ui, area.with_min_x(area.left() + 9.0));
+        let start = self.change_buttons(ui, area);
         if self.game_state() != GameState::Stopped || !self.workspace().has_own_play {
-            self.game_buttons(ui, area, end);
+            self.game_buttons(ui, area, [end, start]);
         }
+    }
+
+    /// The buttons at the end of the toolbar: the theme, and what is done with the changes. Returns where they
+    /// start.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the bar is.
+    fn change_buttons(&mut self, ui: &mut Ui, area: Rect) -> f32 {
         let mut right = row(ui, area.with_max_x(area.right() - 9.0), Align::Max);
         let undo = self.next_undo().map(str::to_owned);
         let redo = self.history.next_redo().map(str::to_owned);
@@ -141,6 +152,7 @@ impl Editor {
         if let Some(choice) = choice {
             self.choose_from_toolbar(ui.ctx(), choice);
         }
+        right.min_rect().left()
     }
 
     /// Does what the user clicked in the toolbar. It is drawn before the text that the
@@ -163,8 +175,8 @@ impl Editor {
     ///
     /// * `ui` - The window.
     /// * `area` - Where the bar is.
-    /// * `end` - Where what plugins add ends.
-    fn game_buttons(&mut self, ui: &mut Ui, area: Rect, end: f32) {
+    /// * `room` - Where what plugins add ends, and where the buttons for the changes start.
+    fn game_buttons(&mut self, ui: &mut Ui, area: Rect, room: [f32; 2]) {
         let state = self.game_state();
         let is_stopped = state == GameState::Stopped;
         let (icon, name, action) = match is_stopped {
@@ -174,7 +186,8 @@ impl Editor {
         let start = Button::new(name).icon(icon);
         let start = start.kind(ButtonKind::Main).large();
         let width = start.width(ui) + 2.0 * (TOOL_BUTTON.x + SPACING);
-        let left = (area.center().x - width / 2.0).max(end + GAP);
+        let left = (area.center().x - width / 2.0).max(room[0] + GAP);
+        let left = left.min(room[1] - GAP - width);
         let mut row = row(ui, area.with_min_x(left), Align::Min);
         let is_paused = state == GameState::Paused;
         let (icon, name) = match is_paused {
