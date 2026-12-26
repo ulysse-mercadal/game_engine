@@ -49,7 +49,7 @@ impl Extractor for ExtractMeshes {
         let eye = viewpoint(ctx);
         let frustum = eye.map(|eye| Frustum::new(&eye, width / height));
         let levels = eye.map(|eye| choose_levels(ctx, &objects, &eye));
-        let batches = objects.groups.iter().filter_map(|group| {
+        let batches = objects.groups().filter_map(|group| {
             let all = group.instances.clone();
             let visible = match &frustum {
                 Some(frustum) => frustum.visible(&objects.bounds, all).0,
@@ -132,14 +132,16 @@ fn choose_levels(ctx: &ExtractContext, objects: &Objects, eye: &Viewpoint) -> Ve
     let detail = ctx.settings.get::<Detail>().copied().unwrap_or_default();
     let sharpness = Sharpness::new(eye, ctx.size[1], detail);
     let mut levels = Vec::new();
-    for group in &objects.groups {
+    for group in objects.groups() {
         let Some(mesh) = group.uploaded.as_ref().filter(|it| it.levels.len() > 1) else {
             continue;
         };
         let instances = group.instances.start as usize..group.instances.end as usize;
-        levels.resize(instances.start, 0);
-        let bounds = objects.bounds[instances].iter();
-        levels.extend(bounds.map(|bounds| sharpness.level(mesh, *bounds)));
+        levels.resize(instances.end.max(levels.len()), 0);
+        let bounds = &objects.bounds[instances.clone()];
+        for (level, bounds) in levels[instances].iter_mut().zip(bounds) {
+            *level = sharpness.level(mesh, *bounds);
+        }
     }
     levels
 }
@@ -171,18 +173,18 @@ fn deform(ctx: &mut ExtractContext) -> Result<DeformedMeshes, RenderError> {
 /// * `ctx` - The world and the card.
 /// * `old` - The buffer of the frame before.
 /// * `instances` - All the rows.
-/// * `changed` - Those that changed.
+/// * `changed` - The parts that changed.
 fn write_instances(
     ctx: &ExtractContext,
     old: Option<Buffer>,
     instances: &[InstanceData],
-    changed: Range<usize>,
+    changed: Vec<Range<usize>>,
 ) -> Buffer {
     let needed = size_of_val(instances) as u64;
     let fitting = old.filter(|buffer| buffer.size() >= needed);
     let changed = match fitting {
         Some(_) => changed,
-        None => 0..instances.len(),
+        None => std::iter::once(0..instances.len()).collect(),
     };
     let buffer = fitting.unwrap_or_else(|| {
         let size = needed.max(size_of::<InstanceData>() as u64);
@@ -193,8 +195,10 @@ fn write_instances(
             mapped_at_creation: false,
         })
     });
-    let start = changed.start * size_of::<InstanceData>();
-    let bytes = cast_slice(&instances[changed]);
-    ctx.queue.write_buffer(&buffer, start as u64, bytes);
+    for rows in changed {
+        let start = rows.start * size_of::<InstanceData>();
+        let bytes = cast_slice(&instances[rows]);
+        ctx.queue.write_buffer(&buffer, start as u64, bytes);
+    }
     buffer
 }
