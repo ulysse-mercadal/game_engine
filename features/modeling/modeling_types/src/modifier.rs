@@ -259,12 +259,12 @@ impl Places {
         content.bytes().map_err(ModifierError::new)
     }
 
-    /// What says what is in a file. `None` if it is not there.
+    /// A number that changes with what is in a file. `None` if it is not there.
     ///
     /// # Arguments
     ///
     /// * `path` - One of [`Modifier::files`].
-    pub(crate) fn file_key(&self, path: &str) -> Option<u64> {
+    pub fn file_key(&self, path: &str) -> Option<u64> {
         let content = self.files.get(path)?;
         content.bytes().is_ok().then(|| content.key())
     }
