@@ -882,6 +882,29 @@ impl World {
         self.lost_after::<T>(self.tick_of(moment))
     }
 
+    /// The entities for which [`World::lost_since`] is true. Some can have the component again, or be there several
+    /// times. `None` if there are too many to know them all, or if the moment is one of another world.
+    ///
+    /// # Arguments
+    ///
+    /// * `moment` - The moment.
+    pub fn losses_since<T: Component>(&self, moment: Moment) -> Option<Vec<Entity>> {
+        let tick = self.knows(moment).then_some(moment.tick)?;
+        self.losses_after::<T>(tick)
+    }
+
+    /// The same as [`World::losses_since`], for a moment of this world.
+    ///
+    /// # Arguments
+    ///
+    /// * `tick` - The moment.
+    pub(crate) fn losses_after<T: Component>(&self, tick: Tick) -> Option<Vec<Entity>> {
+        match self.components.borrow::<T>() {
+            Some(column) => Some(column.losses().after(tick)?.collect()),
+            None => Some(Vec::new()),
+        }
+    }
+
     /// The same as [`World::lost_since`], for a moment of this world.
     ///
     /// # Arguments
@@ -889,7 +912,7 @@ impl World {
     /// * `tick` - The moment.
     pub(crate) fn lost_after<T: Component>(&self, tick: Tick) -> bool {
         let column = self.components.borrow::<T>();
-        column.is_some_and(|column| column.last_loss() > tick)
+        column.is_some_and(|column| column.losses().last() > tick)
     }
 
     /// When a moment was, or before everything if it is one of another world.

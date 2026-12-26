@@ -3,6 +3,7 @@ use engine_api::ecs::{
 };
 use glam::Affine3A;
 use scene_types::{GlobalTransform, Transform};
+use std::collections::HashSet;
 
 /// The system that computes where everything is in the world, from the places relative
 /// to the parents.
@@ -30,21 +31,30 @@ type Changes = (
     Option<Changed<GlobalTransform>>,
 );
 
-/// Only computes the places that may be different from those of the last run. When a
-/// component is gone somewhere, all of them are computed again, because an entity that
-/// lost something does not count as changed.
+/// Only computes the places that may be different from those of the last run.
 ///
 /// # Arguments
 ///
 /// * `ctx` - What the system can use.
 fn propagate(ctx: &mut SystemContext<'_>) {
-    let is_lost = ctx.lost::<Transform>() || ctx.lost::<ChildOf>() || ctx.lost::<GlobalTransform>();
-    let starts = match is_lost {
-        true => None,
-        false => changed(ctx),
-    };
+    let starts = lost(ctx).and_then(|lost| changed(ctx, &lost));
     let starts = starts.unwrap_or_else(|| roots(ctx));
     go_down(ctx, starts);
+}
+
+/// The entities that have to move because a component is gone. They do not count as changed. `None` if there are too
+/// many to know them.
+///
+/// # Arguments
+///
+/// * `ctx` - What the system can use.
+fn lost(ctx: &SystemContext<'_>) -> Option<HashSet<Entity>> {
+    let nowhere = ctx.losses::<Transform>()?;
+    let children = nowhere.iter().flat_map(|it| ctx.sources::<ChildOf>(*it));
+    let mut lost: HashSet<_> = children.copied().collect();
+    lost.extend(ctx.losses::<ChildOf>()?);
+    lost.extend(ctx.losses::<GlobalTransform>()?);
+    Some(lost)
 }
 
 /// Each entity that does not follow another one. A parent without any place does not move
@@ -70,7 +80,8 @@ fn roots(ctx: &SystemContext<'_>) -> Vec<Start> {
 /// # Arguments
 ///
 /// * `ctx` - What the system can use.
-fn changed(ctx: &SystemContext<'_>) -> Option<Vec<Start>> {
+/// * `lost` - Entities that count as changed too.
+fn changed(ctx: &SystemContext<'_>, lost: &HashSet<Entity>) -> Option<Vec<Start>> {
     let changes = ctx.query::<Changes>();
     let places = ctx.query::<&GlobalTransform>();
     let parents = ctx.query::<(&ChildOf, With<Transform>)>();
@@ -78,9 +89,14 @@ fn changed(ctx: &SystemContext<'_>) -> Option<Vec<Start>> {
         let parent = parents.get(entity).map(|(link, ())| link.0);
         parent.filter(|parent| changes.get(*parent).is_some())
     };
-    let is_changed = |entity| changes.get(entity).is_some_and(has_changed);
+    let is_changed =
+        |entity| lost.contains(&entity) || changes.get(entity).is_some_and(has_changed);
+    let changed = changes.iter().filter(|it| has_changed(*it));
+    let changed = changed.map(|(entity, ..)| entity);
+    let others = lost.iter().copied();
+    let others = others.filter(|it| changes.get(*it).is_some_and(|it| !has_changed(it)));
     let mut starts = Vec::new();
-    for (entity, ..) in changes.iter().filter(|it| has_changed(*it)) {
+    for entity in changed.chain(others) {
         let parent_of_it = parent(entity);
         let mut above = parent_of_it;
         while let Some(entity) = above.filter(|entity| !is_changed(*entity)) {
