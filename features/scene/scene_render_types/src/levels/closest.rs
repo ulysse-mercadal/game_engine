@@ -11,8 +11,8 @@ pub struct Triangle(pub [Vertex; 3]);
 ///
 /// * `point` - Where to look from.
 /// * `triangles` - The triangles.
-pub fn closest(point: Vec3, triangles: impl Iterator<Item = Triangle>) -> Option<(f32, Vertex)> {
-    let mut best: Option<(f32, Triangle, Vec3)> = None;
+pub fn closest(point: Vec3, triangles: &[Triangle]) -> Option<(f32, Vertex)> {
+    let mut best: Option<(f32, &Triangle, Vec3)> = None;
     for triangle in triangles {
         let corners = triangle.0.map(|corner| Vec3::from(corner.position));
         let shares = shares(point, corners);
@@ -26,6 +26,11 @@ pub fn closest(point: Vec3, triangles: impl Iterator<Item = Triangle>) -> Option
 }
 
 impl Triangle {
+    /// What the middle of its first side has.
+    pub fn middle_of_side(&self) -> Vertex {
+        self.between(Vec3::new(0.5, 0.5, 0.0))
+    }
+
     /// What a point of it has.
     ///
     /// # Arguments
@@ -111,13 +116,13 @@ mod tests {
             ([-3.0, 4.0, 0.0], 5.0, [0.0, 0.0]),
             ([2.0, 0.0, 2.0], 2f32.sqrt(), [1.0, 1.0]),
         ] {
-            let found = closest(point.into(), [TRIANGLE].into_iter()).unwrap();
+            let found = closest(point.into(), &[TRIANGLE]).unwrap();
             assert!((found.0 - distance).abs() < 1e-5, "{found:?}");
             assert!(
                 Vec2::from(found.1.uv).distance(uv.into()) < 1e-5,
                 "{found:?}"
             );
         }
-        assert!(closest(Vec3::ZERO, std::iter::empty()).is_none());
+        assert!(closest(Vec3::ZERO, &[]).is_none());
     }
 }

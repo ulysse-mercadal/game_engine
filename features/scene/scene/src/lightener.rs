@@ -105,7 +105,7 @@ impl Lightener {
     fn go_on(&self, progress: Progress, mesh: &Mesh) -> Progress {
         match progress {
             Progress::New(_) if !Levels::is_useful(mesh) => Progress::Done,
-            Progress::New(frames) if frames < PATIENCE => Progress::New(frames + 1),
+            Progress::New(frames) if frames < PATIENCE => progress,
             Progress::New(frames) => match self.start(mesh) {
                 Some(work) => Progress::Working(work),
                 None => Progress::New(frames),
@@ -143,12 +143,17 @@ impl Lightener {
         })
     }
 
-    /// Stops what is about some meshes.
+    /// Ends a frame. What is about the meshes that it did not use stops.
     ///
     /// # Arguments
     ///
-    /// * `is_gone` - Tells whether nothing uses the mesh with this origin anymore.
-    pub fn forget(&mut self, is_gone: impl Fn(u64) -> bool) {
-        self.meshes.retain(|origin, _| !is_gone(*origin));
+    /// * `is_used` - Tells whether the frame drew the mesh with this origin.
+    pub fn end_frame(&mut self, is_used: impl Fn(u64) -> bool) {
+        self.meshes.retain(|origin, _| is_used(*origin));
+        for progress in self.meshes.values_mut() {
+            if let Progress::New(frames) = progress {
+                *frames += 1;
+            }
+        }
     }
 }

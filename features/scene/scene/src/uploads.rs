@@ -220,7 +220,7 @@ impl<'a> Uploader<'a> {
     /// What was used, and whether something waits.
     pub fn finish(self) -> (Uploads, Sending) {
         self.lightener
-            .forget(|origin| !self.used.meshes.contains_key(&origin));
+            .end_frame(|origin| self.used.meshes.contains_key(&origin));
         (self.used, self.sending)
     }
 }

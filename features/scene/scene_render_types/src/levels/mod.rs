@@ -39,7 +39,7 @@ pub struct Levels {
 }
 
 impl Levels {
-    /// Makes lighter versions of a mesh. It is slow for a large one: about twenty seconds for a million
+    /// Makes lighter versions of a mesh. It is slow for a large one: about forty seconds for a million
     /// triangles.
     ///
     /// # Arguments
