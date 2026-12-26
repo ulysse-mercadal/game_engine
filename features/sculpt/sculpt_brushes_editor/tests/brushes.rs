@@ -40,6 +40,7 @@ fn held(kind: &SculptBrushKind, strength: f32) -> SculptBrush {
         slides: kind.slides,
         reach: kind.reach,
         footprint: kind.footprint,
+        grip: kind.grip,
         passes: kind.passes,
         falloff: |distance| 1.0 - distance,
         hardness: kind.defaults.hardness,
@@ -162,12 +163,14 @@ fn the_brushes_that_slide_keep_the_shape() {
     }
 }
 
+/// The one for borders is left out, as there is none below it.
 #[test]
 fn every_brush_changes_what_it_touches_and_nothing_else() {
     let mesh = ground(0.6);
     let moves_vertices = |kind: &SculptBrushKind| kind.mark.is_none() && !kind.reads_groups;
     let all = brushes().filter(moves_vertices);
-    for kind in all.filter(|kind| kind.detail != DetailUse::Only) {
+    let all = all.filter(|kind| kind.detail != DetailUse::Only && kind.id != "sculpt.border");
+    for kind in all {
         let ways = if kind.ways.is_some() { 2 } else { 1 };
         for strength in [1.0, -1.0].into_iter().take(ways) {
             let moves = moves(&mesh, &stroke(&mesh, held(&kind, strength)));

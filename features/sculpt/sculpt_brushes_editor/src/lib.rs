@@ -1,11 +1,15 @@
 //! The brushes that sculpt.
 
+mod border;
+mod limb;
 mod mark;
+mod pose;
 mod pull;
 mod shared;
 mod smooth;
 mod tidy;
 mod volume;
+mod walk;
 
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};

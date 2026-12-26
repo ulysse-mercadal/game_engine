@@ -1,4 +1,5 @@
 use crate::SculptSurface;
+use crate::grip::Hinge;
 use crate::plane::SculptPlane;
 use crate::symmetry::Side;
 use glam::Vec3;
@@ -94,6 +95,21 @@ impl Dab {
         direction - self.normal * direction.dot(self.normal)
     }
 
+    /// How far the brush turned around where it started, counterclockwise for who looks from the tip of an axis. The one
+    /// that is seen from the side goes toward the user, and the same way for all the sides of a symmetry.
+    ///
+    /// # Arguments
+    ///
+    /// * `axis` - The axis, with a length of 1.
+    pub fn turn_around(&self, axis: Vec3) -> f32 {
+        /// How far an axis has to go away from the user to be seen from behind, as the cosine of an angle.
+        const BEHIND: f32 = -0.1;
+        match axis.dot(self.place.view) < BEHIND {
+            true => -self.place.turn,
+            false => self.place.turn,
+        }
+    }
+
     /// What is on the left of the way of the brush, along the surface, with a length of 1.
     pub fn left(&self) -> Vec3 {
         self.normal.cross(self.ahead)
@@ -133,6 +149,8 @@ pub struct SculptSample {
     /// The middle of the neighbors along the border between two groups of faces. `None` if the vertex is not on it, or for
     /// a brush that does not ask for it.
     pub along_groups: Option<Vec3>,
+    /// What the vertex turns around. Only for a brush with a [grip](crate::GripEffect).
+    pub hinge: Hinge,
 }
 
 /// The mask at a vertex below a brush.
