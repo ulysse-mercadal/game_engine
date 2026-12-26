@@ -1,0 +1,250 @@
+use crate::marks::Marks;
+use crate::pieces::{Piece, cut};
+use edit_mesh_types::{Domain, EditMesh, Topology};
+use glam::Vec3;
+use mesh_tools_types::{Ray, in_parallel};
+use std::ops::Range;
+use std::sync::Arc;
+
+/// Below this, starting threads takes longer than the work.
+const WORTH_THREADS: usize = 4096;
+
+/// The mesh that the user sculpts. Its vertices move, but its edges and its faces stay the same.
+///
+/// It is cut in pieces, so that finding what is under a brush and moving it takes a time that depends on the
+/// size of the brush, and not on the one of the mesh.
+#[derive(Clone, Debug)]
+pub struct SculptSurface {
+    mesh: EditMesh,
+    topology: Arc<Topology>,
+    /// Where each face looks.
+    face_normals: Vec<Vec3>,
+    /// Where the surface looks at each vertex.
+    normals: Vec<Vec3>,
+    pieces: Vec<Piece>,
+    /// `None` for those that are hidden.
+    piece_of_face: Arc<[Option<u32>]>,
+    seen_vertices: Marks,
+    seen_faces: Marks,
+    seen_pieces: Marks,
+}
+
+/// Where a ray meets the surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SculptHit {
+    pub face: u32,
+    pub place: Vec3,
+    /// Where the face looks.
+    pub normal: Vec3,
+    /// In lengths of the direction of the ray.
+    pub distance: f32,
+}
+
+impl SculptSurface {
+    /// Prepares a mesh. It is long for a large one.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    pub fn new(mesh: &EditMesh) -> Self {
+        let [vertices, faces] = [Domain::Vertex, Domain::Face].map(|domain| mesh.count(domain));
+        let (pieces, piece_of_face) = cut(mesh);
+        let mut surface = Self {
+            mesh: mesh.clone(),
+            topology: Arc::new(Topology::new(mesh)),
+            face_normals: in_parallel(faces, |face| mesh.face_normal(face as u32)),
+            normals: Vec::new(),
+            seen_vertices: Marks::new(vertices),
+            seen_faces: Marks::new(faces),
+            seen_pieces: Marks::new(pieces.len()),
+            pieces,
+            piece_of_face: piece_of_face.into(),
+        };
+        surface.normals = in_parallel(vertices, |vertex| surface.shape_normal(vertex as u32));
+        surface
+    }
+
+    /// The mesh as it is now.
+    pub fn mesh(&self) -> &EditMesh {
+        &self.mesh
+    }
+
+    /// What is around each element.
+    pub fn topology(&self) -> &Topology {
+        &self.topology
+    }
+
+    /// Where a vertex is.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn position(&self, vertex: u32) -> Vec3 {
+        self.mesh.position(vertex)
+    }
+
+    /// Where the surface looks at a vertex. Zero if nothing around it has an area.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn normal(&self, vertex: u32) -> Vec3 {
+        self.normals[vertex as usize]
+    }
+
+    /// Where a face looks. Zero if it has no area.
+    ///
+    /// # Arguments
+    ///
+    /// * `face` - The face.
+    pub fn face_normal(&self, face: u32) -> Vec3 {
+        self.face_normals[face as usize]
+    }
+
+    /// The vertices at the other end of the edges of a vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn neighbors(&self, vertex: u32) -> impl Iterator<Item = u32> + '_ {
+        let edges = self.topology.vertex_edges(vertex).iter();
+        edges.map(move |edge| {
+            let [a, b] = self.mesh.edges()[*edge as usize];
+            if a == vertex { b } else { a }
+        })
+    }
+
+    /// The first visible face that a ray meets, on either side. `None` if it meets none.
+    ///
+    /// # Arguments
+    ///
+    /// * `ray` - The ray.
+    /// * `distances` - The distances to look at.
+    pub fn hit(&self, ray: Ray, distances: Range<f32>) -> Option<SculptHit> {
+        let mut nearest: Option<(f32, u32)> = None;
+        for piece in &self.pieces {
+            let end = nearest.map_or(distances.end, |(distance, _)| distance);
+            if !piece.is_crossed(ray, distances.start..end) {
+                continue;
+            }
+            let hits = piece.faces.iter().filter_map(|face| {
+                let distance = self.distance_to(ray, *face, distances.start..end)?;
+                Some((distance, *face))
+            });
+            nearest = hits.min_by(|a, b| a.0.total_cmp(&b.0)).or(nearest);
+        }
+        nearest.map(|(distance, face)| SculptHit {
+            face,
+            place: ray.origin + ray.direction * distance,
+            normal: self.face_normal(face),
+            distance,
+        })
+    }
+
+    /// How far a ray meets a face. `None` if it does not.
+    ///
+    /// # Arguments
+    ///
+    /// * `ray` - The ray.
+    /// * `face` - The face.
+    /// * `distances` - The distances to look at.
+    fn distance_to(&self, ray: Ray, face: u32, distances: Range<f32>) -> Option<f32> {
+        let corners = self.mesh.face(face).vertices();
+        let points: Vec<_> = corners.map(|vertex| self.position(vertex)).collect();
+        let triangles = self.mesh.face_triangles(face).into_iter();
+        let hits = triangles.filter_map(|triangle| ray.distance_to(triangle.map(|it| points[it])));
+        let hits = hits.filter(|distance| distances.contains(distance));
+        hits.min_by(f32::total_cmp)
+    }
+
+    /// The vertices in a ball. Those that no visible face uses are left out.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The middle of the ball.
+    /// * `radius` - Its radius.
+    pub fn within(&self, center: Vec3, radius: f32) -> Vec<u32> {
+        let touched = self.pieces.iter();
+        let touched = touched.filter(|piece| piece.touches(center, radius));
+        let vertices = touched.flat_map(|piece| piece.own_vertices());
+        let is_in =
+            |vertex: &&u32| self.position(**vertex).distance_squared(center) <= radius * radius;
+        vertices.filter(is_in).copied().collect()
+    }
+
+    /// Moves vertices. Returns those whose normal may not be the same: the ones that moved and those around.
+    ///
+    /// # Arguments
+    ///
+    /// * `moves` - The vertices, each one with its new place.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have one of the vertices.
+    pub fn move_vertices(&mut self, moves: &[(u32, Vec3)]) -> Vec<u32> {
+        let positions = self.mesh.positions_mut();
+        for (vertex, position) in moves {
+            positions[*vertex as usize] = *position;
+        }
+        let topology = self.topology.clone();
+        let moved = moves.iter().map(|(vertex, _)| *vertex);
+        let faces = moved.flat_map(|vertex| topology.vertex_faces(vertex));
+        let faces = self.seen_faces.once(faces);
+        let normals = compute(&faces, |face| self.mesh.face_normal(face));
+        for (face, normal) in faces.iter().zip(normals) {
+            self.face_normals[*face as usize] = normal;
+        }
+        let pieces = faces
+            .iter()
+            .filter_map(|face| self.piece_of_face[*face as usize]);
+        for piece in self.seen_pieces.once(pieces) {
+            self.pieces[piece as usize].fit(self.mesh.positions());
+        }
+        let around = faces
+            .iter()
+            .flat_map(|face| self.mesh.face(*face).vertices());
+        let around = self.seen_vertices.once(around);
+        let normals = compute(&around, |vertex| self.shape_normal(vertex));
+        for (vertex, normal) in around.iter().zip(normals) {
+            self.normals[*vertex as usize] = normal;
+        }
+        around
+    }
+
+    /// Where the surface looks at a vertex, from the faces around it.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    fn shape_normal(&self, vertex: u32) -> Vec3 {
+        let corners = self.topology.vertex_corners(vertex).iter().copied();
+        self.corners_normal(corners).normalize_or_zero()
+    }
+
+    /// Where the surface looks for some corners around the same vertex: each face counts as much as its angle. It
+    /// does not have a length of 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `corners` - The corners.
+    pub(crate) fn corners_normal(&self, corners: impl Iterator<Item = u32>) -> Vec3 {
+        let normals = corners.map(|corner| {
+            let normal = self.face_normal(self.topology.corner_face(corner));
+            normal * self.mesh.corner_angle(&self.topology, corner)
+        });
+        normals.sum()
+    }
+}
+
+/// Computes something for each item of a list, several at once if there are many.
+///
+/// # Arguments
+///
+/// * `items` - The items.
+/// * `value` - Gives the value of an item.
+pub(crate) fn compute<T: Send>(items: &[u32], value: impl Fn(u32) -> T + Sync) -> Vec<T> {
+    match items.len() < WORTH_THREADS {
+        true => items.iter().map(|item| value(*item)).collect(),
+        false => in_parallel(items.len(), |index| value(items[index])),
+    }
+}
