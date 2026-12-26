@@ -102,8 +102,8 @@ impl ViewTool for ModelingTool {
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
         let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
         state.scale = ui.pixels_per_point();
-        let is_taken = update(ui, ctx, &mut state);
         readout::show(ui, ctx, &state);
+        let is_taken = update(ui, ctx, &mut state);
         if state.is_busy() {
             ctx.commands.hold_shortcuts();
             shield(ui);

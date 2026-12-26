@@ -210,3 +210,29 @@ fn normals_are_seen() {
         assert!(short > 0 && long > short * 2, "{short} {long}");
     }
 }
+
+/// In a mirror, the lines still go away from the surface.
+#[test]
+fn normals_go_away_from_a_mirrored_mesh() {
+    let mut studio = Studio::new(render_testing::any(), cube());
+    let mut turquoise = |scale| {
+        let world = studio.engine.world_mut();
+        world.get_mut::<Transform>(studio.object).unwrap().scale = scale;
+        studio.engine.update(Duration::ZERO);
+        let image = studio.draw(Some(EditedMesh {
+            details: MeshDetails {
+                face_normals: true,
+                normal_length: 0.6,
+                ..MeshDetails::default()
+            },
+            ..studio.edited(Domain::Edge)
+        }));
+        count(&image, |[r, g, b]| r < 110 && g > 180 && b > 160)
+    };
+    let usual = turquoise(Vec3::ONE);
+    let mirrored = turquoise(Vec3::new(-1.0, 1.0, 1.0));
+    assert!(
+        usual > 0 && mirrored.abs_diff(usual) < usual / 4,
+        "{usual} {mirrored}"
+    );
+}

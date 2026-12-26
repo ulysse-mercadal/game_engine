@@ -3,7 +3,7 @@
 
 use crate::display::{Display, Measures};
 use crate::state::{Edited, Modeling};
-use edit_mesh_types::{Domain, EditMesh, Topology};
+use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::{
     Align, Color32, Frame, Label, Layout, Margin, Rect, RichText, Ui, UiBuilder, vec2,
 };
@@ -16,6 +16,7 @@ use modeling_editor_types::{Sketch, readable_area, readable_length};
 use modeling_types::ModifiedMeshes;
 use scene_editor_types::ToolContext;
 use scene_types::{Mesh, MeshInstance};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Above this, sizes would hide each other and the mesh.
@@ -30,7 +31,8 @@ struct Known {
     mesh: Arc<EditMesh>,
     place: Affine3A,
     measures: Measures,
-    selection: Selection,
+    /// How many elements there are, and how many are selected.
+    counts: String,
     /// `None` if there are too many.
     sizes: Option<Vec<Size>>,
 }
@@ -52,33 +54,40 @@ struct Size {
 pub fn show(ui: &mut Ui, ctx: &mut ToolContext, state: &Modeling) {
     let display = *ctx.session.get_or_default::<Display>();
     let edited = state.edited(ctx.world, ctx.selection.main());
-    let readout = ctx.session.remove::<Readout>().unwrap_or_default();
-    let is_known = |known: &Known| {
-        edited.as_ref().is_some_and(|edited| {
-            Arc::ptr_eq(&known.mesh, &edited.mesh)
-                && known.place == edited.place
-                && known.measures == display.measures
-        })
-    };
-    let known = readout.0.filter(is_known);
-    let known = known.or_else(|| Some(Known::of(edited.as_ref()?, display.measures)));
-    let mut lines = Vec::new();
-    if let Some(known) = &known {
-        let sketch = Sketch::new(ui, ctx, Sketch::STILL);
-        let sizes = known.sizes.iter().flatten();
-        sizes.for_each(|size| sketch.text(size.place, &size.text));
-        if known.sizes.is_none() {
-            lines.push(tr("Select less to read its sizes").to_owned());
-        }
+    let known = ctx.session.remove::<Readout>().and_then(|it| it.0);
+    let known = edited.map(|edited| match known {
+        Some(known) if known.is_for(&edited, display.measures) => known,
+        _ => Known::of(&edited, display.measures),
+    });
+    let sketch = Sketch::new(ui, ctx, Sketch::STILL);
+    let sizes = known.iter().filter_map(|known| known.sizes.as_ref());
+    for size in sizes.flatten() {
+        sketch.text(size.place, &size.text);
     }
-    if display.counts {
-        lines.extend(match &known {
-            Some(known) => Some(counts_of_selection(&known.mesh, &known.selection)),
-            None => counts_of_objects(ctx),
-        });
-    }
-    write(ui, ctx.view.rect, &lines.join("\n"));
+    write(
+        ui,
+        ctx.view.rect,
+        &lines(ctx, known.as_ref(), display.counts),
+    );
     ctx.session.insert(Readout(known));
+}
+
+/// The lines at the bottom of the view.
+///
+/// # Arguments
+///
+/// * `ctx` - Where the objects are.
+/// * `known` - What is known about the mesh that is edited. `None` if there is none.
+/// * `has_counts` - Whether the user wants to know how many elements there are.
+fn lines(ctx: &ToolContext, known: Option<&Known>, has_counts: bool) -> String {
+    let has_too_many = known.is_some_and(|known| known.sizes.is_none());
+    let too_many = has_too_many.then(|| tr("Select less to read its sizes").to_owned());
+    let counts = has_counts.then(|| match known {
+        Some(known) => Some(known.counts.clone()),
+        None => counts_of_objects(ctx),
+    });
+    let lines = too_many.into_iter().chain(counts.flatten());
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// Writes lines at the bottom of the view, above what tools say.
@@ -177,11 +186,23 @@ impl Known {
         let selection = Selection::of(&edited.mesh);
         Self {
             sizes: sizes(edited, &selection, measures),
+            counts: counts_of_selection(&edited.mesh, &selection),
             mesh: edited.mesh.clone(),
             place: edited.place,
             measures,
-            selection,
         }
+    }
+
+    /// Whether nothing changed since then.
+    ///
+    /// # Arguments
+    ///
+    /// * `edited` - The mesh now.
+    /// * `measures` - The sizes that the user wants now.
+    fn is_for(&self, edited: &Edited, measures: Measures) -> bool {
+        Arc::ptr_eq(&self.mesh, &edited.mesh)
+            && self.place == edited.place
+            && self.measures == measures
     }
 }
 
@@ -193,35 +214,61 @@ impl Known {
 /// * `selection` - What is selected in it.
 /// * `measures` - The sizes that the user wants.
 fn sizes(edited: &Edited, selection: &Selection, measures: Measures) -> Option<Vec<Size>> {
-    let count = |domain, is_wanted: bool| match is_wanted {
-        true => selection.elements(domain).take(MOST_SIZES + 1).count(),
-        false => 0,
+    let edges = match measures.edge_lengths || measures.edge_angles {
+        true => at_most(selection.elements(Domain::Edge))?,
+        false => Vec::new(),
     };
-    let edges = count(Domain::Edge, measures.edge_lengths || measures.edge_angles);
-    let faces = count(Domain::Face, measures.face_areas || measures.corner_angles);
-    if edges.max(faces) > MOST_SIZES {
+    let faces = match measures.face_areas || measures.corner_angles {
+        true => at_most(selection.elements(Domain::Face))?,
+        false => Vec::new(),
+    };
+    let corners = faces.iter().map(|face| edited.mesh.face(*face).len());
+    if measures.corner_angles && corners.sum::<usize>() > MOST_SIZES {
         return None;
     }
-    let mut sizes = Vec::new();
-    if edges > 0 {
-        let topology = measures.edge_angles.then(|| Topology::new(&edited.mesh));
-        let edges = selection.elements(Domain::Edge);
-        sizes.extend(edges.filter_map(|edge| {
-            let length = measures.edge_lengths.then(|| edge_length(edited, edge));
-            let angle = topology.as_ref();
-            let angle = angle.and_then(|topology| edge_angle(edited, topology, edge));
-            let texts: Vec<_> = length.into_iter().chain(angle).collect();
-            (!texts.is_empty()).then(|| Size {
-                place: edited.edge_center(edge),
-                text: texts.join("  "),
-            })
-        }));
-    }
-    if faces > 0 {
-        let faces = selection.elements(Domain::Face);
-        sizes.extend(faces.flat_map(|face| face_sizes(edited, face, measures)));
-    }
+    let mut sizes = edge_sizes(edited, &edges, measures);
+    let faces = faces.into_iter();
+    sizes.extend(faces.flat_map(|face| face_sizes(edited, face, measures)));
     Some(sizes)
+}
+
+/// Elements in a list, or `None` if there are too many to write something on each.
+///
+/// # Arguments
+///
+/// * `elements` - The elements.
+fn at_most(elements: impl Iterator<Item = u32>) -> Option<Vec<u32>> {
+    let elements: Vec<_> = elements.take(MOST_SIZES + 1).collect();
+    (elements.len() <= MOST_SIZES).then_some(elements)
+}
+
+/// The length of some edges, and their angles.
+///
+/// # Arguments
+///
+/// * `edited` - The mesh.
+/// * `edges` - The edges.
+/// * `measures` - The sizes that the user wants.
+fn edge_sizes(edited: &Edited, edges: &[u32], measures: Measures) -> Vec<Size> {
+    let mut sides: HashMap<u32, Vec<u32>> = HashMap::new();
+    if measures.edge_angles && !edges.is_empty() {
+        sides.extend(edges.iter().map(|edge| (*edge, Vec::new())));
+        for (face, corners) in (0..).zip(edited.mesh.faces()) {
+            for edge in corners.edges() {
+                sides.entry(edge).and_modify(|faces| faces.push(face));
+            }
+        }
+    }
+    let sizes = edges.iter().filter_map(|edge| {
+        let length = measures.edge_lengths.then(|| edge_length(edited, *edge));
+        let angle = sides.get(edge).and_then(|faces| edge_angle(edited, faces));
+        let texts: Vec<_> = length.into_iter().chain(angle).collect();
+        (!texts.is_empty()).then(|| Size {
+            place: edited.edge_center(*edge),
+            text: texts.join("  "),
+        })
+    });
+    sizes.collect()
 }
 
 /// The length of an edge.
@@ -240,11 +287,9 @@ fn edge_length(edited: &Edited, edge: u32) -> String {
 /// # Arguments
 ///
 /// * `edited` - The mesh.
-/// * `topology` - Its topology.
-/// * `edge` - The edge.
-fn edge_angle(edited: &Edited, topology: &Topology, edge: u32) -> Option<String> {
-    let faces: Vec<_> = topology.edge_faces(edge).collect();
-    let [one, other] = faces[..] else {
+/// * `faces` - The faces of the edge.
+fn edge_angle(edited: &Edited, faces: &[u32]) -> Option<String> {
+    let [one, other] = *faces else {
         return None;
     };
     let [one, other] = [one, other].map(|face| area(&corners(edited, face)));
@@ -262,9 +307,10 @@ fn face_sizes(edited: &Edited, face: u32, measures: Measures) -> Vec<Size> {
     const INSIDE: f32 = 0.2;
     let corners = corners(edited, face);
     let center = corners.iter().sum::<Vec3>() / corners.len() as f32;
+    let normal = area(&corners);
     let whole = measures.face_areas.then(|| Size {
         place: center,
-        text: readable_area(area(&corners).length()),
+        text: readable_area(normal.length()),
     });
     let count = if measures.corner_angles {
         corners.len()
@@ -276,7 +322,7 @@ fn face_sizes(edited: &Edited, face: u32, measures: Measures) -> Vec<Size> {
         let before = corners[(index + count - 1) % count] - corner;
         let after = corners[(index + 1) % count] - corner;
         let turn = angle_between(before, after);
-        let is_hollow = before.cross(after).dot(area(&corners)) > 0.0;
+        let is_hollow = before.cross(after).dot(normal) > 0.0;
         let whole_turn = std::f32::consts::TAU;
         Size {
             place: corner.lerp(center, INSIDE),
@@ -388,6 +434,52 @@ mod tests {
             ..Measures::default()
         };
         assert_eq!(texts(&[0], corners), ["90.0°"; 4]);
+    }
+
+    /// A mirror that also stretches keeps the angles that the user sees.
+    #[test]
+    fn sizes_follow_a_mirror() {
+        let edited = Edited {
+            place: Affine3A::from_scale(Vec3::new(-3.0, 1.0, 1.0)),
+            ..corner()
+        };
+        let measures = Measures {
+            corner_angles: true,
+            face_areas: true,
+            ..Measures::default()
+        };
+        let sizes = face_sizes(&edited, 0, measures).into_iter();
+        let texts: Vec<_> = sizes.map(|size| size.text).collect();
+        assert_eq!(texts, ["3.000 m²", "90.0°", "90.0°", "90.0°", "90.0°"]);
+    }
+
+    /// The corners of a face with many sides would hide each other as much as many faces.
+    #[test]
+    fn too_many_sizes_are_not_written() {
+        let around = (0..=MOST_SIZES).map(|corner| {
+            let angle = corner as f32 / (MOST_SIZES + 1) as f32 * std::f32::consts::TAU;
+            Vec3::new(angle.sin(), 0.0, angle.cos())
+        });
+        let face = (0..=MOST_SIZES as u32).collect();
+        let mesh = EditMesh::new(around.collect(), &[face], &[]).unwrap();
+        let selection = Selection::of_faces(&mesh, |_| true);
+        let edited = Edited {
+            mesh: Arc::new(mesh),
+            ..corner()
+        };
+        let written = |measures| sizes(&edited, &selection, measures).map(|sizes| sizes.len());
+        let mut measures = Measures {
+            face_areas: true,
+            ..Measures::default()
+        };
+        assert_eq!(written(measures), Some(1));
+        measures.corner_angles = true;
+        assert_eq!(written(measures), None);
+        measures = Measures {
+            edge_lengths: true,
+            ..Measures::default()
+        };
+        assert_eq!(written(measures), None);
     }
 
     /// Only the edge between both faces has an angle.

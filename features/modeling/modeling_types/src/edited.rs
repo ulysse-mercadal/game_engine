@@ -18,7 +18,8 @@ pub struct EditedMesh {
     pub details: MeshDetails,
 }
 
-/// What is drawn on the mesh that the user edits, apart from its vertices, its edges and its faces.
+/// What is drawn on the mesh that the user edits, apart from its vertices, its edges and its faces. An edge
+/// with several marks has the color of the first one of these that is shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MeshDetails {
     /// The edges where texture coordinates are cut.
