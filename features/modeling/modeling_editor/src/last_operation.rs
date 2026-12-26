@@ -1,19 +1,63 @@
-use crate::operations::{descriptor, replace};
+use crate::menus::{Line, shortcuts};
+use crate::operations::{choices, descriptor, replace};
+use crate::state::Modeling;
 use edit_mesh_types::EditMesh;
-use editor_api::egui::{Id, RichText, Ui};
-use editor_api::ui_kit::{Block, Icon, Theme, caption, semibold, tr};
-use editor_api::{ActionSettings, GameState, Level, PanelContext};
-use engine_api::ecs::{ComponentDescriptor, Value};
+use editor_api::egui::{Id, Ui};
+use editor_api::ui_kit::{Block, Theme, tr};
+use editor_api::{ActionSettings, Level, PanelContext, WorldView};
+use engine_api::ecs::{ComponentDescriptor, Resource, Value};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{
-    ChangeLast, KeptSettings, LastOperation, Operate, ReadyOperation, RunningOperation,
+    ChangeLast, KeptSettings, LastOperation, MODELING, Operate, ReadyOperation, RunningOperation,
+    WorkOn,
 };
+use scene_editor_types::ViewBox;
 use std::sync::Arc;
 
-/// The settings of what was just done to a mesh. Changing one does it again from the start, in the
-/// background. While the mouse is held, the result is only shown.
-#[derive(Default)]
-pub struct LastOperationBlock {
+/// The box over the view with the settings of what was just done to a mesh, if it has some. Changing one does it
+/// again from the start.
+pub struct LastOperationBox;
+
+impl ViewBox for LastOperationBox {
+    fn workspace(&self) -> Option<&str> {
+        Some(MODELING)
+    }
+
+    fn is_shown(&self, ctx: &PanelContext) -> bool {
+        let session = &ctx.session;
+        let last = session.get::<LastOperation>();
+        let adjusting = session.get::<Adjusting>();
+        let is_there = |last: &&LastOperation| descriptor(ctx.world, last.look.id()).is_some();
+        last.filter(is_there).is_some_and(|last| {
+            let is_shown = |it: &Adjusting| it.is_shown(ctx.world, last);
+            let mut fields = last.look.settings.fields.iter();
+            fields.any(|field| !field.is_hidden)
+                && (last.is_current(ctx.world) || adjusting.is_some_and(is_shown))
+        })
+    }
+
+    fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let frame = ui.ctx().cumulative_frame_nr();
+        let adjusting = ctx.session.remove::<Adjusting>();
+        let adjusting = adjusting.filter(|it| it.frame + 1 >= frame);
+        let mut adjusting = adjusting.unwrap_or_default();
+        adjusting.frame = frame;
+        adjusting.ui(ui, ctx);
+        ctx.session.insert(adjusting);
+        if ui.ui_contains_pointer() {
+            hold_shortcuts(ctx);
+        }
+    }
+}
+
+/// What the user changes in the settings of the last operation. It is done in the background. While the mouse is
+/// held, the result is only shown. It is in the session, and is forgotten once the settings are not on the screen
+/// anymore, such as after an undo.
+#[derive(Resource, Default)]
+#[resource(id = "modeling_editor.adjusting")]
+struct Adjusting {
+    /// The last one where the settings were on the screen.
+    frame: u64,
     /// What the user chose, until it is done.
     wanted: Option<Value>,
     running: Option<RunningOperation>,
@@ -23,74 +67,63 @@ pub struct LastOperationBlock {
     result: Option<Arc<EditMesh>>,
 }
 
-impl LastOperationBlock {
-    /// Shows it, and follows what the user changes.
+impl Adjusting {
+    /// Shows the settings, and follows what the user changes.
     ///
     /// # Arguments
     ///
-    /// * `ui` - The panel.
-    /// * `ctx` - What the editor gives to the panel.
-    pub fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let last = ctx.session.remove::<LastOperation>();
-        self.follow_last(last.as_ref());
-        let found = last.as_ref().filter(|last| self.is_current(ctx, last));
-        let found = found.and_then(|last| Some((descriptor(ctx.world, last.look.id())?, last)));
-        let Some((descriptor, last)) = found else {
-            *self = Self::default();
-            last.into_iter().for_each(|last| ctx.session.insert(last));
-            block().show(ui, |ui| {
-                caption(
-                    ui,
-                    tr("After an operation on a mesh, its settings are here."),
-                );
-            });
+    /// * `ui` - The box.
+    /// * `ctx` - What the editor gives to the box.
+    fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let Some(last) = ctx.session.get::<LastOperation>().cloned() else {
             return;
         };
-        block().show(ui, |ui| self.edit(ui, ctx, last, &descriptor));
-        let last = match ctx.game {
-            GameState::Stopped => self.follow(ui, ctx, last.clone()),
-            _ => last.clone(),
+        self.follow_last(&last);
+        let Some(descriptor) = descriptor(ctx.world, last.look.id()) else {
+            return;
         };
-        ctx.session.insert(last);
+        let title = tr(last.label);
+        let mut block = Block::new(Id::unique("last operation"), last.icon(), title);
+        if self.running.is_some() {
+            block = block.status("…", Theme::of(ui).muted);
+        }
+        block.show(ui, |ui| self.edit(ui, ctx, &last, &descriptor));
+        self.follow(ui, ctx, &last);
     }
 
     /// Forgets what is wanted, running or shown for an operation that is not the last one anymore.
     ///
     /// # Arguments
     ///
-    /// * `last` - What was just done, if there is something.
-    fn follow_last(&mut self, last: Option<&LastOperation>) {
-        let result = last.map(|last| &last.result);
-        let is_same = match (&self.result, result) {
-            (Some(old), Some(new)) => Arc::ptr_eq(old, new),
-            (None, None) => true,
-            _ => false,
-        };
-        if !is_same {
+    /// * `last` - What was just done.
+    fn follow_last(&mut self, last: &LastOperation) {
+        let result = self.result.as_ref();
+        if !result.is_some_and(|result| Arc::ptr_eq(result, &last.result)) {
             *self = Self {
-                result: result.cloned(),
+                frame: self.frame,
+                result: Some(last.result.clone()),
                 ..Self::default()
             };
         }
     }
 
-    /// Whether the mesh is still what the operation gave, or what the panel shows instead.
+    /// Whether the mesh is what other settings gave.
     ///
     /// # Arguments
     ///
-    /// * `ctx` - What the editor gives to the panel.
+    /// * `world` - The scene that has the mesh.
     /// * `last` - What was just done.
-    fn is_current(&self, ctx: &PanelContext, last: &LastOperation) -> bool {
-        let shown = self.shown.as_ref().map(|(_, mesh)| mesh);
-        last.is_current(ctx.world) || shown.is_some_and(|mesh| last.is_now(ctx.world, mesh))
+    fn is_shown(&self, world: WorldView, last: &LastOperation) -> bool {
+        let shown = self.shown.as_ref();
+        shown.is_some_and(|(_, mesh)| last.is_now(world, mesh))
     }
 
     /// The fields of the settings.
     ///
     /// # Arguments
     ///
-    /// * `ui` - Where the panel is drawn.
-    /// * `ctx` - What the editor gives to the panel.
+    /// * `ui` - Where the box is drawn.
+    /// * `ctx` - What the editor gives to the box.
     /// * `last` - What was just done.
     /// * `descriptor` - The settings that the operation has.
     fn edit(
@@ -100,17 +133,6 @@ impl LastOperationBlock {
         last: &LastOperation,
         descriptor: &ComponentDescriptor,
     ) {
-        ui.horizontal(|ui| {
-            let title = RichText::new(tr(last.label)).font(semibold(12.0));
-            ui.label(title.color(Theme::of(ui).text));
-            if self.running.is_some() {
-                ui.spinner();
-            }
-        });
-        ui.add_space(4.0);
-        if ctx.game != GameState::Stopped {
-            return caption(ui, tr("Stop the game to change it."));
-        }
         let about = About {
             component: descriptor,
             look: Some(&last.look.settings),
@@ -125,20 +147,19 @@ impl LastOperationBlock {
         }
     }
 
-    /// Does what the user chose, and returns the last operation as it is then. A single change can
-    /// be undone, whatever the settings that the mouse went through.
+    /// Does what the user chose. A single change can be undone, whatever the settings that the mouse went through.
     ///
     /// # Arguments
     ///
-    /// * `ui` - Where the panel is drawn.
-    /// * `ctx` - What the editor gives to the panel.
+    /// * `ui` - Where the box is drawn.
+    /// * `ctx` - What the editor gives to the box.
     /// * `last` - What was just done.
-    fn follow(&mut self, ui: &Ui, ctx: &mut PanelContext, last: LastOperation) -> LastOperation {
+    fn follow(&mut self, ui: &Ui, ctx: &mut PanelContext, last: &LastOperation) {
         self.take_result(ctx);
         if self.running.is_none()
             && let Some(settings) = self.wanted.clone()
         {
-            self.start(ctx, &last, settings);
+            self.start(ctx, last, settings);
         }
         let is_held = ui.input(|input| input.pointer.any_down());
         let is_over = !is_held && self.wanted.is_none();
@@ -159,14 +180,12 @@ impl LastOperationBlock {
                     result: Ok(result),
                 });
                 ctx.commands.act_late(&ChangeLast { settings });
-                last
             }
             shown => {
                 if let Some((_, mesh)) = &shown {
                     ctx.commands.hold(replace(&last.path, mesh.clone()));
                 }
                 self.shown = shown;
-                last
             }
         }
     }
@@ -176,7 +195,7 @@ impl LastOperationBlock {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - What the editor gives to the panel.
+    /// * `ctx` - What the editor gives to the box.
     fn take_result(&mut self, ctx: &mut PanelContext) {
         let Some(result) = self.running.as_ref().and_then(RunningOperation::take) else {
             return;
@@ -197,7 +216,7 @@ impl LastOperationBlock {
     ///
     /// # Arguments
     ///
-    /// * `ctx` - What the editor gives to the panel.
+    /// * `ctx` - What the editor gives to the box.
     /// * `last` - What was just done.
     /// * `settings` - What the user chose.
     fn start(&mut self, ctx: &mut PanelContext, last: &LastOperation, settings: Value) {
@@ -215,11 +234,18 @@ impl LastOperationBlock {
     }
 }
 
-/// The part of the panel that it is in.
-fn block() -> Block<'static> {
-    Block::new(
-        Id::unique("last operation"),
-        Icon::Undo,
-        tr("Last operation"),
-    )
+/// Keeps the keys of the operations from meaning something else while the mouse is over the box and the user edits
+/// a mesh: Delete would remove the whole object.
+///
+/// # Arguments
+///
+/// * `ctx` - What the editor gives to the box.
+fn hold_shortcuts(ctx: &mut PanelContext) {
+    let state = ctx.session.get::<Modeling>();
+    let edited = state.and_then(|state| state.edited(ctx.world, ctx.selection.main()));
+    if edited.is_some() {
+        let choices = choices(ctx.world, ctx.extensions);
+        let lines = Line::all(choices, ctx.extensions, WorkOn::Mesh);
+        shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
+    }
 }
