@@ -1,5 +1,6 @@
 use crate::SculptSurface;
 use crate::plane::SculptPlane;
+use crate::symmetry::Side;
 use glam::Vec3;
 
 /// Where a brush touches the surface, in the space of the mesh.
@@ -34,19 +35,20 @@ impl Default for DabPlace {
 }
 
 impl DabPlace {
-    /// The same on the other side of some axes.
+    /// The same on one side of a symmetry.
     ///
     /// # Arguments
     ///
-    /// * `side` - 1 or -1 for each axis.
-    pub fn mirrored(self, side: Vec3) -> Self {
+    /// * `side` - The side.
+    pub(crate) fn on(self, side: &Side) -> Self {
+        let turn = side.turn;
         Self {
-            center: self.center * side,
+            center: turn * self.center + side.shift,
             radius: self.radius,
-            motion: self.motion * side,
-            drag: self.drag * side,
-            turn: self.turn * side.element_product(),
-            view: self.view * side,
+            motion: turn * self.motion,
+            drag: turn * self.drag,
+            turn: self.turn * turn.determinant().signum(),
+            view: turn * self.view,
             pressure: self.pressure,
         }
     }
@@ -68,6 +70,9 @@ pub struct Dab {
     pub share: f32,
     /// What only this brush has, in the order that it chose.
     pub own: [f32; 2],
+    /// 1 along the axes of the mesh where the surface can move, and 0 along those that are locked. What an effect gives
+    /// is multiplied by it, so it is only for those that measure what is already done.
+    pub free: Vec3,
 }
 
 impl Dab {
@@ -122,6 +127,9 @@ pub struct SculptSample {
     /// How strong the brush is there, from 0 to 1. What an effect gives is already made weaker by this, so it is only
     /// for those that are not in proportion.
     pub weight: f32,
+    /// Which way the [texture](crate::SculptTexture) of the brush moves it, in place of the one of the brush: 1 for all
+    /// that the brush can do. `None` if it does not say.
+    pub relief: Option<Vec3>,
 }
 
 /// The surface at a vertex.
