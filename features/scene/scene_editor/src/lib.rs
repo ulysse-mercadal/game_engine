@@ -14,7 +14,7 @@ use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     Commands, ComponentLook, CountLabel, CountLabels, EditorPlugin, EditorRegistrar, FieldKind,
-    FieldLook, Place, ToolbarParts, Workspace, WorldView, export_editor_plugin,
+    FieldLook, Place, ToolbarParts, Workspace, WorkspaceGroup, WorldView, export_editor_plugin,
 };
 use engine_api::Manifest;
 use hierarchy::Hierarchy;
@@ -35,7 +35,9 @@ impl EditorPlugin for SceneEditor {
 
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
-        let workspace = Workspace::new("scene", "Scene", Icon::Scene).order(0);
+        let workspace = Workspace::new("scene", "Scene", Icon::Scene)
+            .group(WorkspaceGroup::Game)
+            .order(0);
         registrar.workspace(workspace.with_common_panels());
         registrar.panel("scene.hierarchy", Place::Left, Hierarchy::default());
         registrar.panel("scene.viewport", Place::Center, SceneView::default());

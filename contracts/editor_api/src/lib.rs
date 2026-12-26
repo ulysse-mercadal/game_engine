@@ -57,7 +57,7 @@ pub use thumbnails::{Drawing, Thumbnail, Thumbnails};
 pub use toolbar::{ToolbarPart, ToolbarParts};
 pub use ui_kit;
 pub use view::{PlayerView, View, ViewRequest};
-pub use workspace::{PlacedPanel, Size, Workspace};
+pub use workspace::{PlacedPanel, Size, Workspace, WorkspaceGroup};
 pub use world::WorldView;
 
 /// What the user reads from here in French, as [`ui_kit::add_texts`] wants it.

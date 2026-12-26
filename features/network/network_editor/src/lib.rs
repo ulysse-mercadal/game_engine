@@ -16,7 +16,8 @@ mod trial;
 use asset_editor_types::{AssetKind, AssetKinds};
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
-    EditorPlugin, EditorRegistrar, Place, Workspace, WorldView, export_editor_plugin,
+    EditorPlugin, EditorRegistrar, Place, Workspace, WorkspaceGroup, WorldView,
+    export_editor_plugin,
 };
 use engine_api::Manifest;
 use games::GameView;
@@ -40,6 +41,7 @@ impl EditorPlugin for NetworkEditor {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         let workspace = Workspace::new("network", "Network", Icon::Link)
+            .group(WorkspaceGroup::Test)
             .order(40)
             .panel("network.first", Place::Center)
             .wide_panel("network.link", Place::Right, 320.0)
