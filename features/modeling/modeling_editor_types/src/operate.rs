@@ -6,7 +6,7 @@ use crate::{
     menus,
 };
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, names};
 use editor_api::ui_kit::tr;
 use editor_api::{
     Action, ActionContext, ActionError, ActionKind, ActionSettings, Prepared, WorldView,
@@ -36,6 +36,9 @@ pub struct Operate {
     /// The numbers of the faces to work on, instead of what is selected. What is selected then stays
     /// so, unless the operation adds or removes elements.
     pub faces: Option<Vec<u32>>,
+    /// Works on the whole mesh, instead of what is selected. What is hidden is shown again. If the operation makes other
+    /// elements, nothing is selected then. It does not go with `faces`.
+    pub is_whole: bool,
     /// The version that `mesh.read` gave, when the settings have numbers of vertices, edges or
     /// faces: nothing is done if they are not the same ones anymore.
     pub version: Option<String>,
@@ -54,10 +57,16 @@ impl Action for Operate {
             return None;
         }
         let (_, settings) = described(ctx, &self.kind, &self.settings.0).ok()?;
-        let before = self.faces.is_some().then(|| target.mesh.clone());
+        let before = self.keeps_selection().then(|| target.mesh.clone());
+        if self.is_whole && self.faces.is_some() {
+            return None;
+        }
         let ready = Unready {
             action: self.clone(),
-            base: base_of(&target.mesh, self.faces.as_deref()).ok()?,
+            base: match self.is_whole {
+                true => None,
+                false => Some(self.base(&target.mesh).ok()?),
+            },
             mesh: target.mesh,
         };
         ready.compute(ctx, settings, before)
@@ -69,11 +78,11 @@ impl Action for Operate {
         let (look, settings) = described(ctx, &self.kind, &self.settings.0)?;
         let ready = ctx.session.remove::<ReadyOperation>();
         let ready = ready.filter(|ready| ready.is_for(&self, &target.mesh));
-        let before = self.faces.is_some().then(|| target.mesh.clone());
+        let before = self.keeps_selection().then(|| target.mesh.clone());
         let (base, result) = match ready {
             Some(ready) => (ready.base, ready.result.map_err(ActionError::new)?),
             None => {
-                let base = base_of(&target.mesh, self.faces.as_deref())?;
+                let base = self.base(&target.mesh)?;
                 let result = apply(ctx.world, &self.kind, &settings, &base, before.as_deref())?;
                 (base, result)
             }
@@ -93,6 +102,34 @@ impl Action for Operate {
 
     fn kinds(ctx: &ActionContext) -> Vec<ActionKind> {
         kinds(ctx, |_| true)
+    }
+}
+
+impl Operate {
+    /// Whether what is selected stays so, as the operation does not work on it.
+    fn keeps_selection(&self) -> bool {
+        self.is_whole || self.faces.is_some()
+    }
+
+    /// The mesh that the operation starts from.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh of the object.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the mesh does not have one of the faces, or if there are faces for an operation on the whole mesh.
+    fn base(&self, mesh: &Arc<EditMesh>) -> Result<Arc<EditMesh>, ActionError> {
+        if self.is_whole && self.faces.is_some() {
+            return Err(ActionError::new(tr(
+                "Choose the whole mesh or some faces, not both",
+            )));
+        }
+        match self.is_whole {
+            true => Ok(Arc::new(all_selected(mesh))),
+            false => base_of(mesh, self.faces.as_deref()),
+        }
     }
 }
 
@@ -320,7 +357,8 @@ impl ReadyOperation {
 struct Unready {
     action: Operate,
     mesh: Arc<EditMesh>,
-    base: Arc<EditMesh>,
+    /// `None` for all of the mesh, that takes a while to select.
+    base: Option<Arc<EditMesh>>,
 }
 
 impl Unready {
@@ -340,7 +378,7 @@ impl Unready {
         Self {
             action,
             mesh: base.clone(),
-            base: base.clone(),
+            base: Some(base.clone()),
         }
     }
 
@@ -359,11 +397,13 @@ impl Unready {
     ) -> Option<Task<Prepared>> {
         let kind = find_operation(ctx.world, &self.action.kind)?;
         let compute = move || -> Prepared {
-            let result = apply_operation(&kind, &settings, &self.base, before.as_deref());
+            let whole = || Arc::new(all_selected(&self.mesh));
+            let base = self.base.unwrap_or_else(whole);
+            let result = apply_operation(&kind, &settings, &base, before.as_deref());
             let ready = ReadyOperation {
                 action: self.action,
                 mesh: self.mesh,
-                base: self.base,
+                base,
                 result,
             };
             Box::new(move |session| session.insert(ready))
@@ -432,6 +472,20 @@ pub fn base_of(mesh: &Arc<EditMesh>, faces: Option<&[u32]>) -> Result<Arc<EditMe
     Ok(Arc::new(base))
 }
 
+/// A mesh with nothing hidden and everything selected.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn all_selected(mesh: &EditMesh) -> EditMesh {
+    let mut mesh = mesh.clone();
+    for domain in [Domain::Vertex, Domain::Edge, Domain::Face] {
+        mesh.remove_values(domain, names::HIDDEN);
+    }
+    Selection::of_vertices(&mesh, |_| true).write(&mut mesh);
+    mesh
+}
+
 /// Does an operation.
 ///
 /// # Arguments
@@ -464,8 +518,8 @@ fn described(
     kind: &str,
     given: &Value,
 ) -> Result<(OperationLook, Value), ActionError> {
-    let descriptor = descriptor(ctx.world, kind).ok_or_else(missing_operation)?;
-    let look = looks(ctx.extensions).remove(kind);
+    let descriptor = operation_descriptor(ctx.world, kind).ok_or_else(missing_operation)?;
+    let look = operation_look(ctx.extensions, kind);
     let look = look.unwrap_or_else(|| OperationLook::new(descriptor.id));
     let usual = (descriptor.default_value)().map_err(ActionError::new)?;
     Ok((look, merged(usual, given)))
@@ -485,7 +539,7 @@ fn check(
     given: &Value,
     look: &OperationLook,
 ) -> Result<(), ActionError> {
-    let descriptor = descriptor(world, kind).ok_or_else(missing_operation)?;
+    let descriptor = operation_descriptor(world, kind).ok_or_else(missing_operation)?;
     let info = (descriptor.type_info)();
     check_values(world, info, given, &look.settings.fields).map_err(ActionError::new)
 }
@@ -570,13 +624,24 @@ fn looks(extensions: &Extensions) -> HashMap<&'static str, OperationLook> {
     looks.map(|look| (look.id(), look)).collect()
 }
 
+/// How to show an operation. `None` if its plugin is gone.
+///
+/// # Arguments
+///
+/// * `extensions` - What the plugins bring to the editor.
+/// * `id` - The id of the operation.
+pub fn operation_look(extensions: &Extensions, id: &str) -> Option<OperationLook> {
+    let mut looks = extensions.get::<OperationLooks>();
+    looks.find_map(|look| look.call(|look| (look.id() == id).then(|| look.clone()))?)
+}
+
 /// The settings of an operation. `None` if its plugin is gone.
 ///
 /// # Arguments
 ///
 /// * `world` - Where the operations are.
 /// * `kind` - The operation.
-fn descriptor(world: WorldView, kind: &str) -> Option<ComponentDescriptor> {
+pub fn operation_descriptor(world: WorldView, kind: &str) -> Option<ComponentDescriptor> {
     find_operation(world, kind)?.call(|kind| kind.descriptor())
 }
 

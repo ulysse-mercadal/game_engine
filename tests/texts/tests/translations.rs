@@ -227,6 +227,7 @@ fn error_at(tokens: &[TokenTree], at: usize) -> Option<String> {
         "ModifierError",
         "CommandError",
         "VolumeError",
+        "VoxelError",
     ];
     if !is_error.iter().any(|it| is_name(&tokens[at], it)) || !is_name(tokens.get(at + 3)?, "new") {
         return None;
