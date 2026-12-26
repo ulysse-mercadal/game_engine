@@ -14,7 +14,7 @@ pub fn angle_between(one: Vec3, other: Vec3) -> f32 {
     });
     match one == Vec3::ZERO || other == Vec3::ZERO {
         true => 0.0,
-        false => one.angle_between(other),
+        false => one.cross(other).length().atan2(one.dot(other)),
     }
 }
 

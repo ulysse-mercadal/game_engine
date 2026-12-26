@@ -1,4 +1,4 @@
-use crate::badness;
+use crate::{MARGIN, badness};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh};
@@ -27,7 +27,8 @@ impl MeshCheck for BentFaces {
     fn find(&self, mesh: &EditMesh) -> Result<Findings, OperationError> {
         const WORST: f32 = 90.0;
         let faces = 0..mesh.count(Domain::Face) as u32;
-        let values = faces.map(|face| badness(bend(mesh, face).to_degrees(), self.angle, WORST));
+        let values =
+            faces.map(|face| badness(bend(mesh, face).to_degrees(), self.angle + MARGIN, WORST));
         Ok(Findings {
             domain: Domain::Face,
             values: values.collect(),

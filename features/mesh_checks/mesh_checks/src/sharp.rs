@@ -1,4 +1,4 @@
-use crate::badness;
+use crate::{MARGIN, badness};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh, Topology};
@@ -35,7 +35,11 @@ impl MeshCheck for SharpEdges {
             let [one, other] = [a, b].map(|corner| normals[topology.corner_face(corner) as usize]);
             let is_turned = mesh.corner_vertex(a) == mesh.corner_vertex(b);
             let other = if is_turned { -other } else { other };
-            badness(angle_between(one, other).to_degrees(), self.angle, 180.0)
+            badness(
+                angle_between(one, other).to_degrees(),
+                self.angle + MARGIN,
+                180.0,
+            )
         });
         Ok(Findings {
             domain: Domain::Edge,
