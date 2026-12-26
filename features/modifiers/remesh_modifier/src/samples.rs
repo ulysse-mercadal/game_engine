@@ -283,7 +283,7 @@ fn triangles(mesh: &EditMesh) -> Vec<Triangle> {
 }
 
 /// Whether a line goes in the mesh through a triangle, and how close it is to each corner. `None` if it goes
-/// beside.
+/// beside, or if the triangle is a single point.
 ///
 /// A line that goes through an edge is always on the same side of it, whichever triangle is asked. So it
 /// meets a single one of those that share the edge.
@@ -306,6 +306,5 @@ fn crossing(corners: [DVec2; 3], place: DVec2) -> Option<(bool, [f32; 3])> {
     }
     let total: f64 = sides.iter().map(|(_, size)| size).sum();
     let shares = sides.map(|(_, size)| (size / total) as f32);
-    let shares = if total > 0.0 { shares } else { [1.0 / 3.0; 3] };
-    Some((!is_left, shares))
+    (total > 0.0).then_some((!is_left, shares))
 }
