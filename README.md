@@ -208,8 +208,8 @@ without its modifiers, and without the pose of its bones.
 | B | Protect what is in a box, or go back to the brush |
 | Alt and the left button, middle or right button | Turn around the model, or slide the image |
 
-There are 33 brushes, in four families: those that add volume, those that smooth and flatten, those that pull, and
-those that protect or group.
+There are 36 brushes, in five families: those that add volume, those that smooth and flatten, those that pull, those
+that protect or group, and those that move or change the faces and keep the shape.
 Each one remembers its own settings, but they share their size unless the user wants another one for each. A size is
 in points of the screen or in meters of the scene.
 

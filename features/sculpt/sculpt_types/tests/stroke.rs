@@ -12,6 +12,7 @@ const RAISE: SculptBrush = SculptBrush {
     effect: |_, dab| dab.normal * dab.place.radius * dab.strength * dab.share,
     mark: None,
     reads_groups: false,
+    slides: false,
     reach: Reach::Below,
     footprint: Footprint::Ball,
     passes: 1,
