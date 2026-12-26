@@ -1,3 +1,4 @@
+use super::losses::Losses;
 use super::sparse_index::SparseIndex;
 use crate::component::{Component, Value};
 use crate::entity::Entity;
@@ -20,7 +21,7 @@ pub struct Column<T> {
     states: Vec<State>,
     /// Number of rows that queries do not see.
     hidden_count: usize,
-    last_loss: Tick,
+    losses: Losses,
     group: Option<ColumnGroup>,
 }
 
@@ -62,7 +63,7 @@ impl<T> Default for Column<T> {
             changed: Vec::new(),
             states: Vec::new(),
             hidden_count: 0,
-            last_loss: Tick::ZERO,
+            losses: Losses::default(),
             group: None,
         }
     }
@@ -161,7 +162,7 @@ impl<T> Column<T> {
     /// * `tick` - The current moment.
     pub fn remove(&mut self, entity: Entity, tick: Tick) -> Option<T> {
         let row = self.row(entity)?;
-        self.last_loss = tick;
+        self.losses.add(entity, tick);
         self.index.clear(entity.index());
         self.entities.swap_remove(row);
         self.added.swap_remove(row);
@@ -218,16 +219,16 @@ impl<T> Column<T> {
             }
             (true, false) => {
                 self.hidden_count += 1;
-                self.last_loss = tick;
+                self.losses.add(self.entities[row], tick);
             }
             _ => return false,
         }
         true
     }
 
-    /// When queries stopped seeing a row for the last time.
-    pub fn last_loss(&self) -> Tick {
-        self.last_loss
+    /// The rows that queries stopped seeing.
+    pub fn losses(&self) -> &Losses {
+        &self.losses
     }
 
     /// Whether the component itself is enabled, even if its entity is inactive. `None`
@@ -424,7 +425,7 @@ impl<T: Component> Column<T> {
     pub fn load(rows: Vec<SavedRow>, from: u32, tick: Tick) -> Result<Self, String> {
         let registry = registry_of::<T>();
         let mut column = Self::default();
-        column.last_loss = tick;
+        column.losses = Losses::unknown(tick);
         for row in rows {
             let value = migrate::<T>(row.value, from)?;
             column.insert(row.entity, from_value(value, &registry)?, tick);

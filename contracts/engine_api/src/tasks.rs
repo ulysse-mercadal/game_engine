@@ -7,16 +7,22 @@ use std::time::Duration;
 /// More threads would mostly wait for the disk, and take the memory of large files.
 const MOST_THREADS: usize = 4;
 
+/// Of the tasks that nobody waits for. A long one still lets others go by.
+const MOST_LATER_THREADS: usize = 2;
+
 /// Work done in the background, for what is too slow for a frame, such as reading a file.
 ///
 /// A task must end by itself, since a game waits for all of them before it starts, and must not
-/// [wait](Self::wait) for others.
+/// [wait](Self::wait) for others. What can come long after the game starts goes to [`start_later`](Self::start_later).
 ///
 /// It cannot use the world: a system starts it with a copy of what it needs, then looks each
 /// frame whether the [`Task`] has a result.
 #[derive(Resource, Clone)]
 #[resource(id = "engine.tasks")]
-pub struct Tasks(Arc<Pool>);
+pub struct Tasks {
+    now: Arc<Pool>,
+    later: Arc<Pool>,
+}
 
 struct Pool {
     state: Mutex<State>,
@@ -54,7 +60,10 @@ impl Default for Tasks {
         let threads = cores
             .saturating_sub(free_for_the_frames)
             .clamp(1, MOST_THREADS);
-        Self(Arc::new(Pool::new(threads)))
+        Self {
+            now: Arc::new(Pool::new(threads)),
+            later: Arc::new(Pool::new(threads.min(MOST_LATER_THREADS))),
+        }
     }
 }
 
@@ -66,36 +75,42 @@ impl Tasks {
     ///
     /// * `run` - The work to do.
     pub fn start<T: Send + 'static>(&self, run: impl FnOnce() -> T + Send + 'static) -> Task<T> {
-        let outcome = Arc::new(Outcome {
-            result: Mutex::new(None),
-            is_done: Condvar::new(),
-        });
-        let wanted = Arc::downgrade(&outcome);
-        self.0.add(Box::new(move || {
-            if let Some(outcome) = wanted.upgrade() {
-                let done = catch_panic(run);
-                *lock(&outcome.result) = Some(done);
-                outcome.is_done.notify_all();
-            }
-        }));
-        Task(outcome)
+        self.now.start(run)
     }
 
-    /// How many were started since the beginning.
+    /// The same for what is slow and only makes things better, such as a lighter version of what is drawn. It takes no
+    /// thread from the others, and a game does not wait for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - The work to do.
+    pub fn start_later<T: Send + 'static>(
+        &self,
+        run: impl FnOnce() -> T + Send + 'static,
+    ) -> Task<T> {
+        self.later.start(run)
+    }
+
+    /// How many were started since the beginning, without those for later.
     pub fn started(&self) -> u64 {
-        lock(&self.0.state).started
+        lock(&self.now.state).started
     }
 
-    /// Whether everything that was started is done.
+    /// Whether everything that was started is done, even what is for later.
     pub fn is_idle(&self) -> bool {
-        lock(&self.0.state).is_idle()
+        [&self.now, &self.later]
+            .iter()
+            .all(|pool| lock(&pool.state).is_idle())
     }
 
-    /// Waits until everything that was started is done.
+    /// Waits until everything that was started is done, except what is for later.
     pub fn wait(&self) {
-        let state = lock(&self.0.state);
-        let is_idle = self.0.is_idle.wait_while(state, |state| !state.is_idle());
-        drop(is_idle.unwrap_or_else(PoisonError::into_inner));
+        self.now.wait();
+    }
+
+    /// Waits until what is for later is done.
+    pub fn wait_for_later(&self) {
+        self.later.wait();
     }
 }
 
@@ -117,6 +132,37 @@ impl Pool {
             is_idle: Condvar::new(),
             threads,
         }
+    }
+
+    /// Adds what gives a result.
+    ///
+    /// # Arguments
+    ///
+    /// * `run` - The work to do.
+    fn start<T: Send + 'static>(
+        self: &Arc<Self>,
+        run: impl FnOnce() -> T + Send + 'static,
+    ) -> Task<T> {
+        let outcome = Arc::new(Outcome {
+            result: Mutex::new(None),
+            is_done: Condvar::new(),
+        });
+        let wanted = Arc::downgrade(&outcome);
+        self.add(Box::new(move || {
+            if let Some(outcome) = wanted.upgrade() {
+                let done = catch_panic(run);
+                *lock(&outcome.result) = Some(done);
+                outcome.is_done.notify_all();
+            }
+        }));
+        Task(outcome)
+    }
+
+    /// Waits until nothing is left.
+    fn wait(&self) {
+        let state = lock(&self.state);
+        let is_idle = self.is_idle.wait_while(state, |state| !state.is_idle());
+        drop(is_idle.unwrap_or_else(PoisonError::into_inner));
     }
 
     /// Adds a task, and starts a thread for it if there is room. If the system refuses
@@ -202,7 +248,10 @@ mod tests {
     ///
     /// * `threads` - How many tasks run at the same time, at most.
     fn tasks(threads: usize) -> Tasks {
-        Tasks(Arc::new(Pool::new(threads)))
+        Tasks {
+            now: Arc::new(Pool::new(threads)),
+            later: Arc::new(Pool::new(threads)),
+        }
     }
 
     #[test]
@@ -225,6 +274,20 @@ mod tests {
         assert_eq!(task.take_within(Duration::from_millis(1)), None);
         end.send(()).unwrap();
         assert_eq!(task.take_within(Duration::from_secs(60)), Some(Ok(true)));
+    }
+
+    #[test]
+    fn nobody_waits_for_what_is_for_later() {
+        let tasks = tasks(1);
+        let (end, is_over) = channel();
+        let later = tasks.start_later(move || is_over.recv().is_ok());
+        let now = tasks.start(|| 1);
+        tasks.wait();
+        assert_eq!(now.take(), Some(Ok(1)));
+        assert_eq!((later.take(), tasks.is_idle()), (None, false));
+        end.send(()).unwrap();
+        tasks.wait_for_later();
+        assert_eq!((later.take(), tasks.is_idle()), (Some(Ok(true)), true));
     }
 
     #[test]

@@ -21,7 +21,7 @@ use hierarchy::Hierarchy;
 use scene_editor_types::{
     ViewBoxes, ViewButtons, ViewDisplays, ViewModes, ViewOverlays, ViewTools,
 };
-use scene_types::DRAWN_OBJECTS;
+use scene_types::{DRAWN_OBJECTS, IMAGE_MEMORY};
 use tools::ToolButtons;
 use viewport::{GameView, SceneView};
 
@@ -55,6 +55,10 @@ impl EditorPlugin for SceneEditor {
         registrar.provide::<CountLabels>(Box::new(CountLabel {
             count: DRAWN_OBJECTS,
             label: "Drawn objects",
+        }));
+        registrar.provide::<CountLabels>(Box::new(CountLabel {
+            count: IMAGE_MEMORY,
+            label: "Memory of the images (KB)",
         }));
         looks()
             .into_iter()

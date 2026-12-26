@@ -844,6 +844,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "block_compression"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5ca8c67a97492f3c8263ce18d307053f8aa657e8ecbf191484676bb25ae5f4a"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "blocking"
 version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3167,6 +3176,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_reflect",
  "engine_api",
+ "glam",
  "image",
  "light_types",
  "scene_types",
@@ -5601,6 +5611,7 @@ dependencies = [
 name = "scene"
 version = "0.1.0"
 dependencies = [
+ "block_compression",
  "bytemuck",
  "engine",
  "engine_api",
@@ -5746,11 +5757,13 @@ dependencies = [
 name = "sculpt_editor"
 version = "0.1.0"
 dependencies = [
+ "asset_editor_types",
  "bevy_reflect",
  "edit_mesh_types",
  "editor_api",
  "engine_api",
  "glam",
+ "import_types",
  "mesh_tools_types",
  "modeling_editor_types",
  "modeling_types",

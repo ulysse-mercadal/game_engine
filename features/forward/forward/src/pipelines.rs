@@ -1,9 +1,10 @@
 use crate::node::{COLOR, DEPTH};
 use light_render_types::{LIGHTS_SHADER, SHADOWS_SHADER};
 use render_api::wgpu::{
-    BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType,
-    BufferBindingType, ColorTargetState, Device, PipelineLayoutDescriptor, SamplerBindingType,
-    ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureSampleType, TextureViewDimension,
+    BindGroupLayout, BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingType, BlendState,
+    BufferBindingType, ColorTargetState, DepthStencilState, Device, PipelineLayoutDescriptor,
+    SamplerBindingType, ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureSampleType,
+    TextureViewDimension,
 };
 use scene_render_types::{
     MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, closest_depth, material_layout,
@@ -17,7 +18,10 @@ const PASS_SHADER: &str = concat!(
 /// What the pass needs to draw meshes.
 pub struct Pipelines {
     pub frame_layout: BindGroupLayout,
-    pub meshes: MeshPipelines,
+    /// What hides the rest.
+    pub solid: MeshPipelines,
+    /// What is seen through. It does not hide anything, whatever the order.
+    pub blended: MeshPipelines,
 }
 
 impl Pipelines {
@@ -45,16 +49,31 @@ impl Pipelines {
             bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let pass = MeshPass {
+        let solid = MeshPass {
             label: "forward",
             layout: &layout,
             shader: &shader,
             fragment: "fragment",
             targets: &[Some(ColorTargetState::from(COLOR))],
             depth: Some(closest_depth(DEPTH)),
+            is_back_first: false,
+        };
+        let blended = MeshPass {
+            label: "forward blended",
+            targets: &[Some(ColorTargetState {
+                blend: Some(BlendState::ALPHA_BLENDING),
+                ..COLOR.into()
+            })],
+            depth: Some(DepthStencilState {
+                depth_write_enabled: Some(false),
+                ..closest_depth(DEPTH)
+            }),
+            is_back_first: true,
+            ..solid
         };
         Self {
-            meshes: MeshPipelines::new(device, &pass),
+            solid: MeshPipelines::new(device, &solid),
+            blended: MeshPipelines::new(device, &blended),
             frame_layout,
         }
     }

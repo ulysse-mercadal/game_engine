@@ -1,7 +1,7 @@
 {
   "version": 1,
   "nodes": {
-    "depth": { "kind": "overlay.depth" },
+    "depth": { "kind": "overlay.depth", "settings": { "sees_through": true } },
     "grid": {
       "kind": "overlay.grid",
       "inputs": { "color": "below.color", "depth": "depth.depth" }
