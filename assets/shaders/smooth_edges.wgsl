@@ -110,20 +110,20 @@ fn bend(lines: mat3x3f) -> f32 {
 fn find_edge(place: vec2f, size: vec2f, around: mat3x3f) -> Edge {
     let columns = transpose(around);
     var edge = Edge(place, vec2f(0.0, size.y), vec2f(size.x, 0.0), 0.0, 0.0);
-    var sides = around[1];
+    var line = around[1];
     if bend(around) >= bend(columns) {
         edge.along = vec2f(size.x, 0.0);
         edge.across = vec2f(0.0, size.y);
-        sides = columns[1];
+        line = columns[1];
     }
-    var other = sides.z;
-    if abs(sides.x - sides.y) >= abs(sides.z - sides.y) {
+    var other = line.z;
+    if abs(line.x - line.y) >= abs(line.z - line.y) {
         edge.across = -edge.across;
-        other = sides.x;
+        other = line.x;
     }
     edge.place += edge.across / 2.0;
-    edge.brightness = (sides.y + other) / 2.0;
-    edge.contrast = abs(sides.y - other);
+    edge.brightness = (line.y + other) / 2.0;
+    edge.contrast = abs(line.y - other);
     return edge;
 }
 
@@ -186,7 +186,8 @@ fn shift_alone(around: mat3x3f, contrast: f32) -> f32 {
 }
 
 /// Removes the stairs of the edges from a finished image, the way FXAA does: follows each
-/// edge to know where its stairs are, and takes a part of the color from the other side.
+/// edge to know where its stairs are, and takes a part of the color from the other side. Both
+/// images must have the same size.
 @fragment
 fn main(@builtin(position) position: vec4f, @location(0) place: vec2f) -> @location(0) vec4f {
     let pixel = vec2i(position.xy);
