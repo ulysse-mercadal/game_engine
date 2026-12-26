@@ -90,6 +90,7 @@ pub fn editor(project: &Project) -> Editor {
         &modeling_editor::EDITOR_PLUGIN,
         &mesh_operations_editor::EDITOR_PLUGIN,
         &object_tools_editor::EDITOR_PLUGIN,
+        &cut_tools_editor::EDITOR_PLUGIN,
         &array_modifier_editor::EDITOR_PLUGIN,
         &bevel_modifier_editor::EDITOR_PLUGIN,
         &boolean_modifier_editor::EDITOR_PLUGIN,

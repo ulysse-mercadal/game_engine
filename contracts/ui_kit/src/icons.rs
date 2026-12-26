@@ -6,6 +6,7 @@ use egui::{Color32, Image, ImageSource, Pos2, Rect, Ui, Vec2, load::Bytes};
 pub enum Icon {
     Add,
     Animation,
+    Bisect,
     Blur,
     Bone,
     Brush,
@@ -37,6 +38,7 @@ pub enum Icon {
     Hidden,
     Info,
     Keyframe,
+    Knife,
     LastFrame,
     Link,
     Lock,
@@ -129,6 +131,7 @@ impl Icon {
         match self {
             Self::Add => source!("add"),
             Self::Animation => source!("animation"),
+            Self::Bisect => source!("bisect"),
             Self::Blur => source!("blur"),
             Self::Bone => source!("bone"),
             Self::Brush => source!("brush"),
@@ -160,6 +163,7 @@ impl Icon {
             Self::Hidden => source!("hidden"),
             Self::Info => source!("info"),
             Self::Keyframe => source!("keyframe"),
+            Self::Knife => source!("knife"),
             Self::LastFrame => source!("last_frame"),
             Self::Link => source!("link"),
             Self::Lock => source!("lock"),

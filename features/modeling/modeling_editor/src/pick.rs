@@ -5,6 +5,7 @@ use edit_mesh_types::{Domain, EditMesh, names};
 use editor_api::egui::{Pos2, Rect, Vec2};
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::MeshRays;
+use modeling_editor_types::MeshSight;
 use scene_editor_types::{Projection, Ray};
 use std::ops::Range;
 use std::sync::Arc;
@@ -231,22 +232,20 @@ impl<'a> Picker<'a> {
                     Some((point.distance(pointer), place))
                 })
             }
-            Domain::Face | Domain::Corner => self.face_under(pointer),
+            Domain::Face | Domain::Corner => Some(self.face_under(pointer)?.0),
         }
     }
 
-    /// The first face under the mouse.
+    /// The first face under the mouse, with the point of it that is there.
     ///
     /// # Arguments
     ///
     /// * `pointer` - Where the mouse is.
-    fn face_under(&self, pointer: Pos2) -> Option<u32> {
+    fn face_under(&self, pointer: Pos2) -> Option<(u32, Vec3)> {
         let (ray, length) = self.ray(pointer);
-        let start = ray.start * length;
-        let hit = self
-            .rays
-            .hit(ray.origin, ray.direction, start..f32::INFINITY);
-        hit.map(|hit| hit.face)
+        let distances = ray.start * length..f32::INFINITY;
+        let hit = self.rays.hit(ray.origin, ray.direction, distances)?;
+        Some((hit.face, ray.origin + ray.direction * hit.distance))
     }
 
     /// The element that is the closest to the mouse, among those that can be seen.
@@ -442,6 +441,25 @@ impl<'a> Picker<'a> {
         let distance = (place - ray.origin).dot(ray.direction);
         let before: Range<f32> = ray.start * length..distance * (1.0 - ON_SURFACE);
         self.rays.hit(ray.origin, ray.direction, before).is_none()
+    }
+}
+
+impl MeshSight for Picker<'_> {
+    fn at(&self, domain: Domain, pointer: Pos2) -> Option<u32> {
+        Picker::at(self, domain, pointer)
+    }
+
+    fn on_edge(&self, edge: u32, pointer: Pos2) -> Vec3 {
+        let ends = self.ends(edge);
+        let closest = self.line(ends).map(|[a, b]| {
+            let along = closest([a, b], pointer);
+            self.on_line(ends, a.lerp(b, along))
+        });
+        closest.unwrap_or(ends[0])
+    }
+
+    fn on_surface(&self, pointer: Pos2) -> Option<Vec3> {
+        Some(self.face_under(pointer)?.1)
     }
 }
 

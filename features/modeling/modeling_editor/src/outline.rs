@@ -2,29 +2,9 @@
 
 use crate::state::Edited;
 use edit_mesh_types::{Domain, EditMesh};
-use editor_api::Lens;
 use glam::{Affine3A, Vec3};
 use modeling_types::ModifiedMeshes;
-use scene_editor_types::{Projection, ToolContext};
-
-/// Where the user looks from, in the world. `None` without perspective.
-///
-/// # Arguments
-///
-/// * `projection` - How the view shows the world.
-pub fn eye(projection: &Projection) -> Option<Vec3> {
-    let eye = projection.eye();
-    matches!(eye.lens, Lens::Perspective { .. }).then(|| eye.place.translation.into())
-}
-
-/// The direction that the user looks to in the middle of the view, in the world.
-///
-/// # Arguments
-///
-/// * `projection` - How the view shows the world.
-pub fn sight(projection: &Projection) -> Vec3 {
-    projection.eye().place.transform_vector3(Vec3::NEG_Z)
-}
+use scene_editor_types::ToolContext;
 
 /// The lines around the selected objects as the user sees them, but not those of the last one, in
 /// the mesh of the last one. Objects have their modifiers.
@@ -46,8 +26,11 @@ pub fn outlines(ctx: &ToolContext, place: &Affine3A) -> Vec<[Vec3; 2]> {
         let modified = modified.and_then(|meshes| Some(meshes.0.get(object)?.mesh.clone()));
         let mesh = modified.unwrap_or(edited.mesh);
         let to_object = edited.place.inverse();
-        let eye = eye(ctx.projection).map(|eye| to_object.transform_point3(eye));
-        let direction = to_object.transform_vector3(sight(ctx.projection));
+        let eye = ctx
+            .projection
+            .eye_place()
+            .map(|eye| to_object.transform_point3(eye));
+        let direction = to_object.transform_vector3(ctx.projection.forward());
         let to_mesh = place.inverse() * edited.place;
         lines.extend(placed(outline(&mesh, eye, direction), to_mesh));
     }
