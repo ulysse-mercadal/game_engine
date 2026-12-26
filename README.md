@@ -313,7 +313,7 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
   circle of `Resize` for a size. What it gives is written beside the mouse.
   Escape lets the tool go. K takes the knife.
-- An example of each operation that is a tool plays in a corner of the view, such as an arrow that pulls a
+- An example of the tool plays in a corner of the view, such as an arrow that pulls a
   face for `Extrude`. A light
   bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and `?` over the view
   brings it back.
@@ -323,7 +323,7 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts. They stay for the
   next times.
 - After an operation, a box in a corner of the view has its settings, such as how many times `Subdivide` cuts
-  each edge. Changing one does the operation again.
+  each edge, and how round the result is. Changing one does the operation again.
 - The other operations are in the menus over the view and in the one of the right click:
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
 
@@ -550,6 +550,8 @@ reads. Its setting `size` is the height of this texture, and the width is twice 
   graphics card.
 - `light` does the same for lights.
 - `forward` brings the node `forward.lit`, which draws all of that.
+- `shader_pass` finishes the image with shaders of the project: `tonemap.wgsl` fits the light in what a screen
+  shows, then `smooth_edges.wgsl` removes the stairs of the edges. The parameter `smooth_edges` turns this off.
 
 Passes never read the world. They ask for data by type, and the renderer only runs the
 extractors that provide it. Meshes and materials are assets: components hold their name,
