@@ -2,6 +2,7 @@
 
 mod cage;
 mod gizmo;
+mod lessons;
 mod selected;
 mod spin;
 

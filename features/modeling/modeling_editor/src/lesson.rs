@@ -3,23 +3,22 @@
 use crate::display::{Display, show_lessons};
 use crate::keys;
 use crate::last_operation::hold_shortcuts;
+use crate::lesson_example::Example;
 use crate::lesson_play::{Frame, Play};
-use crate::operations::Choice;
 use crate::pipeline;
-use crate::state::Modeling;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::epaint::RectShape;
 use editor_api::egui::{
     Align, Color32, Label, Layout, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    UiBuilder, Vec2, WidgetInfo, pos2, style::ScrollAnimation, vec2,
 };
 use editor_api::ui_kit::{Icon, Theme, icon_button, round_toggle, semibold, size, tr};
 use editor_api::{PanelContext, ViewRequest};
+use engine_api::Assets;
 use engine_api::ecs::{Entity, World};
-use engine_api::{Assets, ResourceMap};
 use glam::Vec3;
 use light_types::DirectionalLight;
-use modeling_editor_types::{Lesson, MODELING, Sketch, color_of};
+use modeling_editor_types::{MODELING, Sketch, color_of};
 use modeling_types::{EditedMesh, MeshDetails};
 use render_api::Pipeline;
 use scene_editor_types::{BoxSide, ViewBox};
@@ -29,7 +28,18 @@ use std::sync::Arc;
 /// The name of the cube in the world of the example.
 const CUBE: &str = "lesson";
 
-/// Plays the [`Lesson`] of the tool that the user holds, until they close it.
+/// How far the button of the help is from the edges of what is in the box.
+const BULB_MARGIN: f32 = 4.0;
+
+/// What the box remembers about the help.
+#[derive(Clone, Copy, Default)]
+struct Help {
+    is_open: bool,
+    /// Whether it opened or closed since the last time that it was drawn.
+    is_new: bool,
+}
+
+/// Plays the [`Lesson`](modeling_editor_types::Lesson) of the tool that the user holds, until they close it.
 pub struct LessonBox {
     picture: Arc<Pipeline>,
     cage: Arc<Pipeline>,
@@ -55,18 +65,18 @@ impl ViewBox for LessonBox {
 
     fn is_shown(&self, ctx: &PanelContext) -> bool {
         let display = ctx.session.get::<Display>();
-        display.is_some_and(|display| display.lessons) && held(ctx.session).is_some()
+        display.is_some_and(|display| display.lessons) && Example::of_held(ctx).is_some()
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let Some((choice, name, lesson)) = held(ctx.session) else {
+        let Some(example) = Example::of_held(ctx) else {
             return;
         };
         let theme = Theme::of(ui);
         ui.horizontal(|ui| {
-            let title = RichText::new(tr(name)).font(semibold(12.0));
+            let title = RichText::new(tr(example.look.label)).font(semibold(12.0));
             ui.add(Label::new(title.color(theme.text)).selectable(false));
-            let keys = RichText::new(keys::name(ui, &choice.entry.shortcuts)).size(12.0);
+            let keys = RichText::new(keys::name(ui, example.shortcuts())).size(12.0);
             ui.add(Label::new(keys.color(theme.muted)).selectable(false));
             let close = tr("Hide the example");
             let space = vec2(ui.available_width(), ui.available_height());
@@ -77,12 +87,16 @@ impl ViewBox for LessonBox {
                 show_lessons(ui, ctx, false);
             }
         });
-        let picture = self.play(ui, ctx, &choice, lesson);
-        if bulb(ui, &picture) {
-            for line in lesson.lines {
-                ui.label(RichText::new(tr(line)).size(12.0).color(theme.secondary));
-            }
+        let picture = self.play(ui, ctx, &example);
+        let id = ui.scope_id().with("help");
+        let mut help_state = ui
+            .data(|data| data.get_temp::<Help>(id))
+            .unwrap_or_default();
+        if help_state.is_open {
+            help(ui, example.lesson.lines);
         }
+        bulb(ui, &picture, &mut help_state);
+        ui.data_mut(|data| data.insert_temp(id, help_state));
         if ui.ui_contains_pointer() {
             hold_shortcuts(ctx);
         }
@@ -96,22 +110,15 @@ impl LessonBox {
     ///
     /// * `ui` - The box.
     /// * `ctx` - What the editor gives to the box.
-    /// * `choice` - The operation of the tool.
-    /// * `lesson` - What to show of it.
-    fn play(
-        &self,
-        ui: &mut Ui,
-        ctx: &mut PanelContext,
-        choice: &Choice,
-        lesson: Lesson,
-    ) -> Response {
+    /// * `example` - What to show.
+    fn play(&self, ui: &mut Ui, ctx: &mut PanelContext, example: &Example) -> Response {
         const RATIO: f32 = 0.62;
         const ROUND: f32 = 6.0;
         let width = ui.available_width();
         let (area, response) = ui.allocate_exact_size(vec2(width, width * RATIO), Sense::hover());
         let play = ctx.session.remove::<Play>();
-        let mut play = Play::go_on(play, ui, choice, lesson);
-        let frame = play.frame(ui, ctx.world, choice, lesson, area);
+        let mut play = Play::go_on(play, ui, example);
+        let frame = play.frame(ui, example, area);
         ctx.session.insert(play);
         let Some(frame) = frame else {
             return response;
@@ -123,7 +130,7 @@ impl LessonBox {
         request.pipeline = Some(self.picture.clone());
         request.overlays = vec![self.cage.clone()];
         let mesh = frame.mesh.clone();
-        let selects = match lesson.selects {
+        let selects = match example.lesson.selects {
             Domain::Vertex => Domain::Vertex,
             _ => Domain::Edge,
         };
@@ -149,38 +156,60 @@ impl LessonBox {
     }
 }
 
-/// A button in the corner of the picture while the mouse is over it, that shows or hides what there is to know
-/// about the tool. Returns whether it is shown.
+/// What there is to know about the tool. The last line leaves room for the [button](bulb).
 ///
 /// # Arguments
 ///
 /// * `ui` - The box.
-/// * `picture` - Where the picture is.
-fn bulb(ui: &mut Ui, picture: &Response) -> bool {
-    const MARGIN: f32 = 4.0;
-    let corner = picture.rect.right_bottom() - Vec2::splat(MARGIN);
-    let place = Rect::from_min_max(corner - Vec2::splat(size::ROW), corner);
-    let id = ui.scope_id().with("bulb");
-    let is_open = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or(false);
-    let is_seen = is_open || ui.rect_contains_pointer(picture.rect);
-    let mut corner = ui.new_child(UiBuilder::new().max_rect(place));
-    corner.set_opacity(if is_seen { 1.0 } else { 0.0 });
-    let name = tr("How to use this tool");
-    let is_clicked = round_toggle(&mut corner, Icon::PointLight, name, is_open).clicked();
-    let is_open = is_open != is_clicked;
-    ui.data_mut(|data| data.insert_temp(id, is_open));
-    is_open
+/// * `lines` - What to know, in English.
+fn help(ui: &mut Ui, lines: &[&str]) {
+    let color = Theme::of(ui).secondary;
+    let text = |line: &str| Label::new(RichText::new(tr(line)).size(12.0).color(color)).wrap();
+    let Some((last, lines)) = lines.split_last() else {
+        return;
+    };
+    for line in lines {
+        ui.add(text(line));
+    }
+    let height = size::ROW + BULB_MARGIN;
+    let room = vec2(ui.available_width() - height - BULB_MARGIN, height);
+    ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_height(height);
+        ui.add(text(last));
+    });
 }
 
-/// The operation that the user holds as a tool, the name of this tool, and what shows how to use it. `None` if there is nothing to show.
+/// A button that shows or hides what there is to know about the tool. It is in the bottom right corner of the box,
+/// which grows upwards, so it stays under the mouse. It is only seen over the picture while nothing is shown.
 ///
 /// # Arguments
 ///
-/// * `session` - What has the tool.
-fn held(session: &ResourceMap) -> Option<(Choice, &'static str, Lesson)> {
-    let choice = session.get::<Modeling>()?.held_operation.as_ref()?;
-    let tool = choice.entry.tool.as_ref()?;
-    Some((choice.clone(), tool.label, tool.lesson?))
+/// * `ui` - The box, with everything else in it already.
+/// * `picture` - Where the picture is.
+/// * `help` - Whether it is shown.
+fn bulb(ui: &mut Ui, picture: &Response, help: &mut Help) {
+    let corner = pos2(picture.rect.right(), ui.min_rect().bottom()) - Vec2::splat(BULB_MARGIN);
+    let place = Rect::from_min_max(corner - Vec2::splat(size::ROW), corner);
+    if help.is_new {
+        help.is_new = false;
+        let below = place.translate(vec2(0.0, place.height()));
+        ui.scroll_to_rect_animation(below, Some(Align::BOTTOM), ScrollAnimation::none());
+        ui.ctx()
+            .request_discard("the box has another height, and it is placed from its bottom");
+    }
+    let is_seen = help.is_open || ui.rect_contains_pointer(picture.rect);
+    let mut corner = ui.new_child(
+        UiBuilder::new()
+            .scope_id(ui.scope_id().with("bulb"))
+            .max_rect(place),
+    );
+    corner.set_opacity(if is_seen { 1.0 } else { 0.0 });
+    let name = tr("How to use this tool");
+    if round_toggle(&mut corner, Icon::PointLight, name, help.is_open).clicked() {
+        help.is_open = !help.is_open;
+        help.is_new = true;
+        ui.ctx().request_repaint();
+    }
 }
 
 /// Puts the cube of the example in its world, with a light. Returns it, or `None` if the world has no room.
@@ -242,6 +271,11 @@ fn show(ui: &Ui, area: Rect, frame: &Frame) {
     }
     if let Some(on_edge) = &frame.on_edge {
         on_edge.show(&sketch(Sketch::DRAWN));
+    }
+    if frame.drawn.len() > 1 {
+        let sketch = sketch(Sketch::DRAWN);
+        sketch.path(&frame.drawn);
+        frame.drawn.iter().for_each(|place| sketch.dot(*place, 2.5));
     }
     if let Some((place, value)) = &frame.value {
         sketch(Sketch::STILL).text_on_screen(*place, value);
