@@ -12,6 +12,7 @@ workspace = true
 edit_mesh_types.workspace = true
 glam.workspace = true
 mesh_tools_types.workspace = true
+paint_types.workspace = true
 scene_types.workspace = true
 
 [dev-dependencies]

@@ -1,3 +1,4 @@
+use crate::dab::SculptSample;
 use crate::marks::Marks;
 use crate::pieces::{Piece, cut};
 use edit_mesh_types::{Domain, EditMesh, Topology};
@@ -112,6 +113,52 @@ impl SculptSurface {
             let [a, b] = self.mesh.edges()[*edge as usize];
             if a == vertex { b } else { a }
         })
+    }
+
+    /// What a brush knows about a vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn sample(&self, vertex: u32) -> SculptSample {
+        let position = self.position(vertex);
+        let is_border = |edge: &u32| self.topology.edge_faces(*edge).count() < 2;
+        let edges = self.topology.vertex_edges(vertex).iter();
+        let edges = edges.map(|edge| (is_border(edge), self.mesh.edges()[*edge as usize]));
+        let other = |[a, b]: [u32; 2]| self.position(if a == vertex { b } else { a });
+        let nothing = [(Vec3::ZERO, 0.0); 2];
+        let [inside, border] = edges.fold(nothing, |mut sums, (is_border, edge)| {
+            let (sum, count) = &mut sums[usize::from(is_border)];
+            *sum += other(edge);
+            *count += 1.0;
+            sums
+        });
+        let (sum, count) = if border.1 > 0.0 { border } else { inside };
+        SculptSample {
+            position,
+            normal: self.normal(vertex),
+            around: match count > 0.0 {
+                true => sum / count,
+                false => position,
+            },
+        }
+    }
+
+    /// Moves the vertices that are not where another mesh has them, such as the same one before a stroke. Returns
+    /// the same as [`move_vertices`](Self::move_vertices).
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - A mesh with the same faces.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh has fewer vertices.
+    pub fn move_to(&mut self, mesh: &EditMesh) -> Vec<u32> {
+        let places = (0..).zip(mesh.positions());
+        let moves = places.filter(|(vertex, place)| self.position(*vertex) != **place);
+        let moves: Vec<_> = moves.map(|(vertex, place)| (vertex, *place)).collect();
+        self.move_vertices(&moves)
     }
 
     /// The first visible face that a ray meets, on either side. `None` if it meets none.
