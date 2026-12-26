@@ -287,6 +287,10 @@ opt-level = 3
 [profile.dev.package.material_types]
 opt-level = 3
 
+# It draws what can hide the rest of the scene, at each frame.
+[profile.dev.package.scene]
+opt-level = 3
+
 # It solves large systems of equations.
 [profile.dev.package.uv_types]
 opt-level = 3
