@@ -76,7 +76,8 @@ pub use loops::{
     CurveLoops, Flatten, FlattenAlong, FollowLines, LineSpread, RelaxLoops, SpaceLoops, ToCircle,
 };
 pub use marks::{
-    BevelWeight, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle, Shade,
+    BevelWeight, ChangeThickness, Crease, CreaseVertices, MarkSeam, MarkSharp, MarkSharpByAngle,
+    Shade,
 };
 pub use merge::{Merge, MergeAt, MergeClose};
 pub use normals::{
@@ -153,6 +154,7 @@ impl LogicPlugin for MeshOperations {
             ConnectPairs,
             ConnectPath,
             ConvexHull,
+            ChangeThickness,
             Crease,
             CreaseVertices,
             CurveLoops,
