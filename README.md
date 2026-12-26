@@ -260,7 +260,7 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - O makes what is around the selection follow it.
 - G twice slides the selected edges, or the vertices, along the surface, and Shift+V slides vertices.
   Shift+Alt+S rounds the selection to a sphere, and Ctrl+Shift+Alt+S leans it.
-- `Mesh > Cut at the cursor` cuts the selection along a plane. The panel `Last operation` turns the plane,
+- `Mesh > Cut at the cursor` cuts the selection along a plane. The panel `Tool` turns the plane,
   takes one side away and closes the shape.
 - With whole objects, Ctrl+J joins them in the last one and P divides them. Ctrl+A puts their place in
   the mesh, Alt with G, R or S puts it back to zero, and Ctrl+M mirrors them. Alt+D duplicates an
@@ -271,7 +271,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
 - Ctrl and the right button extrude the selection to the mouse.
-- The panel `Last operation` changes what was just done.
+- The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts, and below those
+  of the last operation, which do it again. The first ones stay for the next times.
 - The other operations are in the menus over the view and in the one of the right click:
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
 
