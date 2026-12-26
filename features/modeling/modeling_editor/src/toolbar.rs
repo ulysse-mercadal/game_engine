@@ -11,7 +11,6 @@ use editor_api::egui::Ui;
 use editor_api::ui_kit::{Icon, tool_toggle, tr};
 use editor_api::{ActionContext, ToolbarPart};
 use modeling_editor_types::MODELING;
-use scene_editor_types::ToolSettings;
 
 /// What the user changes: objects, or the vertices, edges or faces of a mesh.
 pub struct EditModes;
@@ -41,11 +40,6 @@ impl ToolbarPart for EditModes {
             elements(ui, ctx, &state);
         }
         ctx.session.insert(state);
-        let settings = ctx.session.get_or_default::<ToolSettings>();
-        let snaps = tool_toggle(ui, Icon::Magnet, tr("Snap"), settings.is_snapping);
-        if snaps.on_hover_text(tr("Snap: move by steps")).clicked() {
-            settings.is_snapping = !settings.is_snapping;
-        }
     }
 }
 

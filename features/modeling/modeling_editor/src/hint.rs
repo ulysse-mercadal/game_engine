@@ -1,7 +1,7 @@
 use crate::motion::Motion;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Theme, tr, view};
-use glam::Affine3A;
+use glam::{Affine3A, Vec3};
 use scene_editor_types::{ToolContext, view_hint};
 
 /// Tells what happens at the bottom of the view, and draws the axis that is held.
@@ -45,4 +45,20 @@ pub fn show_motion(
         None => (help, theme.muted),
     };
     view_hint(ui, area, &text, second, ink);
+}
+
+/// Marks the point that a movement stops on.
+///
+/// # Arguments
+///
+/// * `ui` - The view.
+/// * `ctx` - Where the user works.
+/// * `target` - The point, in the world. `None` if there is none.
+pub fn show_target(ui: &Ui, ctx: &ToolContext, target: Option<Vec3>) {
+    const RADIUS: f32 = 7.0;
+    if let Some(point) = target.and_then(|target| ctx.projection.point(target)) {
+        let painter = ui.painter_at(ctx.view.rect);
+        painter.circle_stroke(point, RADIUS, (3.0, view::ON_AXIS));
+        painter.circle_stroke(point, RADIUS, (1.5, view::SELECTION));
+    }
 }
