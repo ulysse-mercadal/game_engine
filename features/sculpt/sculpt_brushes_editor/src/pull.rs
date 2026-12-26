@@ -131,6 +131,7 @@ pub const ALL: [SculptBrushKind; 11] = [
         help: "Pushes along the stroke",
         plane_use: PlaneUse::Normal,
         icon: Icon::Nudge,
+        needs_motion: true,
         effect: |_, dab| {
             let motion = dab.along(dab.place.motion);
             motion.clamp_length_max(dab.place.radius) * dab.strength

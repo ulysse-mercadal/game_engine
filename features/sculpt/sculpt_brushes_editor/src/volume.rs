@@ -11,11 +11,18 @@ const CLAY: f32 = 0.5;
 
 const BASE: SculptBrushKind = SculptBrushKind {
     ways: Some(["Raise", "Dig"]),
+    can_build_up: true,
     ..SculptBrushKind::new(BrushFamily {
         id: "sculpt.volume",
         label: "Add volume",
         order: 0,
     })
+};
+
+/// What clay adds piles up.
+const BUILDS_UP: SculptDefaults = SculptDefaults {
+    builds_up: true,
+    ..SculptDefaults::USUAL
 };
 
 const PINCH: OwnSetting = OwnSetting {
@@ -44,6 +51,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         icon: Icon::DrawSharp,
         effect: |sample, dab| sample.first.normal * height(dab),
         reads_start: true,
+        can_build_up: false,
         defaults: SculptDefaults {
             strength: 0.8,
             falloff: "brushes.sharper",
@@ -58,6 +66,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         help: "Flattens while it adds",
         icon: Icon::Clay,
         effect: clay,
+        defaults: BUILDS_UP,
         ..BASE
     },
     SculptBrushKind {
@@ -69,7 +78,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         footprint: Footprint::Square(0.2),
         defaults: SculptDefaults {
             hardness: 0.5,
-            ..SculptDefaults::USUAL
+            ..BUILDS_UP
         },
         ..BASE
     },
@@ -79,6 +88,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         help: "Presses clay as a thumb does",
         icon: Icon::ClayThumb,
         effect: |sample, dab| clay(sample, &tilted(dab)),
+        defaults: BUILDS_UP,
         ..BASE
     },
     SculptBrushKind {
@@ -89,6 +99,7 @@ pub const ALL: [SculptBrushKind; 10] = [
         icon: Icon::Layer,
         effect: layer,
         reads_start: true,
+        can_build_up: false,
         own: &[OwnSetting {
             label: "Height",
             start: 0.1,

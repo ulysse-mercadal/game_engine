@@ -1,5 +1,5 @@
-use crate::SculptSurface;
 use crate::dab::Dab;
+use crate::places::Places;
 use glam::{Vec2, Vec3};
 
 /// What a brush touches around its center.
@@ -22,15 +22,15 @@ impl Footprint {
     ///
     /// # Arguments
     ///
-    /// * `surface` - What is below it.
+    /// * `places` - Where the vertices are.
     /// * `dab` - Where it is.
-    pub(crate) fn find(self, surface: &SculptSurface, dab: &Dab) -> Vec<u32> {
+    pub(crate) fn find(self, places: &Places, dab: &Dab) -> Vec<u32> {
         let place = &dab.place;
         match self {
-            Self::Ball => surface.within(place.center, place.radius),
-            Self::Wide(factor) => surface.within(place.center, place.radius * factor),
-            Self::Square(_) => surface.within(place.center, place.radius * 3f32.sqrt()),
-            Self::Circle => surface.along_line(
+            Self::Ball => places.within(place.center, place.radius),
+            Self::Wide(factor) => places.within(place.center, place.radius * factor),
+            Self::Square(_) => places.within(place.center, place.radius * 3f32.sqrt()),
+            Self::Circle => places.along_line(
                 [place.center, place.view.normalize_or(dab.normal)],
                 place.radius,
             ),

@@ -1,13 +1,13 @@
 use crate::marks::Marks;
+use crate::places::Bounds;
 use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
-use mesh_tools_types::Ray;
 use std::ops::Range;
 
 /// How many faces a piece has at most.
 const LARGEST: usize = 1024;
 
-/// Faces that are close to each other, in a box.
+/// Faces that are close to each other.
 #[derive(Clone, Debug)]
 pub(crate) struct Piece {
     pub faces: Vec<u32>,
@@ -15,8 +15,6 @@ pub(crate) struct Piece {
     vertices: Vec<u32>,
     /// How many vertices, from the first one, are in no piece before this one.
     own: usize,
-    low: Vec3,
-    high: Vec3,
 }
 
 impl Piece {
@@ -25,48 +23,13 @@ impl Piece {
         &self.vertices[..self.own]
     }
 
-    /// Fits the box to the vertices.
+    /// The box around its vertices.
     ///
     /// # Arguments
     ///
     /// * `positions` - Where each vertex of the mesh is.
-    pub fn fit(&mut self, positions: &[Vec3]) {
-        let points = self.vertices.iter().map(|it| positions[*it as usize]);
-        let nothing = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-        (self.low, self.high) = points.fold(nothing, |(low, high), it| (low.min(it), high.max(it)));
-    }
-
-    /// Whether a part of the box is in a ball.
-    ///
-    /// # Arguments
-    ///
-    /// * `center` - The middle of the ball.
-    /// * `radius` - Its radius.
-    pub fn touches(&self, center: Vec3, radius: f32) -> bool {
-        center.distance_squared(center.clamp(self.low, self.high)) <= radius * radius
-    }
-
-    /// Whether the box can have something close to a line.
-    ///
-    /// # Arguments
-    ///
-    /// * `line` - A point of the line, then its direction, with a length of 1.
-    /// * `radius` - How far from the line to look.
-    pub fn is_around(&self, line: [Vec3; 2], radius: f32) -> bool {
-        let [point, direction] = line;
-        let offset = (self.low + self.high) / 2.0 - point;
-        let distance = (offset - direction * offset.dot(direction)).length();
-        distance <= radius + self.low.distance(self.high) / 2.0
-    }
-
-    /// Whether a ray goes through the box.
-    ///
-    /// # Arguments
-    ///
-    /// * `ray` - The ray.
-    /// * `distances` - The distances to look at.
-    pub fn is_crossed(&self, ray: Ray, distances: Range<f32>) -> bool {
-        ray.crosses([self.low, self.high], distances)
+    pub fn bounds(&self, positions: &[Vec3]) -> Bounds {
+        Bounds::around(self.vertices.iter().map(|it| positions[*it as usize]))
     }
 }
 
@@ -100,15 +63,11 @@ pub(crate) fn cut(mesh: &EditMesh) -> (Vec<Piece>, Vec<Option<u32>>) {
         }
         let own = vertices.len();
         vertices.extend(others);
-        let mut piece = Piece {
+        Piece {
             faces,
             vertices,
             own,
-            low: Vec3::ZERO,
-            high: Vec3::ZERO,
-        };
-        piece.fit(mesh.positions());
-        piece
+        }
     });
     (pieces.collect(), piece_of_face)
 }
