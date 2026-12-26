@@ -3,7 +3,7 @@ use editor_api::ui_kit::Icon;
 use sculpt_editor_types::SculptRemake;
 
 /// What makes the faces of a sculpture again.
-pub const ALL: [SculptRemake; 3] = [
+pub const ALL: [SculptRemake; 4] = [
     SculptRemake {
         operation: "mesh.remesh_voxels",
         label: "Remesh with voxels",
@@ -13,11 +13,19 @@ pub const ALL: [SculptRemake; 3] = [
         shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::R)),
     },
     SculptRemake {
+        operation: "mesh.remesh_quads",
+        label: "Remesh with quads",
+        button: "Make the quads",
+        icon: Icon::Mesh,
+        order: 1,
+        shortcut: None,
+    },
+    SculptRemake {
         operation: "mesh.even_detail",
         label: "Same detail everywhere",
         button: "Fill",
         icon: Icon::Mesh,
-        order: 1,
+        order: 2,
         shortcut: None,
     },
     SculptRemake {
@@ -25,7 +33,7 @@ pub const ALL: [SculptRemake; 3] = [
         label: "Make symmetric",
         button: "Apply",
         icon: Icon::Symmetry,
-        order: 2,
+        order: 3,
         shortcut: None,
     },
 ];

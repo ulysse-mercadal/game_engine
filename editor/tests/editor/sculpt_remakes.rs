@@ -72,6 +72,25 @@ fn ctrl_r_makes_the_faces_again_with_the_mask() {
 }
 
 #[test]
+fn the_faces_become_quads() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    open_tab(&mut window, "Maillage");
+    write_number(&mut window, "Nombre de faces", "1000");
+    click(&mut window, "Faire les quadrilatères");
+    ready(&mut window);
+    let after = mesh(&window, object);
+    assert_closed(&after);
+    assert!(after.faces().all(|face| face.len() == 4));
+    assert!((800..1250).contains(&faces(&after)), "{}", faces(&after));
+    assert!((volume(&after) - volume(&before)).abs() < 0.02 * volume(&before));
+    stroke(&mut window, Modifiers::NONE, vec2(40.0, 0.0));
+    ready(&mut window);
+    assert_ne!(mesh(&window, object).positions(), after.positions());
+    no_message(&window);
+}
+
+#[test]
 fn a_stroke_goes_on_the_new_faces() {
     let (mut window, object) = open_ball();
     open_tab(&mut window, "Maillage");

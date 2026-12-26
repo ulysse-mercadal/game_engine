@@ -247,7 +247,8 @@ copied with a thickness. A group can be copied the same way.
 
 The tab `Mesh` makes the faces again. Ctrl+R gives a surface of small squares that are all the same
 size, for more detail everywhere or after a shape was stretched. The mask, the groups and the colors of the vertices
-follow. Another command makes one side the reflection of the other.
+follow. `Remesh with quads` gives about as many faces of four sides as wanted instead, along the shape and its sharp
+edges, the same on both sides of a mirror if there is one. Another command makes one side the reflection of the other.
 
 `Dynamic detail`, in the same tab, lets the brushes cut the faces that are too large below them and merge those that are
 too small, so that a detail always has enough faces. Their size is measured on the screen, in the scene or as a part of

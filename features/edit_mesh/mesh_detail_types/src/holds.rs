@@ -95,12 +95,29 @@ impl DetailSurface {
         }
     }
 
+    /// Whether an edge stays where it is: a border, or a line between two parts that have to stay apart.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - The ends of the edge.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no such vertex.
+    pub fn is_kept(&self, ends: [u32; 2]) -> bool {
+        self.is_line(ends, &self.along(ends))
+    }
+
     /// The vertices that an edge links to one.
     ///
     /// # Arguments
     ///
     /// * `vertex` - The vertex.
-    pub(crate) fn neighbors(&self, vertex: u32) -> Vec<u32> {
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no such vertex.
+    pub fn neighbors(&self, vertex: u32) -> Vec<u32> {
         let around = self.around(vertex).iter();
         let all = around.filter_map(|triangle| self.vertices(*triangle));
         let mut all: Vec<_> = all.flatten().filter(|other| *other != vertex).collect();
