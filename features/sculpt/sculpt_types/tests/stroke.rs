@@ -3,7 +3,7 @@ use glam::Vec3;
 use mesh_testing::{ball, grid};
 use sculpt_types::{
     DabPlace, DrawnSurface, Facing, Footprint, PenUse, Reach, SculptBrush, SculptPlane,
-    SculptStroke, SculptSurface, smooth,
+    SculptStroke, SculptSurface, SculptSymmetry, smooth,
 };
 
 /// Raises the surface.
@@ -28,7 +28,7 @@ const RAISE: SculptBrush = SculptBrush {
     falloff: |distance| 1.0 - distance,
     strength: 1.0,
     share: 1.0,
-    symmetry: [false; 3],
+    symmetry: SculptSymmetry::NONE,
 };
 
 /// Moves the surface along.
@@ -75,6 +75,18 @@ fn sculpt(mesh: &EditMesh, brush: SculptBrush, places: &[DabPlace]) -> EditMesh 
     surface.mesh().clone()
 }
 
+/// A symmetry that only mirrors.
+///
+/// # Arguments
+///
+/// * `axes` - Along which axes.
+fn mirror(axes: [bool; 3]) -> SculptSymmetry {
+    SculptSymmetry {
+        mirror: axes,
+        ..SculptSymmetry::NONE
+    }
+}
+
 #[test]
 fn a_brush_is_the_strongest_at_its_center() {
     let mesh = grid(8);
@@ -114,7 +126,7 @@ fn a_brush_that_moves_the_surface_along_holds_what_it_touched_first() {
 fn every_side_of_a_symmetry_is_sculpted() {
     let mesh = ball(24);
     let brush = SculptBrush {
-        symmetry: [true, true, false],
+        symmetry: mirror([true, true, false]),
         ..RAISE
     };
     let center = Vec3::new(0.5, 0.6, 0.6);
@@ -140,7 +152,7 @@ fn a_vertex_does_not_go_past_its_neighbors_when_two_sides_meet() {
     let middle = middle.unwrap();
     mesh.positions_mut()[middle].y = 1.0;
     let brush = SculptBrush {
-        symmetry: [true; 3],
+        symmetry: mirror([true; 3]),
         ..SMOOTH
     };
     let sculpted = sculpt(&mesh, brush, &[at(Vec3::Y, 1.1)]);
@@ -161,7 +173,14 @@ fn what_is_between_two_sides_moves_once() {
     for brush in [RAISE, GRAB] {
         let alone = sculpt(&mesh, brush, &[place]);
         for symmetry in [[true, false, false], [true, false, true]] {
-            let both = sculpt(&mesh, SculptBrush { symmetry, ..brush }, &[place]);
+            let both = sculpt(
+                &mesh,
+                SculptBrush {
+                    symmetry: mirror(symmetry),
+                    ..brush
+                },
+                &[place],
+            );
             for (one, other) in alone.positions().iter().zip(both.positions()) {
                 assert!(one.distance(*other) < 1e-5, "{one} {other}");
             }
@@ -405,7 +424,7 @@ fn a_stroke_that_is_taken_back_starts_again_from_the_same_surface() {
     let mesh = ball(24);
     let brush = SculptBrush {
         smoothing: 0.5,
-        symmetry: [true, false, false],
+        symmetry: mirror([true, false, false]),
         ..RAISE
     };
     let mut surface = SculptSurface::new(&mesh);
@@ -445,4 +464,59 @@ fn a_pen_that_is_pushed_softly_does_less() {
     assert_eq!(touched(strength, 0.5), (highest * 0.5, count));
     assert_eq!(touched(strength, 1.0), (highest, count));
     assert!(touched(radius, 0.5).1 < count / 3);
+}
+
+#[test]
+fn copies_go_around_an_axis() {
+    let mut mesh = grid(40);
+    for position in mesh.positions_mut() {
+        *position -= Vec3::new(20.0, 0.0, 20.0);
+    }
+    let brush = SculptBrush {
+        symmetry: SculptSymmetry {
+            copies: [1, 4, 1],
+            ..SculptSymmetry::NONE
+        },
+        ..RAISE
+    };
+    let place = DabPlace {
+        motion: Vec3::X,
+        ..at(Vec3::new(10.0, 0.0, 3.0), 3.0)
+    };
+    let sculpted = sculpt(&mesh, brush, &[place]);
+    let height = |x: f32, z: f32| {
+        let place = |it: &&Vec3| it.x == x && it.z == z;
+        sculpted.positions().iter().find(place).unwrap().y
+    };
+    for (x, z) in [(10.0, 3.0), (3.0, -10.0), (-10.0, -3.0), (-3.0, 10.0)] {
+        assert!((height(x, z) - 3.0).abs() < 1e-3, "{x} {z}");
+    }
+    assert_eq!(height(-10.0, 3.0), height(10.0, -3.0));
+}
+
+#[test]
+fn a_locked_axis_does_not_move_and_a_repeated_one_moves_everywhere() {
+    let mesh = grid(20);
+    let brush = SculptBrush {
+        effect: |_, _| Vec3::ONE,
+        falloff: |_| 1.0,
+        symmetry: SculptSymmetry {
+            locked: [true, false, false],
+            repeated: [true, false, false],
+            distance: Vec3::splat(6.0),
+            ..SculptSymmetry::NONE
+        },
+        ..RAISE
+    };
+    let sculpted = sculpt(&mesh, brush, &[at(Vec3::new(8.0, 0.0, 10.0), 1.5)]);
+    let ends = mesh.positions().iter().zip(sculpted.positions());
+    let moved = ends.filter(|(from, to)| from != to);
+    let mut middles: Vec<_> = moved
+        .inspect(|(from, to)| assert_eq!(**to - **from, Vec3::new(0.0, 1.0, 1.0)))
+        .filter(|(from, _)| from.z == 10.0)
+        .map(|(from, _)| from.x)
+        .collect();
+    middles.sort_by(f32::total_cmp);
+    let expected = [1.0, 2.0, 3.0, 7.0, 8.0, 9.0, 13.0, 14.0, 15.0, 19.0, 20.0];
+    assert_eq!(middles, expected);
 }

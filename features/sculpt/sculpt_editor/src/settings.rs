@@ -5,7 +5,7 @@ use engine_api::Extensions;
 use engine_api::ecs::Resource;
 use paint_editor_types::{Adjusting, FalloffShape, falloffs};
 use sculpt_editor_types::{OwnUnit, SculptBrushKind, sculpt_brushes};
-use sculpt_types::{Footprint, PenUse, Reach, SculptBrush, SculptPlane};
+use sculpt_types::{Footprint, PenUse, Reach, SculptBrush, SculptPlane, SculptSymmetry};
 use std::collections::HashMap;
 use std::iter::repeat;
 
@@ -26,8 +26,7 @@ pub struct SculptSettings {
     pub shares_size: bool,
     /// What the user changed for each brush, by id.
     own: HashMap<String, BrushSettings>,
-    /// The axes along which the other side is sculpted too.
-    pub symmetry: [bool; 3],
+    pub symmetry: SculptSymmetry,
     pub adjusting: Option<Adjusting>,
 }
 
@@ -68,7 +67,10 @@ impl Default for SculptSettings {
             size: BrushSize::default(),
             shares_size: true,
             own: HashMap::new(),
-            symmetry: [true, false, false],
+            symmetry: SculptSymmetry {
+                mirror: [true, false, false],
+                ..SculptSymmetry::NONE
+            },
             adjusting: None,
         }
     }
@@ -121,13 +123,13 @@ impl BrushSettings {
     /// * `kind` - The brush.
     /// * `extensions` - What the plugins provide.
     /// * `space` - Where the mesh is.
-    /// * `symmetry` - See [`SculptSettings::symmetry`].
+    /// * `symmetry` - Where else it does the same, in meters.
     pub fn held(
         &self,
         kind: &SculptBrushKind,
         extensions: &Extensions,
         space: &Space,
-        symmetry: [bool; 3],
+        symmetry: SculptSymmetry,
     ) -> SculptBrush {
         let falloff = self.falloff(extensions);
         SculptBrush {
@@ -155,7 +157,7 @@ impl BrushSettings {
                 Reach::Below => (self.spacing * PASSES_OF_A_BRUSH).min(1.0),
                 Reach::Along | Reach::Start => 1.0,
             },
-            symmetry,
+            symmetry: space.symmetry(symmetry),
         }
     }
 

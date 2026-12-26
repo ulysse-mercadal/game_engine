@@ -256,6 +256,11 @@ impl SculptSurface {
         self.places().along_line(line, radius)
     }
 
+    /// The lowest and the highest corner of a box around the visible faces.
+    pub(crate) fn limits(&self) -> [Vec3; 2] {
+        Bounds::around(self.bounds.iter().flat_map(Bounds::corners)).corners()
+    }
+
     /// Where the vertices are now.
     pub(crate) fn places(&self) -> Places<'_> {
         Places {

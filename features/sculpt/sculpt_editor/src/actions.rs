@@ -3,6 +3,7 @@
 use crate::cursor::Cursor;
 use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings};
+use crate::symmetry_panel;
 use crate::target::{Space, Target};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, ReplaceMesh};
@@ -15,7 +16,9 @@ use engine_api::{ResourceMap, Task};
 use glam::Vec3;
 use paint_editor_types::falloffs;
 use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
-use sculpt_types::{DabPlace, PenUse, SculptBrush, SculptPlane, SculptStroke, SculptSurface};
+use sculpt_types::{
+    DabPlace, PenUse, SculptBrush, SculptPlane, SculptStroke, SculptSurface, SculptSymmetry,
+};
 use std::sync::Arc;
 
 /// Adds all of them.
@@ -29,6 +32,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
         .field(FieldLook::new("hardness", "Hardness").limits(0.0, 1.0))
         .field(FieldLook::new("smoothing", "Smoothing").limits(0.0, 1.0))
         .field(plane::look())
+        .field(symmetry_panel::look())
         .field(FieldLook::new("spacing", "Spacing").at_least(0.0))
         .field(FieldLook::new("radius", "Radius").at_least(0.0));
     registrar.action(sculpt);
@@ -93,12 +97,8 @@ pub struct Sculpt {
     /// How far the brush turned around the first point, in radians, counterclockwise from outside. Only for a brush
     /// that twists.
     pub turn: f32,
-    /// Sculpts the other side along X too, from the origin of the object.
-    pub mirror_x: bool,
-    /// Sculpts the other side along Y too.
-    pub mirror_y: bool,
-    /// Sculpts the other side along Z too.
-    pub mirror_z: bool,
+    /// Where else the brush does the same, and which way it can move the surface. Without it, only what it touches moves.
+    pub symmetry: SculptSymmetry,
 }
 
 impl Default for Sculpt {
@@ -124,9 +124,7 @@ impl Default for Sculpt {
             plane: None,
             own: Vec::new(),
             turn: 0.0,
-            mirror_x: false,
-            mirror_y: false,
-            mirror_z: false,
+            symmetry: SculptSymmetry::NONE,
         }
     }
 }
@@ -139,14 +137,13 @@ impl Sculpt {
     /// * `object` - What the user sculpts.
     /// * `kind` - The brush.
     /// * `settings` - What the user chose for it.
-    /// * `symmetry` - The axes along which the other side is sculpted too.
+    /// * `symmetry` - Where else it does the same.
     pub fn new(
         object: Entity,
         kind: &SculptBrushKind,
         settings: &BrushSettings,
-        symmetry: [bool; 3],
+        symmetry: SculptSymmetry,
     ) -> Self {
-        let [mirror_x, mirror_y, mirror_z] = symmetry;
         Self {
             object: Some(object),
             brush: kind.id.to_owned(),
@@ -161,9 +158,7 @@ impl Sculpt {
             is_front_only: Some(settings.is_front_only),
             plane: Some(settings.plane),
             own: settings.own.clone(),
-            mirror_x,
-            mirror_y,
-            mirror_z,
+            symmetry,
             ..Self::default()
         }
     }
@@ -236,8 +231,7 @@ impl Sculpt {
         for (own, given) in settings.own.iter_mut().zip(&self.own) {
             *own = *given;
         }
-        let symmetry = [self.mirror_x, self.mirror_y, self.mirror_z];
-        settings.held(kind, ctx.extensions, space, symmetry)
+        settings.held(kind, ctx.extensions, space, self.symmetry)
     }
 
     /// The mesh once it is sculpted, which takes a while for a dense one.
@@ -296,6 +290,9 @@ impl Sculpt {
 
 impl Action for Sculpt {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
+        if self.symmetry.locked == [true; 3] {
+            return Err(ActionError::new(tr("Every axis is locked")));
+        }
         self.target(ctx).map(drop)
     }
 
