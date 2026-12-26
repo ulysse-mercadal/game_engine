@@ -21,5 +21,6 @@
   "X": "X",
   "Y": "Y",
   "Z": "Z",
-  "no group has this name": "aucun groupe ne porte ce nom"
+  "no group has this name": "aucun groupe ne porte ce nom",
+  "the mesh has no groups of vertices": "le maillage n'a pas de groupes de sommets"
 }

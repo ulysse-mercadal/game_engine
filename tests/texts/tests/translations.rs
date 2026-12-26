@@ -222,7 +222,12 @@ fn translated_at(tokens: &[TokenTree], at: usize) -> Option<String> {
 /// * `tokens` - The code.
 /// * `at` - The position where it starts.
 fn error_at(tokens: &[TokenTree], at: usize) -> Option<String> {
-    let is_error = ["OperationError", "ModifierError", "CommandError"];
+    let is_error = [
+        "OperationError",
+        "ModifierError",
+        "CommandError",
+        "VolumeError",
+    ];
     if !is_error.iter().any(|it| is_name(&tokens[at], it)) || !is_name(tokens.get(at + 3)?, "new") {
         return None;
     }
@@ -230,6 +235,24 @@ fn error_at(tokens: &[TokenTree], at: usize) -> Option<String> {
         return None;
     };
     text_of(&group.stream().into_iter().next()?)
+}
+
+/// Why something cannot be done, for all that the features have.
+fn errors() -> BTreeSet<String> {
+    let mut sources = Vec::new();
+    for folder in entries(&root().join("features"))
+        .iter()
+        .flat_map(|it| entries(it))
+    {
+        read_sources(&folder.join("src"), &mut sources);
+    }
+    let mut errors = BTreeSet::new();
+    for source in &sources {
+        visit(source, &mut |tokens| {
+            errors.extend((0..tokens.len()).filter_map(|at| error_at(tokens, at)));
+        });
+    }
+    errors
 }
 
 /// The first of two texts in parentheses, unless they are for a function.
@@ -334,16 +357,8 @@ fn every_text_is_translated() {
 /// What fails has no texts itself: they are in a crate that shows it.
 #[test]
 fn every_error_is_translated() {
-    let mut errors = BTreeSet::new();
+    let errors = errors();
     let shown = shown();
-    for source in shown
-        .iter()
-        .flat_map(|it| it.sources.iter().chain(&it.others))
-    {
-        visit(source, &mut |tokens| {
-            errors.extend((0..tokens.len()).filter_map(|at| error_at(tokens, at)));
-        });
-    }
     assert!(!errors.is_empty());
     let mut languages: BTreeMap<_, BTreeSet<&String>> = BTreeMap::new();
     for (file, texts) in shown.iter().flat_map(|it| &it.files) {
@@ -362,8 +377,10 @@ fn every_error_is_translated() {
 
 #[test]
 fn no_translation_is_left_behind() {
+    let errors = errors();
     for shown in shown() {
-        let literals = shown.literals();
+        let mut literals = shown.literals();
+        literals.extend(errors.iter().cloned());
         for (file, texts) in &shown.files {
             let unused: Vec<_> = texts.keys().filter(|it| !literals.contains(*it)).collect();
             assert!(unused.is_empty(), "{}: {unused:#?}", file.display());

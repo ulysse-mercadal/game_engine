@@ -199,7 +199,7 @@ impl ActionError {
 
 impl From<CommandError> for ActionError {
     fn from(error: CommandError) -> Self {
-        Self(error.to_string())
+        Self(tr(&error.to_string()).to_owned())
     }
 }
 

@@ -168,7 +168,7 @@
   "The object has no mesh": "L'objet n'a pas de maillage",
   "The object has no mesh of its own. `mesh.make_editable` gives it one.": "L'objet n'a pas son propre maillage. `mesh.make_editable` lui en donne un.",
   "The object has no place": "L'objet n'a pas d'emplacement",
-  "The object is flat": "L'objet est plat",
+  "The object is flat": "L'objet est aplati",
   "The object to follow has an empty mesh": "L'objet à suivre a un maillage vide",
   "The object to follow has no mesh of its own": "L'objet à suivre n'a pas son propre maillage",
   "The object to follow is not in the scene": "L'objet à suivre n'est pas dans la scène",
@@ -195,6 +195,7 @@
   "it needs the vertices that you edit: put it before what adds some": "il a besoin des sommets que vous modifiez : placez-le avant ce qui en ajoute",
   "other objects use the same mesh": "d'autres objets utilisent le même maillage",
   "the file is being read": "le fichier est en cours de lecture",
+  "the mesh has a hole in its surface": "la surface du maillage a un trou",
   "the mesh is not read yet": "le maillage n'est pas encore lu",
   "the modifier has no object": "le modificateur n'a pas d'objet",
   "the modifier is disabled": "le modificateur est désactivé",
@@ -205,9 +206,12 @@
   "the object has no mesh to edit": "l'objet n'a pas de maillage à modifier",
   "the object is flat": "l'objet est aplati",
   "the object would be too far": "l'objet serait trop loin",
+  "the other mesh has a hole in its surface": "la surface de l'autre maillage a un trou",
   "the other object has no mesh that can be used": "l'autre objet n'a pas de maillage utilisable",
   "the other object has other vertices since it was bound: bind it again": "les sommets de l'autre objet ont changé depuis la liaison : liez-le de nouveau",
   "the plugin is gone": "l'extension n'est plus là",
   "the result would be too large": "le résultat serait trop grand",
-  "there are no plugins": "il n'y a pas d'extensions"
+  "the world has no assets": "la scène n'a pas de ressources",
+  "there are no plugins": "il n'y a pas d'extensions",
+  "these meshes cannot be combined": "ces maillages ne peuvent pas être combinés"
 }
