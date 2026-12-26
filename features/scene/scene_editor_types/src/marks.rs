@@ -1,7 +1,7 @@
 use editor_api::WorldView;
 use engine_api::ecs::Entity;
 use glam::Vec3;
-use scene_types::Mesh;
+use scene_types::{GlobalTransform, Mesh};
 
 engine_api::extension_point! {
     /// Objects that have no mesh, but that the user can see and click in the view.
@@ -26,6 +26,25 @@ pub struct Mark {
     /// Red, green and blue, linear. The one of the text without it. What is selected has its own.
     pub color: Option<Vec3>,
     pub lines: Vec<[Vec3; 2]>,
+}
+
+impl Mark {
+    /// Three lines that cross at the place of an object, along its axes.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - The object.
+    /// * `place` - Where it is.
+    /// * `size` - The length of half of a line, for the object.
+    pub fn cross(entity: Entity, place: &GlobalTransform, size: f32) -> Self {
+        let ends = Vec3::AXES.map(|axis| [-axis, axis].map(|end| end * size));
+        let lines = ends.map(|ends| ends.map(|end| place.affine.transform_point3(end)));
+        Self {
+            entity,
+            color: None,
+            lines: lines.to_vec(),
+        }
+    }
 }
 
 engine_api::extension_point! {

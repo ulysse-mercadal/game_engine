@@ -3,8 +3,9 @@
 use editor_api::PanelContext;
 use editor_api::egui::{Color32, Pos2, Rgba, Shape, Ui};
 use editor_api::ui_kit::{Theme, view};
-use engine_api::ecs::Entity;
+use engine_api::ecs::{ChildOf, Entity};
 use scene_editor_types::{Projection, ViewMarks, distance_to_line};
+use scene_types::Hidden;
 
 /// How far from a line the mouse can be, in points.
 const REACH: f32 = 6.0;
@@ -20,7 +21,8 @@ struct ShownMark {
 }
 
 impl Marks {
-    /// Asks the plugins for the marks of the scene, and puts them on the screen.
+    /// Asks the plugins for the marks of the scene, and puts them on the screen. Those of hidden objects
+    /// are left out.
     ///
     /// # Arguments
     ///
@@ -30,7 +32,12 @@ impl Marks {
         let selected = ctx.selection.entities();
         let marks = ctx.extensions.get::<ViewMarks>();
         let marks = marks.filter_map(|it| it.call(|it| it.marks(ctx.world, selected)));
-        let marks = marks.flatten().map(|mark| {
+        let children = |entity| ctx.world.sources::<ChildOf>(entity);
+        let hidden = Hidden::spread(&ctx.world.query(), children);
+        let marks = marks
+            .flatten()
+            .filter(|mark| !hidden.contains(&mark.entity));
+        let marks = marks.map(|mark| {
             let lines = mark.lines.iter();
             let lines = lines.filter_map(|ends| projection.line(*ends));
             let color = mark.color.map(|color| {
