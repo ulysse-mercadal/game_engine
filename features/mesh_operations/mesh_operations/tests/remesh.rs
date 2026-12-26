@@ -1,8 +1,10 @@
 use edit_mesh_types::{Domain, EditMesh, names};
-use mesh_operations::RemeshVoxels;
+use glam::{Vec3, vec3};
+use mesh_operations::{RemeshQuads, RemeshVoxels};
 use mesh_testing::{assert_closed, ball, cube, grid, volume};
 use mesh_tools_types::{Selection, keep_faces};
 use modeling_types::Operation;
+use std::collections::HashSet;
 
 /// The settings for a size.
 ///
@@ -184,4 +186,134 @@ fn what_closes_a_hole_looks_like_what_is_around() {
     assert!(groups.iter().all(|group| *group == 4));
     let mask = made.values::<f32>(Domain::Vertex, names::MASK).unwrap();
     assert!(mask.iter().all(|mask| *mask > 0.999));
+}
+
+#[test]
+fn quads_can_be_the_same_on_both_sides() {
+    let mut shape = halves();
+    for place in shape.positions_mut() {
+        place.z += 0.3 * place.x;
+    }
+    let settings = RemeshQuads {
+        count: 1200,
+        x: true,
+        y: true,
+        ..RemeshQuads::default()
+    };
+    let made = settings.apply(&shape).unwrap();
+    assert_closed(&made);
+    assert!(made.faces().all(|face| face.len() == 4));
+    let count = made.count(Domain::Face);
+    assert!((900..1500).contains(&count), "{count}");
+    let places: HashSet<_> = made
+        .positions()
+        .iter()
+        .map(|place| place.to_array().map(f32::to_bits))
+        .collect();
+    for place in made.positions() {
+        for across in [vec3(-1.0, 1.0, 1.0), vec3(1.0, -1.0, 1.0)] {
+            let across = *place * across;
+            assert!(
+                places.contains(&across.to_array().map(f32::to_bits)) || across.x * across.y == 0.0
+            );
+        }
+    }
+    let smooth = made.values::<bool>(Domain::Face, names::SMOOTH).unwrap();
+    assert!(smooth.iter().all(|is_smooth| *is_smooth));
+    assert!(Selection::of(&made).faces.iter().all(|is_on| *is_on));
+}
+
+/// A sharp edge goes along the mirror, close to it, and a face lies on it.
+#[test]
+fn quads_are_closed_at_the_mirror() {
+    let mut leaning = cube();
+    for place in leaning.positions_mut() {
+        place.x = place.x.min(0.05 * place.y - 0.02);
+    }
+    let mut beside = cube();
+    beside.positions_mut().iter_mut().for_each(|it| it.x -= 1.0);
+    for (shape, wanted) in [(leaning, 7.804), (beside, 16.0)] {
+        for count in [100, 2000] {
+            let settings = RemeshQuads {
+                count,
+                x: true,
+                ..RemeshQuads::default()
+            };
+            let made = settings.apply(&shape).unwrap();
+            assert_closed(&made);
+            assert!((volume(&made) - wanted).abs() < 0.1, "{}", volume(&made));
+        }
+    }
+}
+
+/// The middles of two mirrors go on from each other almost in a straight line, and all the faces are bent.
+#[test]
+fn quads_are_closed_where_two_mirrors_meet() {
+    for bend in [0.0_f32, 1.0, 2.5] {
+        let places = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, -bend],
+            [0.0, 1.0, bend],
+            [-1.0, 0.0, -bend],
+            [0.0, -1.0, bend],
+            [0.0, 0.0, -3.0 * bend.max(1.0)],
+        ];
+        let sides = (0..4).map(|side| [1 + side, 1 + (side + 1) % 4]);
+        let faces = sides.flat_map(|[a, b]| [vec![0, a, b], vec![5, b, a]]);
+        let faces: Vec<_> = faces.collect();
+        let shape = EditMesh::new(places.map(Vec3::from).to_vec(), &faces, &[]).unwrap();
+        for count in [50, 200, 1000] {
+            let settings = RemeshQuads {
+                count,
+                x: true,
+                y: true,
+                ..RemeshQuads::default()
+            };
+            assert_closed(&settings.apply(&shape).unwrap());
+        }
+    }
+}
+
+#[test]
+fn quads_are_closed_where_a_mirror_cuts_bent_faces() {
+    let mut shape = cube();
+    for place in shape.positions_mut() {
+        *place += vec3(
+            0.3 * place.y * place.z,
+            0.4 * place.x * place.z,
+            0.5 * place.x * place.y,
+        );
+    }
+    let settings = RemeshQuads {
+        count: 300,
+        x: true,
+        ..RemeshQuads::default()
+    };
+    assert_closed(&settings.apply(&shape).unwrap());
+}
+
+#[test]
+fn quads_keep_what_is_hidden() {
+    let mut shape = halves();
+    shape
+        .values_mut::<bool>(Domain::Face, names::SMOOTH)
+        .fill(true);
+    let settings = RemeshQuads {
+        count: 600,
+        is_smooth: false,
+        ..RemeshQuads::default()
+    };
+    let made = settings.apply(&shape).unwrap();
+    let hidden = made.values::<bool>(Domain::Vertex, names::HIDDEN).unwrap();
+    for (is_hidden, place) in hidden.iter().zip(made.positions()) {
+        assert!(place.y.abs() < 0.3 || *is_hidden == (place.y > 0.0));
+    }
+    let smooth = made.values::<bool>(Domain::Face, names::SMOOTH).unwrap();
+    assert!(!smooth.contains(&true));
+}
+
+#[test]
+fn quads_say_why_they_cannot_be_made() {
+    let made = RemeshQuads::default().apply(&EditMesh::default());
+    assert_eq!(made.unwrap_err().to_string(), "the mesh has no surface");
 }
