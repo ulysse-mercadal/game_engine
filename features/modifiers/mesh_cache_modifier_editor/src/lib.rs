@@ -9,7 +9,7 @@ use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
 };
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
 const COMPONENT: &str = "modifier.mesh_cache";
 
@@ -47,6 +47,6 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("image", "Frame").at_least(0.0).decimals(2))
         .field(up)
         .field(strength.decimals(2))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["file", "image"])
 }

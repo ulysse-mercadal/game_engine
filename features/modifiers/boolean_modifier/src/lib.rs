@@ -48,8 +48,9 @@ impl Modifier for Boolean {
             return Ok(mesh.clone());
         };
         let (Some(other), Some(place)) = (places.mesh(object), places.get(object)) else {
-            let message = "the other object has no mesh that can be used";
-            return Err(ModifierError::new(message));
+            return Err(ModifierError::new(
+                "the other object has no mesh that can be used",
+            ));
         };
         let elements = mesh.count(Domain::Corner) + other.count(Domain::Corner);
         if elements > LARGEST {

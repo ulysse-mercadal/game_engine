@@ -75,7 +75,7 @@ impl ModifierError {
     ///
     /// # Arguments
     ///
-    /// * `message` - What the user reads, without a capital.
+    /// * `message` - What the user reads, in English and without a capital. The editor translates it.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
@@ -199,8 +199,7 @@ impl Places {
     /// has the modifier.
     pub fn followed(&self, object: Entity) -> Result<(&Arc<EditMesh>, Affine3A), ModifierError> {
         let followed = self.mesh(object).zip(self.get(object));
-        let message = "the other object has no mesh that can be used";
-        followed.ok_or_else(|| ModifierError::new(message))
+        followed.ok_or_else(|| ModifierError::new("the other object has no mesh that can be used"))
     }
 
     /// The same for a mesh whose vertices are remembered.

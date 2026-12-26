@@ -5,7 +5,7 @@ use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
 };
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
 const COMPONENT: &str = "modifier.uv_warp";
 
@@ -48,7 +48,7 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("to", "To"))
         .field(axis("across", "To the right"))
         .field(axis("up", "To the top"))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["offset", "angle", "scale"])
         .group("Follow an object", &["from", "to", "across", "up"])
 }

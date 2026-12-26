@@ -65,6 +65,9 @@
   "Transparency": "Transparence",
   "With holes": "Avec des trous",
   "`{slot}` is not an image of materials. Choices: {known}": "`{slot}` n’est pas une image des matériaux. Choix : {known}",
+  "the image has another size now": "l'image a maintenant une autre taille",
+  "the image is not the one that was painted": "l'image n'est pas celle qui a été peinte",
+  "the image is not there anymore": "l'image n'est plus là",
   "{path} is not an image of the project": "{path} n’est pas une image du projet",
   "{width} × {height} pixels": "{width} × {height} pixels"
 }

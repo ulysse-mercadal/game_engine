@@ -33,8 +33,8 @@ impl<'a> Recording<'a> {
             None => Self::mdd(file),
         };
         let recording = recording.filter(|it| it.vertices > 0 && it.images > 0);
-        let message = "the file is damaged, or is neither MDD nor PC2";
-        recording.ok_or_else(|| ModifierError::new(message))
+        recording
+            .ok_or_else(|| ModifierError::new("the file is damaged, or is neither MDD nor PC2"))
     }
 
     /// Reads a PC2 file: its version, how many vertices it has, its first image, the time between two images,

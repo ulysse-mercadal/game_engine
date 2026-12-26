@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks, fade_field};
+use modeling_editor_types::{ModifierLook, ModifierLooks, fade_field, group_choices, group_field};
 
 const COMPONENT: &str = "modifier.weight_edit";
 
@@ -34,7 +34,7 @@ fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::Brush)
         .named("Edit the weights")
         .added_elsewhere()
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .field(fade_field())
         .field(FieldLook::new("is_inverted", "Invert"))
         .field(part("outside", "Weight outside of the group"))
@@ -45,7 +45,7 @@ fn look() -> ComponentLook {
                 .absent("Never"),
         )
         .field(part("strength", "Strength"))
-        .field(FieldLook::new("mask", "Mask"))
+        .field(FieldLook::new("mask", "Mask").choices(group_choices))
         .main(&["group", "fade", "is_inverted"])
         .group(
             "Who is in the group",

@@ -1,7 +1,6 @@
 {
   "Distance to": "Distance à",
   "Edges": "Arêtes",
-  "Group of vertices": "Groupe de sommets",
   "How much": "Quantité",
   "Invert": "Inverser",
   "Mask": "Masque",
@@ -11,5 +10,6 @@
   "Vertices": "Sommets",
   "Weight 0 at": "Poids 0 à",
   "Weight 1 at": "Poids 1 à",
-  "Weights from the distance": "Poids par distance"
+  "Weights from the distance": "Poids par distance",
+  "the other object is gone": "l'autre objet n'est plus là"
 }

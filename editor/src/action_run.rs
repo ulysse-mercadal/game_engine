@@ -275,7 +275,7 @@ impl Editor {
         };
         match cancelled {
             Ok(()) => error,
-            Err(cancelled) => format!("{error}. {cancelled}"),
+            Err(cancelled) => format!("{error}. {}", tr(&cancelled.to_string())),
         }
     }
 

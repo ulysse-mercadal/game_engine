@@ -41,30 +41,27 @@ pub fn combine(mesh: &EditMesh, first: u32, operation: Volumes) -> Result<Pieces
         Volumes::Intersection => OpType::Intersect,
     };
     let result = catch_panic(|| {
-        let (one, is_inside_out) = volume(mesh, 0..first, "the mesh")?;
-        let (other, _) = volume(mesh, first..faces, "the other mesh")?;
+        let (one, is_inside_out) = volume(mesh, 0..first)
+            .ok_or_else(|| VolumeError::new("the mesh has a hole in its surface"))?;
+        let (other, _) = volume(mesh, first..faces)
+            .ok_or_else(|| VolumeError::new("the other mesh has a hole in its surface"))?;
         let result = one.boolean_with_engine(&other, operation, BooleanEngine::Auto);
         match result.status() {
             Error::NoError => Ok(pieces(&result.get_mesh_gl64(-1), is_inside_out)),
-            error => Err(VolumeError(format!("no result: {error:?}"))),
+            _ => Err(VolumeError::new("these meshes cannot be combined")),
         }
     });
-    result.unwrap_or_else(|_| Err(VolumeError("these meshes cannot be combined".into())))
+    result.unwrap_or_else(|_| Err(VolumeError::new("these meshes cannot be combined")))
 }
 
 /// Reads the volume inside of some faces, even if they look inside. Also returns whether they
-/// do.
+/// do. `None` if the faces have a hole.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The one with the faces.
 /// * `faces` - Those around the volume.
-/// * `name` - How to call the volume in an error.
-///
-/// # Errors
-///
-/// Fails if the faces have a hole.
-fn volume(mesh: &EditMesh, faces: Range<u32>, name: &str) -> Result<(Manifold, bool), VolumeError> {
+fn volume(mesh: &EditMesh, faces: Range<u32>) -> Option<(Manifold, bool)> {
     let mut content = MeshGL64 {
         num_prop: 3,
         ..MeshGL64::default()
@@ -89,10 +86,8 @@ fn volume(mesh: &EditMesh, faces: Range<u32>, name: &str) -> Result<(Manifold, b
         turn_over(&mut content.tri_verts);
     }
     let volume = Manifold::from_mesh_gl64_robust(&content);
-    match volume.status() {
-        Error::NoError => Ok((volume, is_inside_out)),
-        _ => Err(VolumeError(format!("{name} has a hole in its surface"))),
-    }
+    let is_closed = matches!(volume.status(), Error::NoError);
+    is_closed.then_some((volume, is_inside_out))
 }
 
 /// The volume inside of a closed surface, below 0 if its triangles look inside.

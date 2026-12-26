@@ -22,6 +22,7 @@ mod start_motion;
 mod steps;
 mod tool_choices;
 mod tool_section;
+mod vertex_groups;
 
 pub use actions::MakeMeshEditable;
 pub use binding::{BindTarget, BoundModifier, ModifierBinding, ModifierBindings, with_settings};
@@ -50,6 +51,7 @@ pub use start_motion::{HeldAxis, StartMotion};
 pub use steps::{InSteps, NewModifier, Steps, Stored, ancestors};
 pub use tool_choices::ToolChoices;
 pub use tool_section::{ToolSection, sections};
+pub use vertex_groups::{group_choices, group_field, group_names};
 
 /// Id of the workspace.
 pub const MODELING: &str = "modeling";

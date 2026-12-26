@@ -6,7 +6,7 @@ use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
 use modeling_editor_types::{
-    ModifierLook, ModifierLooks, OperationEntry, OperationLook, OperationLooks, menus,
+    ModifierLook, ModifierLooks, OperationEntry, OperationLook, OperationLooks, group_field, menus,
 };
 
 const COMPONENT: &str = "modifier.lattice";
@@ -48,7 +48,7 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("cage", "Cage"))
         .field(curve)
         .field(strength.decimals(2))
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["cage"])
 }
 

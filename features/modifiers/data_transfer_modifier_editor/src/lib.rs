@@ -3,7 +3,7 @@
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::{ModifierLook, ModifierLooks};
+use modeling_editor_types::{ModifierLook, ModifierLooks, group_field};
 
 const COMPONENT: &str = "modifier.data_transfer";
 
@@ -65,7 +65,7 @@ fn look() -> ComponentLook {
                 .limits(0.0, 1.0)
                 .decimals(2),
         )
-        .field(FieldLook::new("group", "Group of vertices"))
+        .field(group_field())
         .main(&["object", "matches"])
         .group(
             "What to copy",
