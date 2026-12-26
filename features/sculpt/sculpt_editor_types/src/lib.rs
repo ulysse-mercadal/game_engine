@@ -1,48 +1,18 @@
 //! What plugins can add to the tools that sculpt.
 
-use editor_api::egui::KeyboardShortcut;
+mod command;
+
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
-use sculpt_types::{
-    Dab, Footprint, MaskEffect, MaskInput, Reach, SculptEffect, SculptPlane, SculptSample,
+use sculpt_types::{Dab, Footprint, Mark, Reach, SculptEffect, SculptPlane, SculptSample};
+
+pub use command::{
+    CommandChange, CommandKind, CommandMenu, SculptCommand, SculptCommands, sculpt_commands,
 };
 
 engine_api::extension_point! {
     /// What the user can sculpt with.
     pub SculptBrushes("sculpt.brushes"): SculptBrushKind
-}
-
-engine_api::extension_point! {
-    /// What changes the mask of a whole mesh.
-    pub MaskChanges("sculpt.mask_changes"): MaskChange
-}
-
-/// What a change of the mask starts from. Those of the same group are shown together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum MaskGroup {
-    /// Nothing: all the vertices get the same value, or the opposite of theirs.
-    Whole,
-    /// The mask that is there.
-    Mask,
-    /// The shape of the mesh.
-    Shape,
-    /// Chance.
-    Chance,
-}
-
-/// A change of the mask of a mesh, such as its opposite.
-#[derive(Clone, Copy, Debug)]
-pub struct MaskChange {
-    /// A stable name, prefixed by the plugin.
-    pub id: &'static str,
-    pub label: &'static str,
-    /// The one with the smallest number comes first.
-    pub order: i32,
-    pub group: MaskGroup,
-    /// While the mouse is over the view.
-    pub shortcut: Option<KeyboardShortcut>,
-    /// The new value of each vertex, from 0 to 1.
-    pub change: fn(&MaskInput) -> Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -57,8 +27,8 @@ pub struct SculptBrushKind {
     /// The one with the smallest number comes first in its family.
     pub order: i32,
     pub effect: SculptEffect,
-    /// See [`mask`](sculpt_types::SculptBrush::mask).
-    pub mask: Option<MaskEffect>,
+    /// See [`mark`](sculpt_types::SculptBrush::mark).
+    pub mark: Option<Mark>,
     pub reach: Reach,
     /// [`Ball`](Footprint::Ball) lets the user choose a circle instead.
     pub footprint: Footprint,
@@ -66,6 +36,8 @@ pub struct SculptBrushKind {
     pub passes: u32,
     /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
     pub reads_start: bool,
+    /// See [`reads_groups`](sculpt_types::SculptBrush::reads_groups).
+    pub reads_groups: bool,
     /// Whether it goes where the colors of its texture say, see [`relief`](SculptSample::relief).
     pub reads_relief: bool,
     /// Whether the user chooses if it [`builds_up`](sculpt_types::SculptBrush::builds_up). The others always do.
@@ -80,9 +52,8 @@ pub struct SculptBrushKind {
     pub own: &'static [OwnSetting],
     /// What the user finds first.
     pub defaults: SculptDefaults,
-    /// Whether another brush becomes this one while Shift is held. Only one should among those that move the surface, and
-    /// only one among those of the mask.
-    pub is_quick: bool,
+    /// Id of the brush that it becomes while Shift is held. The user keeps the size of this one.
+    pub with_shift: &'static str,
 }
 
 /// Brushes that are shown together.
@@ -167,11 +138,12 @@ impl SculptBrushKind {
             family,
             order: 0,
             effect: nothing,
-            mask: None,
+            mark: None,
             reach: Reach::Below,
             footprint: Footprint::Ball,
             passes: 1,
             reads_start: false,
+            reads_groups: false,
             reads_relief: false,
             can_build_up: false,
             needs_motion: false,
@@ -179,7 +151,7 @@ impl SculptBrushKind {
             ways: None,
             own: &[],
             defaults: SculptDefaults::USUAL,
-            is_quick: false,
+            with_shift: "sculpt.smooth",
         }
     }
 }
@@ -206,17 +178,5 @@ pub fn sculpt_brushes(extensions: &Extensions) -> Vec<SculptBrushKind> {
     let all = extensions.get::<SculptBrushes>();
     let mut all: Vec<_> = all.filter_map(|brush| brush.call(|it| *it)).collect();
     all.sort_by_key(|brush| (brush.family.order, brush.family.id, brush.order, brush.id));
-    all
-}
-
-/// Every change of the mask, the first one to show first.
-///
-/// # Arguments
-///
-/// * `extensions` - What the plugins provide.
-pub fn mask_changes(extensions: &Extensions) -> Vec<MaskChange> {
-    let all = extensions.get::<MaskChanges>();
-    let mut all: Vec<_> = all.filter_map(|change| change.call(|it| *it)).collect();
-    all.sort_by_key(|change| (change.group, change.order, change.id));
     all
 }

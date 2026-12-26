@@ -2,7 +2,7 @@ use edit_mesh_types::{Domain, EditMesh, MeshPart, Topology, names};
 use glam::Vec3;
 use mesh_testing::{ball, cube, grid};
 use scene_types::{Mesh, Vertex};
-use sculpt_types::{DrawnSurface, SculptSurface};
+use sculpt_types::{DrawnSource, DrawnSurface, SculptSurface};
 use std::collections::BTreeMap;
 
 /// Moves a part of a mesh, then checks that what is drawn is the same as if it was made again.
@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 fn assert_follows(mesh: &EditMesh) {
     let mut surface = SculptSurface::new(mesh);
     let parts = mesh.parts_to_move(|_| true);
-    let given: Vec<_> = parts.iter().map(|part| &part.corners[..]).collect();
+    let given = sources(&parts);
     let drawn = DrawnSurface::new(&surface, &given);
     let mut meshes: Vec<Mesh> = parts.iter().map(|part| part.mesh.clone()).collect();
     for radius in [1.5, 0.9, 99.0] {
@@ -35,6 +35,19 @@ fn assert_follows(mesh: &EditMesh) {
             }
         }
     }
+}
+
+/// What each part comes from.
+///
+/// # Arguments
+///
+/// * `parts` - The parts.
+fn sources(parts: &[MeshPart]) -> Vec<DrawnSource<'_>> {
+    let sources = parts.iter().map(|part| DrawnSource {
+        corners: &part.corners,
+        faces: &part.faces,
+    });
+    sources.collect()
 }
 
 /// How each corner of each face is drawn. A face that bends can be cut in other triangles, with the same corners.
@@ -120,7 +133,7 @@ fn the_mask_that_is_drawn_follows_the_surface() {
     let mesh = mixed(cube());
     let mut surface = SculptSurface::new(&mesh);
     let parts = mesh.parts_to_move(|_| true);
-    let given: Vec<_> = parts.iter().map(|part| &part.corners[..]).collect();
+    let given = sources(&parts);
     let drawn = DrawnSurface::new(&surface, &given);
     let start = vec![0.0; mesh.count(Domain::Vertex)];
     let mut masks = drawn.masks(&start);
@@ -136,4 +149,31 @@ fn the_mask_that_is_drawn_follows_the_surface() {
         let expected = part.vertices.iter().map(|vertex| mask[*vertex as usize]);
         assert_eq!(*values, expected.collect::<Vec<_>>());
     }
+}
+
+#[test]
+fn the_values_of_the_faces_go_to_their_triangles() {
+    let mesh = mixed(ball(12));
+    let surface = SculptSurface::new(&mesh);
+    let hidden = |face: u32| face % 4 != 1;
+    let parts = mesh.parts_to_move(hidden);
+    let drawn = DrawnSurface::new(&surface, &sources(&parts));
+    let mut values = drawn.of_faces(|face| face);
+    for (values, part) in values.iter().zip(&parts) {
+        assert_eq!(*values, part.faces);
+    }
+    let changes = drawn.of_changed_faces(&[0, 1, 7], |face| face + 1000);
+    for (values, changes) in values.iter_mut().zip(changes) {
+        for (index, value) in changes {
+            values[index as usize] = value;
+        }
+    }
+    let new = |face| {
+        if [0, 7].contains(&face) {
+            face + 1000
+        } else {
+            face
+        }
+    };
+    assert_eq!(values, drawn.of_faces(new));
 }

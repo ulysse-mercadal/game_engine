@@ -22,6 +22,8 @@ pub struct Modified {
     pub sources: BTreeMap<String, Arc<[u32]>>,
     /// For the same meshes, a corner of `mesh` that each vertex is drawn for. Empty unless the user sculpts it.
     pub corners: BTreeMap<String, Arc<[u32]>>,
+    /// For the same meshes, the face of `mesh` that each triangle comes from. Empty unless the user sculpts it.
+    pub faces: BTreeMap<String, Arc<[u32]>>,
     /// Why some of the modifiers were skipped.
     pub errors: BTreeMap<Entity, String>,
 }

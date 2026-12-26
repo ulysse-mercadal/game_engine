@@ -1964,6 +1964,7 @@ dependencies = [
  "screw_modifier",
  "screw_modifier_editor",
  "sculpt_brushes_editor",
+ "sculpt_commands_editor",
  "sculpt_editor",
  "sculpt_view",
  "serde",
@@ -5749,6 +5750,19 @@ dependencies = [
 
 [[package]]
 name = "sculpt_brushes_editor"
+version = "0.1.0"
+dependencies = [
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_testing",
+ "sculpt_editor_types",
+ "sculpt_types",
+]
+
+[[package]]
+name = "sculpt_commands_editor"
 version = "0.1.0"
 dependencies = [
  "edit_mesh_types",

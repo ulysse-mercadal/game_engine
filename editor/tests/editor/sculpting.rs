@@ -526,7 +526,7 @@ fn what_is_hidden_keeps_its_mask() {
     let mut assets = world.resource_mut::<Assets>().unwrap();
     assets.insert(PATH, StoredMesh(Arc::new(hidden)));
     drop(assets);
-    let change = json!([{ "action": "sculpt.change_mask", "settings": {} }]);
+    let change = json!([{ "action": "sculpt.change", "settings": {} }]);
     run(&mut session, change);
     assert_eq!(protected(&mesh(&session.window, object)), count - 9.0);
 }
@@ -551,7 +551,12 @@ fn a_mask_at_random_is_another_one_each_time() {
 fn an_ai_changes_a_mask() {
     let mut session = Session::of(Copy::new(), open());
     let object = add_ball(&mut session.window);
-    let change = |change: &str| json!([{ "action": "sculpt.change_mask", "settings": { "change": change, "times": 3 } }]);
+    let change = |command: &str| {
+        json!([{
+            "action": "sculpt.change",
+            "settings": { "command": command, "times": 3 },
+        }])
+    };
     run(&mut session, change("sculpt.mask_random"));
     let random = protected(&mesh(&session.window, object));
     run(&mut session, change("sculpt.mask_grow"));
@@ -559,6 +564,157 @@ fn an_ai_changes_a_mask() {
     let refused = json!({ "label": "Non", "actions": change("sculpt.nothing") });
     let error = session.refused("run_actions", refused);
     assert!(error.contains("sculpt.mask_shrink"), "{error}");
+}
+
+/// The group of each face.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn groups(mesh: &EditMesh) -> Vec<i32> {
+    let groups = mesh.values::<i32>(Domain::Face, names::GROUP);
+    groups.map_or_else(|| vec![0; mesh.count(Domain::Face)], <[i32]>::to_vec)
+}
+
+/// How many faces are put away.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn put_away(mesh: &EditMesh) -> usize {
+    let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
+    hidden.map_or(0, |hidden| hidden.iter().filter(|it| **it).count())
+}
+
+/// Presses a shortcut while the mouse is over the ball, and waits for what it does.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `modifiers` - The keys that are held.
+/// * `key` - The key.
+fn press_over_ball(window: &mut Window, modifiers: Modifiers, key: Key) {
+    window.hover_at(CENTER);
+    window.run_steps(1);
+    press(window, modifiers, key);
+    ready(window);
+}
+
+#[test]
+fn a_brush_puts_faces_in_groups() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    click(&mut window, "Groupe");
+    stroke(&mut window, Modifiers::NONE, Vec2::ZERO);
+    let one = mesh(&window, object);
+    let size = |mesh: &EditMesh, group| groups(mesh).iter().filter(|it| **it == group).count();
+    assert_eq!(one.positions(), before.positions());
+    assert!(size(&one, 1) > 3);
+    stroke(&mut window, Modifiers::COMMAND, vec2(80.0, 0.0));
+    assert!(size(&mesh(&window, object), 1) > size(&one, 1));
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *one);
+    press_over_ball(&mut window, Modifiers::COMMAND, Key::W);
+    let grown = mesh(&window, object);
+    assert!(size(&grown, 1) > size(&one, 1));
+    press_over_ball(&mut window, Modifiers::COMMAND | Modifiers::ALT, Key::W);
+    assert!(size(&mesh(&window, object), 1) < size(&grown, 1));
+    stroke(&mut window, Modifiers::SHIFT, vec2(80.0, 0.0));
+    assert_ne!(mesh(&window, object).positions(), before.positions());
+    no_message(&window);
+}
+
+#[test]
+fn a_group_is_put_away_and_the_rest_is_sculpted() {
+    let (mut window, object) = open_ball();
+    click(&mut window, "Groupe");
+    stroke(&mut window, Modifiers::NONE, Vec2::ZERO);
+    let one = mesh(&window, object);
+    let own = groups(&one).iter().filter(|group| **group == 1).count();
+    let all = one.count(Domain::Face);
+    press_over_ball(&mut window, Modifiers::SHIFT, Key::H);
+    assert_eq!(put_away(&mesh(&window, object)), all - own);
+    press_over_ball(&mut window, Modifiers::SHIFT, Key::H);
+    assert_eq!(put_away(&mesh(&window, object)), 0);
+    press_over_ball(&mut window, Modifiers::NONE, Key::H);
+    let hole = mesh(&window, object);
+    assert_eq!(put_away(&hole), own);
+    press_over_ball(&mut window, Modifiers::NONE, Key::PageUp);
+    assert!(put_away(&mesh(&window, object)) < own);
+    press_over_ball(&mut window, Modifiers::NONE, Key::PageDown);
+    press_over_ball(&mut window, Modifiers::ALT, Key::H);
+    let whole = mesh(&window, object);
+    assert_eq!((put_away(&whole), groups(&whole)), (0, groups(&one)));
+    no_message(&window);
+}
+
+/// The ball is seen through the hole, from the inside.
+#[test]
+fn what_is_put_away_is_not_sculpted() {
+    let (mut window, object) = open_ball();
+    click(&mut window, "Groupe");
+    stroke(&mut window, Modifiers::NONE, Vec2::ZERO);
+    press_over_ball(&mut window, Modifiers::NONE, Key::H);
+    let before = mesh(&window, object);
+    let hidden = before.values::<bool>(Domain::Vertex, names::HIDDEN);
+    let hidden = hidden.unwrap().to_vec();
+    click(&mut window, "Dessiner");
+    stroke(&mut window, Modifiers::NONE, vec2(120.0, 0.0));
+    let after = mesh(&window, object);
+    assert_ne!(before.positions(), after.positions());
+    let ends = before.positions().iter().zip(after.positions());
+    assert!(
+        ends.zip(&hidden)
+            .all(|((a, b), is_hidden)| !is_hidden || a == b)
+    );
+    assert!(hidden.contains(&true));
+}
+
+/// The colors are on what is sculpted, and nowhere else.
+#[test]
+fn the_groups_have_colors_while_they_are_sculpted() {
+    let _alone = crate::use_gpu_alone();
+    for gpu in render_testing::all() {
+        let mut window = crate::open_project_with_gpu(&project(), gpu);
+        let object = show_ball(&mut window);
+        let middle = |window: &mut Window| {
+            ready(window);
+            let image = crate::picture(window, gpu);
+            image.get_pixel(CENTER.x as u32, CENTER.y as u32 + 60).0
+        };
+        let gray = middle(&mut window);
+        click(&mut window, "Groupes de faces");
+        click(&mut window, "Par normales");
+        let colored = middle(&mut window);
+        assert_ne!(colored, gray);
+        window.state_mut().selection().clear();
+        assert_eq!(middle(&mut window), gray);
+        window.state_mut().selection().select(object);
+        assert_eq!(middle(&mut window), colored);
+    }
+}
+
+#[test]
+fn an_ai_makes_groups_and_puts_one_away() {
+    let mut session = Session::of(Copy::new(), open());
+    let object = add_ball(&mut session.window);
+    let change = |command: &str, face: u32| {
+        json!([{
+            "action": "sculpt.change",
+            "settings": { "command": command, "face": face },
+        }])
+    };
+    let mut selected = EditMesh::clone(&mesh(&session.window, object));
+    selected.values_mut::<bool>(Domain::Face, names::SELECTED)[..9].fill(true);
+    let world = session.window.state_mut().world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert(PATH, StoredMesh(Arc::new(selected)));
+    drop(assets);
+    run(&mut session, change("sculpt.group_selected", 0));
+    run(&mut session, change("sculpt.hide_group", 0));
+    assert_eq!(put_away(&mesh(&session.window, object)), 9);
+    let actions = json!({ "label": "Non", "actions": change("sculpt.group_seams", 0) });
+    session.refused("run_actions", actions);
 }
 
 #[test]

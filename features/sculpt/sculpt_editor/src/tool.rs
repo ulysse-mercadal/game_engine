@@ -11,7 +11,7 @@ use editor_api::ui_kit::{Icon, Theme, tr, tr_with};
 use engine_api::ResourceMap;
 use paint_editor_types::BRUSH_KEYS;
 use scene_editor_types::{ToolContext, ToolKey, ToolView, ViewTool, view_hint};
-use sculpt_editor_types::mask_changes;
+use sculpt_editor_types::sculpt_commands;
 
 /// Sculpts the selected mesh.
 pub struct SculptTool;
@@ -43,15 +43,14 @@ impl ViewTool for SculptTool {
 
     fn keys(&self, view: &ToolView) -> Vec<ToolKey> {
         let mut keys = BRUSH_KEYS.to_vec();
-        let changes = mask_changes(view.extensions).into_iter();
-        keys.extend(changes.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
+        let commands = sculpt_commands(view.extensions).into_iter();
+        keys.extend(commands.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
         keys
     }
 
     fn view_settings(&self, ctx: &ToolView, settings: &mut ResourceMap) {
-        let sculptor = ctx.session.get::<Sculptor>();
-        if let Some(shown) = sculptor.and_then(|it| it.shown_mask(ctx.world)) {
-            settings.insert(shown);
+        if let Some(sculptor) = ctx.session.get::<Sculptor>() {
+            sculptor.show(ctx.world, settings);
         }
     }
 
