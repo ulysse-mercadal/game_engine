@@ -6,7 +6,7 @@ use crate::targets::{Sight, Targets, with_children};
 use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Mat3, Vec3};
-use modeling_editor_types::{Cursor, Pivot, StartMotion};
+use modeling_editor_types::{Cursor, HeldAxis, Pivot, StartMotion};
 use modeling_types::Gesture;
 use scene_editor_types::{
     ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, ToolContext, place_objects,
@@ -40,17 +40,24 @@ pub struct ObjectDrag {
 }
 
 impl Kind {
+    const ALL: [Self; 3] = [Self::Move, Self::Turn, Self::Resize];
+
     /// What the same operation of a mesh does to objects. `None` for the other operations.
     ///
     /// # Arguments
     ///
     /// * `operation` - The id of the operation.
     pub fn of(operation: &str) -> Option<Self> {
-        match operation {
-            "mesh.move" => Some(Self::Move),
-            "mesh.rotate" => Some(Self::Turn),
-            "mesh.resize" => Some(Self::Resize),
-            _ => None,
+        let mut kinds = Self::ALL.into_iter();
+        kinds.find(|kind| kind.operation() == operation)
+    }
+
+    /// The id of the operation that does the same to a mesh.
+    pub fn operation(self) -> &'static str {
+        match self {
+            Self::Move => "mesh.move",
+            Self::Turn => "mesh.rotate",
+            Self::Resize => "mesh.resize",
         }
     }
 }
@@ -111,6 +118,28 @@ impl ObjectDrag {
         self
     }
 
+    /// The same, held to an axis.
+    ///
+    /// # Arguments
+    ///
+    /// * `limit` - The axis. `None` to go anywhere.
+    pub fn held_to(mut self, limit: Option<HeldAxis>) -> Self {
+        self.motion = self.motion.held_to(limit);
+        self
+    }
+
+    /// Puts the objects back where they were.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the tool can read and change.
+    pub fn give_up(&self, ctx: &mut ToolContext) {
+        let old = self.objects.iter().map(|it| (it.entity, it.transform));
+        if let Some(places) = place_objects(ctx.world, old) {
+            ctx.commands.preview(places);
+        }
+    }
+
     /// Where an object goes with a gesture. Objects that grow also go away from the center.
     ///
     /// # Arguments
@@ -150,7 +179,10 @@ impl ObjectDrag {
             return None;
         }
         let is_local = is_local || self.kind == Kind::Resize;
-        let end = ui.input(|input| self.motion.follow(input, ctx.projection, is_local));
+        let end = ui.input(|input| {
+            self.motion
+                .follow(input, ctx.projection, &self.place, is_local)
+        });
         let steps = stops.map(|stops| stops.steps);
         let gesture = self.motion.gesture(ctx.projection, &self.place, steps);
         let gesture = self.stopped(ctx, gesture, stops);
@@ -163,10 +195,7 @@ impl ObjectDrag {
             }
             return Some(self);
         };
-        let old = self.objects.iter().map(|it| (it.entity, it.transform));
-        if let Some(places) = place_objects(ctx.world, old) {
-            ctx.commands.preview(places);
-        }
+        self.give_up(ctx);
         let is_valid = new.iter().all(|(_, place)| place.affine().is_finite());
         if end == End::Accept && is_valid {
             let places = new.into_iter();
@@ -213,6 +242,11 @@ impl ObjectDrag {
     /// What the user reads for it, in English.
     pub fn label(&self) -> &'static str {
         self.label
+    }
+
+    /// What the mouse does.
+    pub fn kind(&self) -> Kind {
+        self.kind
     }
 
     /// How the mouse moved.

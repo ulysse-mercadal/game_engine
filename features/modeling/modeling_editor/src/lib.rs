@@ -26,6 +26,7 @@ mod mesh_actions;
 mod modifier_actions;
 mod modifiers_panel;
 mod motion;
+mod next_motion;
 mod object_drag;
 mod object_mode;
 mod objects;
