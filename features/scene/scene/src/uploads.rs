@@ -11,7 +11,7 @@ use render_api::wgpu::{
 };
 use scene_render_types::{
     GpuImage, GpuMaterial, GpuMesh, IMAGE_COUNT, ImageKey, Levels, MaterialKey, MaterialUniform,
-    Sphere, Uploads, material_layout,
+    Occluder, Sphere, Uploads, material_layout,
 };
 use scene_types::{Image, Material, Mesh, Transparency, Vertex};
 use std::collections::HashMap;
@@ -93,7 +93,7 @@ impl<'a> Uploader<'a> {
                 .lightener
                 .levels(origin, mesh, &mut self.sending, largest)
         {
-            *sent = Arc::new(with_levels(self.device, name, sent, levels));
+            *sent = Arc::new(with_levels(self.device, (name, mesh), sent, levels));
             used.insert(origin, sent.clone());
         }
         let (named, before) = (&mut self.used.named_meshes, &self.old.named_meshes);
@@ -160,6 +160,7 @@ impl<'a> Uploader<'a> {
             Some(GpuMaterial {
                 group: create_group(self.device, &self.layout, name, &uniform, &sent),
                 double_sided: material.double_sided,
+                is_opaque: material.transparency == Transparency::None,
             })
         });
         shared.expect("it does not wait")
@@ -373,6 +374,7 @@ fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, origin: u64) -> GpuMesh
         indices: buffer(cast_slice(mesh.indices()), BufferUsages::INDEX),
         index_count: mesh.indices().len() as u32,
         levels: Arc::default(),
+        occluder: Occluder::new(mesh).map(Arc::new),
         bounds: bounds(mesh),
         revision: origin,
         edits: mesh.edits(),
@@ -385,9 +387,15 @@ fn upload_mesh(device: &Device, name: &str, mesh: &Mesh, origin: u64) -> GpuMesh
 ///
 /// * `device` - The device.
 /// * `name` - Name of the asset.
+/// * `mesh` - The mesh.
 /// * `sent` - What is on the card.
 /// * `levels` - Every version of the mesh.
-fn with_levels(device: &Device, name: &str, sent: &GpuMesh, levels: Levels) -> GpuMesh {
+fn with_levels(
+    device: &Device,
+    (name, mesh): (&str, &Mesh),
+    sent: &GpuMesh,
+    levels: Levels,
+) -> GpuMesh {
     GpuMesh {
         vertices: sent.vertices.clone(),
         indices: device.create_buffer_init(&BufferInitDescriptor {
@@ -395,6 +403,7 @@ fn with_levels(device: &Device, name: &str, sent: &GpuMesh, levels: Levels) -> G
             contents: cast_slice(&levels.indices),
             usage: BufferUsages::INDEX,
         }),
+        occluder: Occluder::with_levels(mesh, &levels).map(Arc::new),
         levels: levels.all.into(),
         ..*sent
     }
@@ -432,6 +441,7 @@ fn update_mesh(
         indices: sent.indices.clone(),
         index_count: sent.index_count,
         levels: Arc::default(),
+        occluder: Occluder::new(mesh).map(Arc::new),
         bounds: bounds(mesh),
         revision: sent.revision,
         edits: mesh.edits(),

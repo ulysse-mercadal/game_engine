@@ -161,6 +161,7 @@ impl Bender {
             indices: source.indices.clone(),
             index_count: source.index_count,
             levels: Arc::default(),
+            occluder: None,
             bounds: Sphere::default(),
             revision: source.origin,
             edits: 0,
@@ -197,6 +198,7 @@ impl Bender {
             vertices: shape.mesh.vertices.clone(),
             indices: shape.mesh.indices.clone(),
             levels: shape.mesh.levels.clone(),
+            occluder: None,
             bounds: around(&shape.source.boxes, moves),
             ..*shape.mesh
         });

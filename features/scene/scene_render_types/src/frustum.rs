@@ -73,21 +73,27 @@ impl Frustum {
     /// * `bounds` - Around every instance.
     /// * `instances` - Those to choose from.
     pub fn visible(&self, bounds: &[Sphere], instances: Range<u32>) -> (Vec<Range<u32>>, usize) {
-        let mut ranges: Vec<Range<u32>> = Vec::new();
-        let mut count = 0;
-        for index in instances {
-            if !self.sees(bounds[index as usize]) {
-                continue;
-            }
-            count += 1;
-            let last = ranges.last_mut();
-            match last.filter(|range| index - range.end <= LARGEST_GAP) {
-                Some(range) => range.end = index + 1,
-                None => ranges.push(index..index + 1),
-            }
-        }
-        (ranges, count)
+        join(instances.filter(|index| self.sees(bounds[*index as usize])))
     }
+}
+
+/// Puts instances in as few ranges as is useful. Gives how many there are too.
+///
+/// # Arguments
+///
+/// * `instances` - The instances, in order.
+pub fn join(instances: impl Iterator<Item = u32>) -> (Vec<Range<u32>>, usize) {
+    let mut ranges: Vec<Range<u32>> = Vec::new();
+    let mut count = 0;
+    for index in instances {
+        count += 1;
+        let last = ranges.last_mut();
+        match last.filter(|range| index - range.end <= LARGEST_GAP) {
+            Some(range) => range.end = index + 1,
+            None => ranges.push(index..index + 1),
+        }
+    }
+    (ranges, count)
 }
 
 #[cfg(test)]
