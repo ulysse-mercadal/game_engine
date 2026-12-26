@@ -93,7 +93,7 @@ pub use normals::{
 pub use offset_loops::OffsetLoops;
 pub use other_side::Symmetry;
 pub use pull::{ExtrudeAlongNormals, ExtrudeManifold, ExtrudeTo};
-pub use remesh::RemeshVoxels;
+pub use remesh::{RemeshQuads, RemeshVoxels};
 pub use ring::SubdivideRing;
 pub use rip::{Rip, RipExtend};
 pub use select::{
@@ -215,6 +215,7 @@ impl LogicPlugin for MeshOperations {
             PushPull,
             Randomize,
             RelaxLoops,
+            RemeshQuads,
             RemeshVoxels,
             RemoveElement,
             ResetNormals,

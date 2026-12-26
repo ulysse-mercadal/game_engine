@@ -411,8 +411,10 @@ pub fn click(window: &mut Window, label: &str) {
 /// * `field` - What the field is called.
 /// * `entry` - What the line says.
 pub fn choose_in(window: &mut Window, field: &str, entry: &str) {
-    let field = window.get_by_role_and_label(Role::ComboBox, field);
-    field.click();
+    let role = Role::ComboBox;
+    window.get_by_role_and_label(role, field).scroll_to_me();
+    window.run_steps(3);
+    window.get_by_role_and_label(role, field).click();
     window.run_steps(3);
     click(window, entry);
 }

@@ -5,10 +5,10 @@ use crate::faces::turned;
 use crate::plane::{Plane, cut_along, without_side};
 use crate::select::Axis;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3, Vec3};
-use mesh_tools_types::{Nearest, Selection, swap_groups};
+use mesh_tools_types::{Nearest, Selection, keep_faces, swap_groups};
 use modeling_types::{Operation, OperationError};
 use std::collections::HashMap;
 
@@ -68,6 +68,21 @@ impl Default for Symmetrize {
 
 impl Operation for Symmetrize {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        Ok(agreeing(self.with_reflection(&self.half(mesh)?)))
+    }
+}
+
+impl Symmetrize {
+    /// The mesh without the side of what is selected that does not stay. It ends right on the mirror.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    ///
+    /// # Errors
+    ///
+    /// Fails if nothing is selected, or if nothing of it is on the side that stays.
+    pub(crate) fn half(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let axis = self.axis as usize;
         let near = self.merge_closer_than.max(0.0);
@@ -90,20 +105,58 @@ impl Operation for Symmetrize {
         }
         let away = |vertex: u32| cut.position(vertex)[axis] * self.keeps.sign();
         let half = without_side(&cut, away, |away| away < 0.0);
-        if Selection::of(&half).is_empty() {
-            return Err(OperationError::new("there is nothing on this side"));
+        match Selection::of(&half).is_empty() {
+            true => Err(OperationError::new("there is nothing on this side")),
+            false => Ok(half),
         }
-        Ok(agreeing(self.with_reflection(&half)))
     }
-}
 
-impl Symmetrize {
+    /// The half that stays without the faces that lie on the mirror. They would be inside of the whole mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `half` - The half that stays.
+    pub(crate) fn without_walls(&self, half: &EditMesh) -> EditMesh {
+        let axis = self.axis as usize;
+        keep_faces(half, |face| {
+            let mut vertices = half.face(face).vertices();
+            vertices.any(|vertex| half.position(vertex)[axis] != 0.0)
+        })
+    }
+
+    /// Moves what is on the mirror a little, but its borders: nothing else is shared with the reflection.
+    ///
+    /// # Arguments
+    ///
+    /// * `half` - The half that stays.
+    pub(crate) fn leave_only_borders(&self, half: &mut EditMesh) {
+        /// How far they go, as a part of the size of the mesh.
+        const AWAY: f32 = 1e-5;
+        let axis = self.axis as usize;
+        let topology = Topology::new(half);
+        let mut is_border = vec![false; half.count(Domain::Vertex)];
+        for (edge, ends) in (0..).zip(half.edges()) {
+            if topology.edge_faces(edge).count() == 1 {
+                ends.iter().for_each(|end| is_border[*end as usize] = true);
+            }
+        }
+        let places = half.positions().iter();
+        let size = places
+            .map(|place| place.abs().max_element())
+            .fold(0.0, f32::max);
+        for (place, is_border) in half.positions_mut().iter_mut().zip(is_border) {
+            if place[axis] == 0.0 && !is_border {
+                place[axis] = self.keeps.sign() * size * AWAY;
+            }
+        }
+    }
+
     /// The mesh with the reflection of what is selected, on the other side of the mirror.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The half that stays.
-    fn with_reflection(&self, mesh: &EditMesh) -> EditMesh {
+    pub(crate) fn with_reflection(&self, mesh: &EditMesh) -> EditMesh {
         let selection = Selection::of(mesh);
         let axis = self.axis as usize;
         let is_on_mirror = |vertex: u32| mesh.position(vertex)[axis] == 0.0;
