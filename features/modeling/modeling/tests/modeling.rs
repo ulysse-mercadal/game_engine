@@ -6,8 +6,8 @@ use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest
 use glam::Vec3;
 use modeling_types::{
     ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes,
-    Modifier, ModifierError, MoveDrawn, Places, ReadyKey, ReadyMeshes, Recipe, SculptLook,
-    StackedModifier, describe, provide_modifier, ready_path,
+    Modifier, ModifierError, MoveDrawn, OwnMeshes, Places, ReadyKey, ReadyMeshes, Recipe,
+    SculptLook, SculptObject, StackedModifier, describe, provide_modifier, ready_path,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -498,7 +498,7 @@ fn a_sculpted_mesh_has_no_modifiers() {
     it.push(object, 0, 5.0);
     it.update();
     let pushed = it.x(object);
-    let sculpt = MeshInSculpt::new(Some(object));
+    let sculpt = SculptObject(Some(object));
     let undo = Box::new(sculpt).apply(it.world()).unwrap();
     it.update();
     assert_eq!(it.x(object), 0.0);
@@ -519,7 +519,7 @@ impl Sculpture {
     fn new() -> Self {
         let mut it = Fixture::new();
         let object = it.object();
-        let sculpt = MeshInSculpt::new(Some(object));
+        let sculpt = SculptObject(Some(object));
         Box::new(sculpt).apply(it.world()).unwrap();
         it.update();
         let name = it.drawn(object).remove(0);
@@ -580,6 +580,25 @@ impl Sculpture {
     fn frame(&mut self) {
         _ = self.it.engine.update(Duration::ZERO);
     }
+}
+
+/// The editor takes back what a tool shows at each frame, then the tool shows it again.
+#[test]
+fn what_is_drawn_stays_known_when_the_sculpture_is_taken_back_and_shown_again() {
+    let mut it = Sculpture::new();
+    let (first, _) = it.seen();
+    it.stroke(3.0);
+    for _ in 0..3 {
+        for object in [None, Some(it.object)] {
+            let shown = Box::new(SculptObject(object));
+            shown.apply(it.it.world()).unwrap();
+        }
+        it.it.update();
+    }
+    assert_eq!(it.seen(), (first, 3.0));
+    Box::new(SculptObject(None)).apply(it.it.world()).unwrap();
+    it.it.update();
+    assert_ne!(it.seen().0, first);
 }
 
 /// The mesh of the renderer is not made again, or its origin would change.
@@ -646,6 +665,24 @@ fn a_move_that_cannot_be_done_makes_the_mesh_again() {
     it.name = it.it.drawn(it.object).remove(0);
     assert_eq!(it.seen().1, 3.0);
     assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
+}
+
+/// The new file has the very same mesh, but it is drawn with another mesh of the renderer.
+#[test]
+fn what_is_drawn_is_unknown_until_another_file_is_drawn() {
+    let mut it = Sculpture::new();
+    let object = it.object;
+    let undo = Box::new(OwnMeshes(vec![object])).apply(it.it.world());
+    undo.unwrap();
+    it.frame();
+    let look = |it: &Sculpture| {
+        let world = it.it.engine.world();
+        world.resource::<MeshInSculpt>().unwrap().look.clone()
+    };
+    assert!(matches!(look(&it), SculptLook::Unknown));
+    it.it.update();
+    assert_ne!(it.it.drawn(object), [it.name.clone()]);
+    assert!(matches!(look(&it), SculptLook::Mesh(_)));
 }
 
 /// Both objects have the same file, and the modifier of the other one does not reach what is sculpted.

@@ -192,6 +192,28 @@ A mesh that can be edited has several materials if its faces need them. The pane
 adds and removes them, and gives one to the selected faces. The brush paints the images of the
 one that is chosen.
 
+### Sculpting
+
+The workspace `Sculpture` works on the selected mesh, which must be editable. While it is open, the mesh is shown
+without its modifiers, and without the pose of its bones.
+
+| Key | What it does |
+| --- | --- |
+| F, then move and click | Size of the brush |
+| Shift+F, then move and click | Strength of the brush |
+| `[` and `]` | Smaller and larger brush |
+| Ctrl while sculpting | Do the opposite, such as dig instead of raise |
+| Shift while sculpting | Smooth |
+| Escape while sculpting | Take the stroke back |
+| Alt and the left button, middle or right button | Turn around the model, or slide the image |
+
+Each brush remembers its own strength, spacing and falloff. A stroke is a single change to undo. A plugin adds a
+brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a vertex
+goes. The ones that come with the editor are in `sculpt_brushes_editor`.
+
+A dense mesh is cut in pieces of `SculptSurface`, so a stroke takes a time that depends on the size of the brush.
+Only what moved goes to the graphics card, and the mesh is written once, at the end of the stroke.
+
 ### Texture coordinates
 
 The panel `UV` shows the faces of the mesh over its image, where each one takes its colors. It

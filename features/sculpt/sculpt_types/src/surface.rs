@@ -1,3 +1,4 @@
+use crate::dab::SculptSample;
 use crate::marks::Marks;
 use crate::pieces::{Piece, cut};
 use edit_mesh_types::{Domain, EditMesh, Topology};
@@ -112,6 +113,61 @@ impl SculptSurface {
             let [a, b] = self.mesh.edges()[*edge as usize];
             if a == vertex { b } else { a }
         })
+    }
+
+    /// What a brush knows about a vertex.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn sample(&self, vertex: u32) -> SculptSample {
+        let position = self.position(vertex);
+        SculptSample {
+            position,
+            normal: self.normal(vertex),
+            around: self.around(vertex).unwrap_or(position),
+        }
+    }
+
+    /// The middle of the neighbors of a vertex, without the edges that have no face. On a border, only those along the
+    /// border count. `None` for a corner of the border, and for what has no neighbor.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    fn around(&self, vertex: u32) -> Option<Vec3> {
+        let mut sums = [(Vec3::ZERO, 0); 2];
+        for edge in self.topology.vertex_edges(vertex) {
+            let faces = self.topology.edge_faces(*edge).count();
+            let [a, b] = self.mesh.edges()[*edge as usize];
+            let other = self.position(if a == vertex { b } else { a });
+            let (sum, count) = &mut sums[usize::from(faces == 1)];
+            if faces > 0 {
+                *sum += other;
+                *count += 1;
+            }
+        }
+        match sums {
+            [(_, 0), (_, 0..=2)] => None,
+            [(sum, count), (_, 0)] | [_, (sum, count)] => Some(sum / count as f32),
+        }
+    }
+
+    /// Moves the vertices that are not where another mesh has them, such as the same one before a stroke. Returns
+    /// the same as [`move_vertices`](Self::move_vertices).
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - A mesh with the same faces.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh has fewer vertices.
+    pub fn move_to(&mut self, mesh: &EditMesh) -> Vec<u32> {
+        let places = (0..).zip(mesh.positions());
+        let moves = places.filter(|(vertex, place)| self.position(*vertex) != **place);
+        let moves: Vec<_> = moves.map(|(vertex, place)| (vertex, *place)).collect();
+        self.move_vertices(&moves)
     }
 
     /// The first visible face that a ray meets, on either side. `None` if it meets none.

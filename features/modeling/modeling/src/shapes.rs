@@ -29,8 +29,37 @@ pub(crate) struct Shapes {
     /// Whether the last update changed [`ModifiedMeshes`].
     has_new_meshes: bool,
     needed: NeededFiles,
+    sculpted: Sculpted,
     /// What was computed ahead of time, when a game runs.
     ready: Option<Ready>,
+}
+
+/// The object that the user sculpts.
+#[derive(Default)]
+struct Sculpted {
+    object: Option<Entity>,
+    /// How many times in a row nobody said so.
+    misses: u32,
+}
+
+impl Sculpted {
+    /// Looks at what is sculpted now. The editor takes back what a tool shows before each change, so the object stays
+    /// for a moment.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The one with the object.
+    fn follow(&mut self, world: &World) {
+        const PATIENCE: u32 = 2;
+        let object = world.resource::<MeshInSculpt>().and_then(|it| it.object);
+        self.misses = match object {
+            Some(_) => 0,
+            None => self.misses.saturating_add(1),
+        };
+        if object.is_some() || self.misses > PATIENCE {
+            self.object = object;
+        }
+    }
 }
 
 /// See [`Assets::scene`].
@@ -93,6 +122,7 @@ pub(crate) fn follow(world: &mut World) {
         return;
     };
     shapes.find_ready(world);
+    shapes.sculpted.follow(world);
     shapes.update(world);
     if shapes.has_new_meshes && shapes.uses(ModifierStep::follows_meshes) {
         shapes.update(world);
@@ -176,7 +206,7 @@ impl Shapes {
         };
         let edited = world.resource::<MeshInEdit>();
         let edited = edited.and_then(|edited| edited.0.clone());
-        let sculpted = world.resource::<MeshInSculpt>().and_then(|it| it.object);
+        let sculpted = self.sculpted.object;
         let sculpted_path = sculpted.and_then(|object| world.get::<EditableMesh>(object));
         let sculpted_path = sculpted_path.map(|mesh| mesh.path.clone());
         let purpose = |path: &String, has_steps: bool| {
@@ -254,7 +284,12 @@ impl Shapes {
         };
         let mut sculpted = world.resource_mut::<MeshInSculpt>();
         let mut unknown = SculptLook::Unknown;
-        let look = sculpted.as_mut().map_or(&mut unknown, |it| &mut it.look);
+        let look = sculpted.as_mut().map_or(&mut unknown, |it| {
+            if self.sculpted.object.is_none() {
+                it.look = SculptLook::Unknown;
+            }
+            &mut it.look
+        });
         for (name, shape) in &mut self.shapes {
             if shape.wanted.purpose == Purpose::Sculpt && !shape.follow_sculpture(look) {
                 continue;
@@ -343,8 +378,8 @@ impl Shape {
     ///
     /// # Arguments
     ///
-    /// * `look` - What the renderer has.
-    fn follow_sculpture(&mut self, look: &SculptLook) -> bool {
+    /// * `look` - What the renderer has. It is unknown until this shape was computed to be sculpted.
+    fn follow_sculpture(&mut self, look: &mut SculptLook) -> bool {
         let drawn = match look {
             SculptLook::Moving => return false,
             SculptLook::Mesh(drawn) => drawn,
@@ -356,6 +391,7 @@ impl Shape {
         self.is_stale = false;
         let is_sculpted = |done: &&Arc<Done>| done.stack.purpose == Purpose::Sculpt;
         let Some(done) = self.done.as_ref().filter(is_sculpted) else {
+            *look = SculptLook::Unknown;
             return true;
         };
         if !Arc::ptr_eq(&done.modified.mesh, drawn) {
@@ -386,7 +422,8 @@ impl Shape {
 }
 
 impl Stack {
-    /// Whether it gives the same image. Choosing vertices does not change it.
+    /// Whether it gives the same image. Choosing vertices does not change it, but a mesh that is sculpted has to be
+    /// the very same one.
     ///
     /// # Arguments
     ///
@@ -395,6 +432,7 @@ impl Stack {
         let has_same_source = Arc::ptr_eq(&self.recipe.source, &other.recipe.source);
         let is_sculpted = [self, other].map(|it| it.purpose == Purpose::Sculpt);
         is_sculpted[0] == is_sculpted[1]
+            && (has_same_source || !is_sculpted[0])
             && self.recipe.looks_like(&other.recipe)
             && self.has_same_hidden(other, has_same_source)
     }
@@ -488,7 +526,7 @@ impl Done {
             errors: errors.collect(),
             mesh: ready.mesh,
             sources: BTreeMap::new(),
-            faces: BTreeMap::new(),
+            corners: BTreeMap::new(),
         };
         let mut instances = Vec::with_capacity(ready.parts.len());
         let mut meshes = Vec::with_capacity(ready.parts.len());
@@ -496,7 +534,10 @@ impl Done {
             let name = format!("{name}#{}", part.material);
             let material = modified.mesh.materials().get(part.material);
             modified.sources.insert(name.clone(), part.vertices.into());
-            modified.faces.insert(name.clone(), part.faces.into());
+            if !part.corners.is_empty() {
+                let corners = part.corners.into();
+                modified.corners.insert(name.clone(), corners);
+            }
             meshes.push(part.mesh);
             instances.push(MeshInstance {
                 mesh: name,

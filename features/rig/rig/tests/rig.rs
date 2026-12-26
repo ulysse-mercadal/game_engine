@@ -3,6 +3,7 @@ use engine::Engine;
 use engine_api::ecs::{ChildOf, Entity, World};
 use engine_api::{Assets, Command, CommandError, Tasks};
 use glam::{Affine3A, Quat, Vec3};
+use modeling_types::SculptObject;
 use rig_types::{AttachToBones, DetachFromBones, KeepPose, RemoveBone};
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance, Previewed, Transform};
 use skeleton_types::{
@@ -163,6 +164,21 @@ fn an_attached_mesh_follows_the_bones() {
 
     let moved = Transform::at(Vec3::X * 5.0);
     fixture.engine.world_mut().insert(low, moved).unwrap();
+    fixture.update();
+    assert!(fixture.bounds().unwrap()[0].x > 4.8);
+}
+
+/// A vertex has to be drawn where the user sculpts it.
+#[test]
+fn bones_leave_a_mesh_that_is_sculpted() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    fixture.move_low();
+    assert!(fixture.bounds().is_some());
+    let undo = fixture.run(SculptObject(Some(fixture.post))).unwrap();
+    assert!(fixture.bounds().is_none());
+    undo.apply(fixture.engine.world_mut()).unwrap();
+    fixture.update();
     fixture.update();
     assert!(fixture.bounds().unwrap()[0].x > 4.8);
 }
