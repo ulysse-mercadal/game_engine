@@ -219,6 +219,9 @@ on Windows only: elsewhere a pen works as a mouse.
 The brush can do the same on the other side of the origin of the mesh, several times around an axis, or again and again
 along one. Locked axes keep the surface from moving along them.
 
+An image of the project can be the texture of a brush: what is dark is weaker. It goes with the brush, or stays on the
+screen or on the object. The brush that draws can also go where the colors say, for a relief with overhangs.
+
 A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
 vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.
 
