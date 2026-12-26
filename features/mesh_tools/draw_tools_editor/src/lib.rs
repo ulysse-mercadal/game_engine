@@ -2,6 +2,7 @@
 
 mod build;
 mod draw;
+mod lessons;
 mod shape;
 mod work_plane;
 

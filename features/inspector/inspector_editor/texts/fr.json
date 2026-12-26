@@ -33,8 +33,6 @@
   "Remove a component": "Retirer un composant",
   "Reset {name}": "Rétablir {name}",
   "Same as the parent": "Comme le parent",
-  "The file does not exist": "Fichier introuvable",
-  "The project has no file of this type.": "Le projet n'a aucun fichier de ce type.",
   "There are too many objects to change their properties together.": "C'est trop pour modifier leurs propriétés ensemble.",
   "There is no component `{id}`": "Il n'y a pas de composant `{id}`",
   "Too many items to show them": "Trop d'éléments pour les afficher",
