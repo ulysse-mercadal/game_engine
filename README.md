@@ -205,9 +205,12 @@ without its modifiers, and without the pose of its bones.
 | Ctrl while sculpting | Do the opposite, such as dig instead of raise |
 | Shift while sculpting | Smooth |
 | Escape while sculpting | Take the stroke back |
+| Ctrl+I | Protect what is free, and free what is protected |
+| Alt+M | Release everything |
 | Alt and the left button, middle or right button | Turn around the model, or slide the image |
 
-There are 29 brushes, in three families: those that add volume, those that smooth and flatten, and those that pull.
+There are 31 brushes, in four families: those that add volume, those that smooth and flatten, those that pull, and
+those that protect.
 Each one remembers its own settings, but they share their size unless the user wants another one for each. A size is
 in points of the screen or in meters of the scene.
 
@@ -221,6 +224,11 @@ along one. Locked axes keep the surface from moving along them.
 
 An image of the project can be the texture of a brush: what is dark is weaker. It goes with the brush, or stays on the
 screen or on the object. The brush that draws can also go where the colors say, for a relief with overhangs.
+
+A mask protects vertices from the brushes, in part or fully, and the view shows them darker. Its own brush paints it,
+and smooths it with Shift. The menu and the tab `Mask` change all of it: they invert it, soften it, make it larger, or
+make one from the hollows, the borders or at random. The mask stays with the mesh. A plugin adds a change with the
+extension point `MaskChanges`.
 
 A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
 vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.
