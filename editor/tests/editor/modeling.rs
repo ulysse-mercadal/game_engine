@@ -236,6 +236,88 @@ fn escape_and_the_right_button_take_everything_back() {
     assert!(window.query_by_label("Lisser les sommets").is_none());
 }
 
+/// The new motion starts from where the vertices were before the first one, and keeps its axis.
+#[test]
+fn a_key_turns_a_motion_into_another_one() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    let before = mesh(&mut window);
+    press(&mut window, Modifiers::NONE, Key::G);
+    press(&mut window, Modifiers::NONE, Key::X);
+    window.hover_at(OVER + vec2(80.0, 30.0));
+    window.run_steps(2);
+    for key in [Key::R, Key::S, Key::Num2, Key::Enter] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    let [low, high] = bounds(&mesh(&mut window));
+    assert!(high.distance(Vec3::new(1.0, 0.5, 0.5)) < 1e-4, "{high}");
+    assert!(low.distance(-high) < 1e-4, "{low}");
+    undo(&mut window);
+    assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}
+
+#[test]
+fn a_key_turns_the_motion_of_an_object_into_another_one() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let object = main_object(&mut window);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(80.0, 30.0));
+    window.run_steps(2);
+    for key in [Key::S, Key::Num2, Key::Enter] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    let place = *window.state().world().get::<Transform>(object).unwrap();
+    assert_eq!(place.translation, Vec3::ZERO);
+    assert!(place.scale.distance(Vec3::splat(2.0)) < 1e-4, "{place:?}");
+}
+
+/// What the operation made stays, and a key then moves it otherwise.
+#[test]
+fn giving_up_an_extrusion_leaves_what_it_made() {
+    for (keys, size) in [
+        (&[Key::Escape][..], 1.0),
+        (&[Key::S, Key::Num2, Key::Enter], 2.0),
+    ] {
+        let mut window = select_front();
+        window.hover_at(OVER);
+        press(&mut window, Modifiers::NONE, Key::E);
+        window.hover_at(OVER + vec2(60.0, 40.0));
+        window.run_steps(2);
+        for key in keys {
+            press(&mut window, Modifiers::NONE, *key);
+        }
+        wait(&mut window);
+        assert_eq!(counts(&mut window), [12, 20, 10], "{keys:?}");
+        let mesh = mesh(&mut window);
+        assert_eq!(bounds(&mesh).map(|corner| corner.z), [-0.5, 0.5]);
+        let places = Selection::of(&mesh);
+        let places = places.elements(Domain::Vertex);
+        let widest = places.map(|it| mesh.positions()[it as usize].x * 2.0);
+        let widest = widest.fold(0.0, f32::max);
+        assert!((widest - size).abs() < 1e-4, "{widest} instead of {size}");
+    }
+}
+
+/// The view does not turn, and the axis is the one that the mouse follows.
+#[test]
+fn the_middle_button_holds_a_motion_to_an_axis() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::G);
+    let place = OVER + vec2(5.0, -90.0);
+    window.hover_at(place);
+    window.event(egui_button(place, PointerButton::Middle, true));
+    window.run_steps(2);
+    window.event(egui_button(place, PointerButton::Middle, false));
+    window.hover_at(place + vec2(40.0, 0.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let [low, _] = bounds(&mesh(&mut window));
+    assert!(low.y > -0.4, "{low}");
+    assert_eq!([low.x, low.z], [-0.5; 2]);
+}
+
 /// A button of the mouse that is pressed or released.
 ///
 /// # Arguments
@@ -683,7 +765,7 @@ fn what_cannot_be_done_is_not_accepted() {
     press(&mut window, Modifiers::NONE, Key::A);
     let before = mesh(&mut window);
     window.hover_at(OVER);
-    press(&mut window, Modifiers::NONE, Key::E);
+    press(&mut window, Modifiers::NONE, Key::G);
     type_text(&mut window, "1");
     type_text(&mut window, &"0".repeat(45));
     press(&mut window, Modifiers::NONE, Key::Enter);
@@ -2634,17 +2716,23 @@ const HIDE_EXAMPLE: &str = "Masquer l'exemple";
 /// The button that opens all there is to know about a tool.
 const HOW_TO_USE: &str = "Comment utiliser cet outil";
 
+/// Selects the front of a cube.
+fn select_front() -> Window {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::ALT, Key::A);
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    click_at(&mut window, FRONT);
+    assert_eq!(selected(&mut window, Domain::Face), 1);
+    window
+}
+
 /// Selects the front of a cube, and holds a tool without its example, which may be over the handles.
 ///
 /// # Arguments
 ///
 /// * `name` - The tool.
 fn hold_on_front(name: &str) -> Window {
-    let mut window = edit_cube();
-    press(&mut window, Modifiers::ALT, Key::A);
-    press(&mut window, Modifiers::NONE, Key::Num3);
-    click_at(&mut window, FRONT);
-    assert_eq!(selected(&mut window, Domain::Face), 1);
+    let mut window = select_front();
     click(&mut window, name);
     if is_shown(&window, HIDE_EXAMPLE) {
         click(&mut window, HIDE_EXAMPLE);

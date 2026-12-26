@@ -283,8 +283,9 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - X opens the menu of what to delete, dissolve or collapse, M the one that merges vertices.
   `Mesh > Clean up` repairs a mesh: loose or flat parts, bent or hollow faces, holes.
 - G, R and S move, turn and resize. E extrudes, I insets, Ctrl+B bevels and Ctrl+R cuts a
-  loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis. A click or
-  Enter accepts, a right click or Escape cancels.
+  loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis, and
+  so does the middle button, to the one that the mouse follows. G, R and S also go from one to the other. A click or
+  Enter accepts, a right click or Escape cancels. The vertices that E makes stay then, where they started.
 - J links the selected vertices by a cut across the faces. V rips the surface open towards the
   mouse, Alt+V fills the hole too, and Alt+D pulls a new vertex along an edge.
 - Ctrl+G opens the menu of the groups of vertices, and Alt+N the one of the normals: turn faces

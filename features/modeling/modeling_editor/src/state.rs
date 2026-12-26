@@ -1,6 +1,7 @@
 use crate::area::{Area, Mode};
 use crate::drag::Drag;
 use crate::lists::Asked;
+use crate::next_motion::NextMotion;
 use crate::object_drag::ObjectDrag;
 use crate::operations::Choice;
 use crate::own_tool::OwnTool;
@@ -29,6 +30,8 @@ pub struct Modeling {
     /// An operation that follows the mouse.
     pub drag: Option<Drag>,
     pub object_drag: Option<ObjectDrag>,
+    /// The motion that takes the place of the one that just ended.
+    pub next_motion: Option<NextMotion>,
     pub area: Option<Area>,
     /// What the tools that select do to the rest of the selection, without other keys.
     pub effects: HashMap<OwnTool, Mode>,
@@ -71,6 +74,7 @@ impl Default for Modeling {
             sees_through: false,
             drag: None,
             object_drag: None,
+            next_motion: None,
             area: None,
             effects: HashMap::new(),
             effect: Mode::Replace,
@@ -145,7 +149,7 @@ impl Modeling {
 
     /// Whether the mouse and the keys are for what already started.
     pub fn is_busy(&self) -> bool {
-        self.is_tool_busy || self.is_moving()
+        self.is_tool_busy || self.next_motion.is_some() || self.is_moving()
     }
 }
 

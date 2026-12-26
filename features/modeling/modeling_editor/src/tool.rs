@@ -13,6 +13,7 @@ use crate::keys::{self, is_pressed};
 use crate::lists::Asked;
 use crate::magnet::stops;
 use crate::mesh_actions::SetMode;
+use crate::next_motion::{self, start_next};
 use crate::object_drag::Kind;
 use crate::object_mode::{self, ObjectAction, change_objects, run_on_objects};
 use crate::objects;
@@ -183,7 +184,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     cursor_tool::draw(ui, ctx);
     let asked = state.asked.take();
     let ends_nothing = !std::mem::take(&mut state.ignores_mouse);
-    if go_on(ui, ctx, state) {
+    if go_on(ui, ctx, state) || start_next(ui, ctx, state) {
         return true;
     }
     if !ends_nothing {
@@ -266,6 +267,7 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     if !state.is_moving() {
         return false;
     }
+    next_motion::read_keys(ui, ctx, state);
     let is_local = ctx.session.get_or_default::<ToolSettings>().is_local;
     let stops = stops(ui, ctx.session);
     if let Some(drag) = state.object_drag.take() {
