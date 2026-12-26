@@ -1,5 +1,5 @@
 use edit_mesh_types::{AttributeValue, Domain, EditMesh, Topology, names};
-use glam::Vec3;
+use glam::{Vec3, Vec4};
 
 /// What a change of a whole sculpture is made from.
 pub struct SculptInput<'a> {
@@ -135,6 +135,8 @@ pub fn is_same_sculpture(a: &EditMesh, b: &EditMesh) -> bool {
     a.positions() == b.positions()
         && is_same::<f32>(a, b, Domain::Vertex, names::MASK)
         && is_same::<i32>(a, b, Domain::Face, names::GROUP)
+        && is_same::<Vec4>(a, b, Domain::Vertex, names::COLOR)
+        && is_same::<Vec4>(a, b, Domain::Corner, names::COLOR)
 }
 
 /// Whether two versions of a mesh have the same elements put away.

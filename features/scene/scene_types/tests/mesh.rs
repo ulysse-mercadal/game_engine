@@ -83,6 +83,7 @@ fn a_change_can_be_changed_back() {
     let far = [Vec3::splat(9.0), Vec3::Y];
     let changes = [
         MeshChange::Moves(vec![(2, far)]),
+        MeshChange::Colors(vec![(1, [9; 4]), (0, [7; 4])]),
         MeshChange::Vertices(vec![(3, other)]),
         MeshChange::Whole(Mesh::sphere(1.0, 4)),
     ];

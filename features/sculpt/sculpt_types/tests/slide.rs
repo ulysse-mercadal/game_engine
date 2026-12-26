@@ -2,8 +2,8 @@ use edit_mesh_types::EditMesh;
 use glam::Vec3;
 use mesh_testing::grid;
 use sculpt_types::{
-    DabPlace, Footprint, PenUse, Reach, SculptBrush, SculptPlane, SculptStroke, SculptSurface,
-    SculptSymmetry,
+    DabPlace, Footprint, Paint, PenUse, Reach, SculptBrush, SculptPlane, SculptStroke,
+    SculptSurface, SculptSymmetry,
 };
 
 /// Takes the faces along, as far as the brush goes.
@@ -23,6 +23,7 @@ const SLIDE: SculptBrush = SculptBrush {
     own: [0.0; 2],
     reads_start: false,
     builds_up: true,
+    paint: Paint::WHITE,
     pen: PenUse {
         strength: false,
         radius: false,

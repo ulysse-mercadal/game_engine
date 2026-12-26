@@ -1,7 +1,7 @@
 use crate::SculptSurface;
 use crate::surface::compute;
-use edit_mesh_types::Domain;
-use glam::Vec3;
+use edit_mesh_types::{Domain, drawn_color};
+use glam::{Vec3, Vec4};
 use scene_types::VertexMove;
 
 /// Finds what to change in what is drawn when the surface moves.
@@ -103,6 +103,24 @@ impl DrawnSurface {
             for (drawn, normal) in self.of(*vertex).iter().zip(normals) {
                 let look = [surface.position(*vertex), normal];
                 parts[drawn.part as usize].push((drawn.index, look));
+            }
+        }
+        parts
+    }
+
+    /// What to change in the colors of each mesh, in the order that they were given in.
+    ///
+    /// # Arguments
+    ///
+    /// * `surface` - The surface as it is now.
+    /// * `vertices` - Those with another color.
+    pub fn recolor(&self, surface: &SculptSurface, vertices: &[u32]) -> Vec<Vec<(u32, [u8; 4])>> {
+        let paint = surface.mesh().paint();
+        let mut parts = vec![Vec::new(); self.parts];
+        for vertex in vertices {
+            for drawn in self.of(*vertex) {
+                let color = paint.map_or(Vec4::ZERO, |paint| paint.at(drawn.corner, *vertex));
+                parts[drawn.part as usize].push((drawn.index, drawn_color(color)));
             }
         }
         parts
