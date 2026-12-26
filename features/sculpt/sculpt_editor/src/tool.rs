@@ -9,7 +9,8 @@ use edit_mesh_types::Domain;
 use editor_api::egui::{Key, Ui};
 use editor_api::ui_kit::{Icon, Theme, tr, tr_with};
 use engine_api::ResourceMap;
-use scene_editor_types::{ToolContext, ViewTool, view_hint};
+use paint_editor_types::BRUSH_KEYS;
+use scene_editor_types::{ToolContext, ToolKey, ToolView, ViewTool, view_hint};
 
 /// Sculpts the selected mesh.
 pub struct SculptTool;
@@ -39,8 +40,8 @@ impl ViewTool for SculptTool {
         Some(WORKSPACE)
     }
 
-    fn uses_key(&self, key: Key, _: &ResourceMap) -> bool {
-        key == Key::F
+    fn keys(&self, _: &ToolView) -> Vec<ToolKey> {
+        BRUSH_KEYS.to_vec()
     }
 
     fn is_busy(&self, session: &ResourceMap) -> bool {

@@ -25,7 +25,9 @@ use editor_api::{
 use egui_wgpu::RenderState;
 use engine::{Engine, Failure, PluginError, PluginState, PluginStatus};
 use engine_api::ecs::{Entity, World, catch_panic};
-use engine_api::{Assets, Command, CommandError, LogicPlugin, ResourceMap, Tasks, apply_safely};
+use engine_api::{
+    Assets, Command, CommandError, Extensions, LogicPlugin, ResourceMap, Tasks, apply_safely,
+};
 use gamepads::Gamepads;
 use plugin_host::Target;
 use project::{Project, ProjectError};
@@ -219,6 +221,11 @@ impl Editor {
     /// What the user can read in the panel of the messages.
     pub fn messages(&self) -> &Messages {
         &self.messages
+    }
+
+    /// What the plugins give to the others.
+    pub fn provided(&self) -> &Extensions {
+        self.panels.extensions()
     }
 
     /// What panels ask the user about the files of the disk.

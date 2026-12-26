@@ -1,7 +1,7 @@
 //! Windows over the editor, that inform or ask.
 
 use crate::Editor;
-use crate::menus::{Line, shortcut_text};
+use crate::menus::shortcut_text;
 use crate::project_files::shown;
 use crate::scenes::{Next, SceneFile, name_problem};
 use editor_api::egui::{
@@ -181,19 +181,15 @@ impl Editor {
     ///
     /// * `ui` - Any part of the window, which knows how the keys are called.
     fn shortcut_rows(&mut self, ui: &Ui) -> Vec<(String, String)> {
-        let menus = self.menus().into_iter().flat_map(|menu| menu.lines);
-        let items = menus.filter_map(Line::item);
-        let rows = items.filter_map(|item| {
-            let shortcut = shortcut_text(ui, &item.shortcut?);
-            Some((item.label, shortcut))
-        });
+        let rows = self.menu_shortcuts().into_iter();
+        let rows = rows.map(|(shortcut, label)| (label, shortcut_text(ui, &shortcut)));
         let mouse = [
             ("Next workspace", "Ctrl + Page Down"),
             ("Previous workspace", "Ctrl + Page Up"),
             ("Rename the object, in the hierarchy", "F2"),
             ("Add to the selection", "Ctrl or Shift + click"),
             ("Select, move, rotate, resize", "Q W E R"),
-            ("Change how the scene is drawn, in the 3D view", "1 to 5"),
+            ("Change how the scene is drawn, in the 3D view", "Z"),
             ("Go to the object, in the 3D view", "F"),
             ("Turn around", "right or middle button"),
             ("Turn with a trackpad, on macOS and Wayland", "two fingers"),

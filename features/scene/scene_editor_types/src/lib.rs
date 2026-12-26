@@ -34,7 +34,9 @@ pub use placing::{Move, ObjectPlace, PlaceObjects, Resize, Turn};
 pub use projection::{Projection, Ray};
 pub use screen::distance_to_line;
 pub use state::{is_any_active, is_any_visible, is_hidden, is_inactive, set_active, set_hidden};
-pub use tool::{SELECT, Snap, ToolContext, ToolSettings, ToolView, ViewTool, ViewTools};
+pub use tool::{
+    FOCUS, RENDER, SELECT, Snap, ToolContext, ToolKey, ToolSettings, ToolView, ViewTool, ViewTools,
+};
 pub use view_box::{BoxSide, ViewBox, ViewBoxes};
 pub use view_button::{
     ViewBar, ViewButton, ViewButtons, ViewDisplay, ViewDisplays, action_list, view_list,

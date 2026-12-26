@@ -8,6 +8,7 @@ use editor_api::egui::{Id, KeyboardShortcut, Ui};
 use editor_api::ui_kit::{Entry, Icon, menu_at_pointer, tr};
 use engine_api::Extensions;
 use modeling_editor_types::{MenuAction, MenuActions, OperationMenu, WorkOn};
+use scene_editor_types::ToolKey;
 
 /// A line of a menu.
 #[derive(Clone)]
@@ -138,9 +139,25 @@ pub fn menus_at_pointer(ui: &Ui, lines: &[Line], is_over: bool) -> Option<Line> 
 ///
 /// * `lines` - The lines.
 pub fn shortcuts(lines: &[Line]) -> impl Iterator<Item = KeyboardShortcut> {
-    let of_menus = menus_of(lines).into_iter().flat_map(|menu| menu.shortcuts);
-    let of_lines = lines.iter().flat_map(Line::shortcuts);
-    of_menus.chain(of_lines).copied()
+    keys_of(lines).map(|key| key.shortcut)
+}
+
+/// The same keys, with what each one does.
+///
+/// # Arguments
+///
+/// * `lines` - The lines.
+pub fn keys_of(lines: &[Line]) -> impl Iterator<Item = ToolKey> {
+    let of_menus = menus_of(lines).into_iter();
+    let of_menus = of_menus.map(|menu| (menu.shortcuts, menu.label));
+    let of_lines = lines.iter().map(|line| (line.shortcuts(), line.label()));
+    of_menus.chain(of_lines).flat_map(|(shortcuts, label)| {
+        let shortcuts = shortcuts.iter();
+        shortcuts.map(move |it| ToolKey {
+            shortcut: *it,
+            label,
+        })
+    })
 }
 
 /// Shows the lines of a menu, then the menus that are in it, and returns the one that the user clicks.

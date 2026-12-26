@@ -5,16 +5,16 @@ use crate::area::{self, Mode};
 use crate::cursor_tool::{self, is_for_cursor};
 use crate::display::Display;
 use crate::drag::Followed;
-use crate::edit_mode::{DOMAINS, click, edit, first_possible, start};
+use crate::edit_mode::{self, click, edit, first_possible, start};
 use crate::handle::start_asked;
-use crate::held_tool::use_tools;
+use crate::held_tool::{Tool, use_tools};
 use crate::hint::{show_motion, show_target};
 use crate::keys::{self, is_pressed};
 use crate::lists::Asked;
 use crate::magnet::stops;
 use crate::mesh_actions::SetMode;
 use crate::object_drag::Kind;
-use crate::object_mode::{ObjectAction, change_objects, run_on_objects};
+use crate::object_mode::{self, ObjectAction, change_objects, run_on_objects};
 use crate::objects;
 use crate::operation_handles::show_pulled;
 use crate::pick::Picker;
@@ -27,9 +27,10 @@ use editor_api::ui_kit::Icon;
 use editor_api::{Commands, WorldView};
 use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
-use modeling_editor_types::{MODELING, StartMotion, ToolStep};
+use modeling_editor_types::menus::ADD;
+use modeling_editor_types::{MODELING, StartMotion, ToolStep, WorkOn};
 use modeling_types::{EditedMesh, MeshInEdit};
-use scene_editor_types::{ToolContext, ToolSettings, ToolView, ViewTool};
+use scene_editor_types::{ToolContext, ToolKey, ToolSettings, ToolView, ViewTool};
 
 /// Turns the edition of the mesh on and off.
 pub const TOGGLE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Tab);
@@ -60,11 +61,29 @@ impl ViewTool for ModelingTool {
         Some(MODELING)
     }
 
-    /// In a mesh, the numbers choose what is selected, and F fills holes: another key
-    /// shows the selection.
-    fn uses_key(&self, key: Key, session: &ResourceMap) -> bool {
-        let is_editing = session.get::<Modeling>().is_some_and(|it| it.is_editing);
-        is_editing && (key == Key::F || DOMAINS.iter().any(|(used, _)| *used == key))
+    /// What a mesh and an object are changed with is not the same, so a key can do one thing for
+    /// each.
+    fn keys(&self, ctx: &ToolView) -> Vec<ToolKey> {
+        let fallback = Modeling::default();
+        let state = ctx.session.get::<Modeling>().unwrap_or(&fallback);
+        let is_editing = state.edited(ctx.world, ctx.selection.main()).is_some();
+        let (work_on, mut keys) = match is_editing {
+            true => (WorkOn::Mesh, edit_mode::keys_of(ctx, state.selects)),
+            false => (WorkOn::Objects, object_mode::keys_of(ctx.extensions)),
+        };
+        let mut add = |shortcuts: &[KeyboardShortcut], label| {
+            let shortcuts = shortcuts.iter();
+            keys.extend(shortcuts.map(|it| ToolKey {
+                shortcut: *it,
+                label,
+            }));
+        };
+        add(&[TOGGLE], "Edit the mesh");
+        add(ADD.shortcuts, ADD.label);
+        for tool in Tool::all(ctx.world, ctx.extensions, work_on) {
+            add(&tool.look.shortcuts, tool.look.label);
+        }
+        keys
     }
 
     fn uses_drag(

@@ -31,7 +31,7 @@ use std::time::Duration;
 
 const MODELING: &str = "Modélisation";
 /// Over the view, away from what is drawn over the image.
-const OVER: Pos2 = pos2(700.0, 420.0);
+pub const OVER: Pos2 = pos2(700.0, 420.0);
 /// The closest corner of a cube that is looked at.
 const CORNER: Pos2 = pos2(780.0, 382.0);
 /// The middle of this cube.
@@ -47,7 +47,7 @@ fn open_modeling() -> Window {
 
 /// A new cube of a meter at the origin, whose mesh is edited. It is drawn first: the view goes
 /// around what is drawn.
-fn edit_cube() -> Window {
+pub fn edit_cube() -> Window {
     let mut window = open_modeling();
     add_cube_to_edit(&mut window);
     window
