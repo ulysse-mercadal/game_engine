@@ -14,16 +14,17 @@ use crate::texture::{BrushImages, BrushTexture, Found, View, can_follow};
 use crate::trail::{Method, Push, Touch, Trail};
 use crate::whole_view::Whole;
 use edit_mesh_types::EditMesh;
+use editor_api::ActionRequest;
 use editor_api::egui::{Color32, Event, Key, KeyboardShortcut, Modifiers, Pos2, Stroke, Ui};
-use engine_api::ecs::Resource;
+use engine_api::ecs::{Entity, Resource};
 use glam::{Vec2, Vec3};
 use modeling_editor_types::ToolChoices;
-use modeling_types::{MoveDrawn, SculptLook, SculptObject};
+use modeling_types::{SculptLook, SculptObject};
 use paint_editor_types::{Adjusted, Adjusting, Move, draw_circles, is_pressed, resizing};
 use scene_editor_types::ToolContext;
 use sculpt_editor_types::{
-    DetailUse, SculptBrushKind, area_tools, sculpt_brushes, sculpt_commands, sculpt_guards,
-    sculpt_remakes,
+    DetailUse, SculptBrushKind, SculptSections, area_tools, sculpt_brushes, sculpt_commands,
+    sculpt_guards, sculpt_remakes,
 };
 use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
 use std::sync::Arc;
@@ -310,7 +311,7 @@ impl Hand<'_, '_> {
         let is_next = active.frame + 1 >= frame;
         active.frame = frame;
         let clay = self.sculptor.clay();
-        let clay = clay.filter(|clay| Arc::ptr_eq(&clay.mesh, &self.target.mesh));
+        let clay = clay.filter(|clay| Arc::ptr_eq(clay.mesh(), &self.target.mesh));
         let Some(clay) = clay.filter(|_| is_next) else {
             self.sculpting.give_up();
             let unknown = self.sculptor.start_again();
@@ -458,7 +459,8 @@ impl Hand<'_, '_> {
         brush.paint = settings.paint(extensions, color);
         let detail = &self.settings.detail;
         let is_fine = kind.detail == DetailUse::Only || (detail.is_on && kind.can_refine());
-        let detail = (is_fine && !method.is_single()).then(|| detail.of_stroke());
+        let detail = (is_fine && !method.is_single() && !self.target.sculpture.has_modifier())
+            .then(|| detail.of_stroke());
         brush.builds_up |= detail.is_some();
         let mut action = Sculpt::new(self.target.object, &kind, &settings, self.settings);
         let falloff = settings.falloff(extensions);
@@ -792,7 +794,7 @@ impl Hand<'_, '_> {
         let Some(active) = self.sculpting.stroke.take() else {
             return;
         };
-        if let Some([before, after]) = self.sculptor.keep() {
+        if let Some((before, after)) = self.sculptor.keep() {
             let sculpted = Sculpted {
                 action: active.action.clone(),
                 before,
@@ -801,16 +803,17 @@ impl Hand<'_, '_> {
             sculpted.give(self.ctx.session);
             self.ctx.commands.act_late(&active.action);
         }
-        if let Some(clay) = self.sculptor.clay() {
-            let shown = match clay.is_fine() {
-                true => MoveDrawn::default(),
-                false => {
-                    let look = SculptLook::Mesh(clay.mesh.clone());
-                    clay.moved(SculptChange::default(), look)
-                }
-            };
-            self.ctx.commands.preview(shown);
-        }
+        self.show_kept();
+    }
+
+    /// Shows what the user made as a mesh that is not going to move, once a change is over.
+    pub fn show_kept(&mut self) {
+        let clay = self.sculptor.clay().filter(|clay| !clay.is_fine());
+        let shown = clay.map(|clay| {
+            let look = SculptLook::Mesh(clay.sculpture.clone());
+            clay.moved(SculptChange::default(), look)
+        });
+        self.ctx.commands.preview(shown.unwrap_or_default());
     }
 
     /// Does what a key that was just pressed asks for.
@@ -862,6 +865,7 @@ impl Hand<'_, '_> {
             self.ctx.commands.act_late(&change);
         }
         self.run_remakes(ui);
+        run_sections(ui, self.ctx, self.target.object);
     }
 
     /// Makes the faces again if the shortcut of what does it was just pressed.
@@ -870,6 +874,9 @@ impl Hand<'_, '_> {
     ///
     /// * `ui` - What has the keyboard.
     fn run_remakes(&mut self, ui: &Ui) {
+        if self.target.check_faces().is_err() {
+            return;
+        }
         let choices = self.ctx.session.get_or_default::<ToolChoices>();
         for shown in sculpt_remakes(self.ctx.extensions) {
             let is_asked = shown.shortcut.is_some_and(|shortcut| starts(ui, shortcut));
@@ -947,6 +954,32 @@ fn turn_between(center: Pos2, ends: [Pos2; 2]) -> f32 {
     let is_far = from.length().min(to.length()) > CLOSE;
     let turn = -Vec2::new(from.x, from.y).angle_to(Vec2::new(to.x, to.y));
     if is_far { turn } else { 0.0 }
+}
+
+/// Does what the keys of the sections of the panel are for, even while the mesh is being prepared.
+///
+/// # Arguments
+///
+/// * `ui` - What has the keyboard.
+/// * `ctx` - The scene, that gets the changes.
+/// * `object` - The object that the user sculpts.
+pub fn run_sections(ui: &Ui, ctx: &mut ToolContext, object: Entity) {
+    for section in ctx.extensions.get::<SculptSections>() {
+        section.call(|section| {
+            let keys = section.keys();
+            for key in &keys {
+                ctx.commands.hold_shortcut(key.shortcut);
+            }
+            let pressed = keys.iter().position(|key| starts(ui, key.shortcut));
+            let asked = pressed.and_then(|index| section.press(index, ctx.world, object));
+            if let Some(request) = asked {
+                ctx.commands.request(ActionRequest {
+                    is_late: true,
+                    ..request
+                });
+            }
+        });
+    }
 }
 
 /// Whether the user just pressed a shortcut, and does not only hold it.

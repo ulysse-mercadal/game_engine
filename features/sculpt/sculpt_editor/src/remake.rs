@@ -1,16 +1,16 @@
 use crate::brush_panel::missing_field;
 use crate::settings::SculptSettings;
-use crate::target::Target;
+use crate::target::{Target, kept_faces};
 use editor_api::egui::{ScrollArea, Ui};
-use editor_api::ui_kit::{Block, Button, Icon, Theme, tr};
+use editor_api::ui_kit::{Block, Button, Icon, Theme, caption, tr};
 use editor_api::{ActionSettings, Panel, PanelContext, WorldView};
 use engine_api::Extensions;
-use engine_api::ecs::{ComponentDescriptor, Value};
+use engine_api::ecs::{ComponentDescriptor, Entity, Value};
 use inspector_editor_types::{About, edit_value};
 use modeling_editor_types::{
     Operate, OperationEntry, OperationLook, ToolChoices, operation_descriptor, operation_look,
 };
-use sculpt_editor_types::{SculptRemake, sculpt_remakes};
+use sculpt_editor_types::{SculptRemake, SculptSections, sculpt_remakes};
 
 /// An operation whose plugin is there, with its settings as the user left them.
 pub struct Remake {
@@ -99,6 +99,28 @@ fn remakes(ctx: &mut PanelContext) -> Vec<Remake> {
     there.collect()
 }
 
+/// What the plugins let the user do to the mesh, the first one to show first.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw them.
+/// * `ctx` - What they can read and change.
+/// * `object` - The object that the user sculpts.
+fn sections(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
+    let all = ctx.extensions.get::<SculptSections>();
+    let mut all: Vec<_> = all
+        .filter_map(|section| Some((section.call(|it| (it.order(), it.label()))?, section)))
+        .collect();
+    all.sort_by_key(|(place, _)| *place);
+    for ((_, label), section) in all {
+        section.call(|section| {
+            let id = ui.scope_id().with(label);
+            let block = Block::new(id, section.icon(), tr(label));
+            block.show(ui, |ui| section.ui(ui, ctx, object));
+        });
+    }
+}
+
 /// What makes the faces again, with the settings.
 pub struct RemakePanel;
 
@@ -113,16 +135,28 @@ impl Panel for RemakePanel {
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let target = Target::find(ctx.world, ctx.selection.main());
-        let can_apply = target.is_ok();
-        if let Err(missing) = target {
-            missing_field(ui, ctx, missing);
-        }
+        let can_apply = target.as_ref().is_ok_and(|it| it.check_faces().is_ok());
+        let object = match target {
+            Ok(target) => {
+                if !can_apply {
+                    caption(ui, kept_faces());
+                }
+                Some(target.object)
+            }
+            Err(missing) => {
+                missing_field(ui, ctx, missing);
+                missing.object()
+            }
+        };
         ScrollArea::vertical().show(ui, |ui| {
             let id = ui.scope_id().with("detail");
             Block::new(id, Icon::Grid, tr("Dynamic detail")).show(ui, |ui| {
                 let settings = ctx.session.get_or_default::<SculptSettings>();
                 settings.detail.ui(ui);
             });
+            if let Some(object) = object {
+                sections(ui, ctx, object);
+            }
             for remake in remakes(ctx) {
                 let shown = remake.shown;
                 let id = ui.scope_id().with(shown.operation);

@@ -51,7 +51,8 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
         let _ = before;
     }
 
-    /// Gives the new mesh. It is called on another thread.
+    /// Gives the new mesh. It is called on another thread. The mesh has no [details](edit_mesh_types::Relief), see
+    /// [`Places::with_details`].
     ///
     /// # Arguments
     ///
@@ -63,6 +64,45 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
     ///
     /// Fails if it cannot change this mesh. The modifier is then skipped.
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError>;
+
+    /// Whether the user sculpts what [`Modifier::to_sculpt`] gives instead of the mesh below, which gets what they do with
+    /// [`Modifier::sculpted`].
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that is edited.
+    fn is_sculpted(&self, mesh: &EditMesh) -> bool {
+        _ = mesh;
+        false
+    }
+
+    /// The mesh that the user sculpts. It is the only modifier that counts for it.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that is edited.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot change this mesh.
+    fn to_sculpt(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
+        Ok(mesh.clone())
+    }
+
+    /// The mesh to edit once what [`Modifier::to_sculpt`] gave was sculpted. It gives the same thing when it is asked again.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that was edited until now.
+    /// * `sculpted` - What the user made.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot keep what they did, such as when they changed the faces.
+    fn sculpted(&self, mesh: &EditMesh, sculpted: &EditMesh) -> Result<EditMesh, ModifierError> {
+        _ = mesh;
+        Ok(sculpted.clone())
+    }
 }
 
 /// Why a modifier leaves the mesh as it is, for the user.
@@ -78,6 +118,11 @@ impl ModifierError {
     /// * `message` - What the user reads, in English and without a capital. The editor translates it.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
+    }
+
+    /// For a modifier that panics.
+    pub(crate) fn stopped() -> Self {
+        Self::new("the modifier stopped working")
     }
 
     /// For a result with more than [`LARGEST`](edit_mesh_types::LARGEST) elements.
@@ -243,6 +288,30 @@ impl Places {
         })
     }
 
+    /// A mesh with the [details](edit_mesh_types::Relief) of the one that the user edits, which the modifiers do not give to
+    /// each other.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that comes out of the modifier before.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifiers before changed the faces.
+    pub fn with_details(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
+        let Some(edited) = &self.edited else {
+            return Ok(mesh.clone());
+        };
+        let mut detailed = mesh.clone();
+        let changed = "it needs the faces that you edit: put it before what changes them";
+        if edited.relief().is_some() && !mesh.has_same_faces(edited) {
+            return Err(ModifierError::new(changed));
+        }
+        let fits = detailed.set_relief(edited.relief().cloned());
+        fits.map_err(|_| ModifierError::new(changed))?;
+        Ok(detailed)
+    }
+
     /// What is in a file.
     ///
     /// # Arguments
@@ -396,6 +465,36 @@ pub trait ModifierSettings: Any + Send + Sync {
     ///
     /// Fails if it cannot change this mesh.
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError>;
+
+    /// See [`Modifier::is_sculpted`].
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that is edited.
+    fn is_sculpted(&self, mesh: &EditMesh) -> bool;
+
+    /// See [`Modifier::to_sculpt`].
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that is edited.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot change this mesh.
+    fn to_sculpt(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError>;
+
+    /// See [`Modifier::sculpted`].
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that was edited until now.
+    /// * `sculpted` - What the user made.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot keep what they did.
+    fn sculpted(&self, mesh: &EditMesh, sculpted: &EditMesh) -> Result<EditMesh, ModifierError>;
 }
 
 impl<T: Modifier> ModifierSettings for T {
@@ -425,6 +524,18 @@ impl<T: Modifier> ModifierSettings for T {
 
     fn apply(&self, mesh: &EditMesh, places: &Places) -> Result<EditMesh, ModifierError> {
         Modifier::apply(self, mesh, places)
+    }
+
+    fn is_sculpted(&self, mesh: &EditMesh) -> bool {
+        Modifier::is_sculpted(self, mesh)
+    }
+
+    fn to_sculpt(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
+        Modifier::to_sculpt(self, mesh)
+    }
+
+    fn sculpted(&self, mesh: &EditMesh, sculpted: &EditMesh) -> Result<EditMesh, ModifierError> {
+        Modifier::sculpted(self, mesh, sculpted)
     }
 }
 

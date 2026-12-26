@@ -4,8 +4,8 @@ use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, Wor
 use engine_api::{Assets, Extensions, Task, Tasks};
 use modeling_types::{
     Description, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes, ModifierStep, Modifiers,
-    ReadyFile, ReadyKey, ReadyMesh, Recipe, SculptLook, StackedModifier, StepResult, describe,
-    ready_path, steps_of,
+    ReadyFile, ReadyKey, ReadyMesh, Recipe, SculptLook, Sculpture, StackedModifier, StepResult,
+    describe, ready_path, steps_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -83,7 +83,7 @@ enum Purpose {
     Look,
     /// To edit it. What the user hid is not drawn.
     Edit,
-    /// The same without modifiers, and its vertices are about to move.
+    /// The same without most of its modifiers, and its vertices are about to move.
     Sculpt,
 }
 
@@ -201,17 +201,23 @@ impl Shapes {
     ///
     /// * `world` - The one with the objects.
     fn objects(&mut self, world: &World) -> Vec<(Entity, String)> {
+        let sculpted = self.sculpted.object;
+        let to_sculpt = sculpted.and_then(|object| Recipe::to_sculpt(world, object));
+        let to_sculpt = to_sculpt.filter(|recipe| !recipe.steps.is_empty());
+        let to_sculpt = to_sculpt.map(|recipe| recipe.steps);
         let Some(mut assets) = world.resource_mut::<Assets>() else {
             return Vec::new();
         };
         let edited = world.resource::<MeshInEdit>();
         let edited = edited.and_then(|edited| edited.0.clone());
-        let sculpted = self.sculpted.object;
         let sculpted_path = sculpted.and_then(|object| world.get::<EditableMesh>(object));
         let sculpted_path = sculpted_path.map(|mesh| mesh.path.clone());
-        let purpose = |path: &String, has_steps: bool| {
+        let has_own_shape = to_sculpt.is_some();
+        let purpose = |object: Entity, path: &String, has_steps: bool| {
             let is_sculpted = sculpted_path.as_ref() == Some(path);
             match path {
+                _ if has_own_shape && sculpted == Some(object) => Purpose::Sculpt,
+                _ if has_own_shape && is_sculpted => Purpose::Edit,
                 _ if is_sculpted && !has_steps => Purpose::Sculpt,
                 _ if is_sculpted || edited.as_ref() == Some(path) => Purpose::Edit,
                 _ => Purpose::Look,
@@ -223,15 +229,17 @@ impl Shapes {
             let Some(source) = assets.get::<StoredMesh>(&mesh.path) else {
                 continue;
             };
-            let steps = self.steps.get(&object);
-            let steps = steps.filter(|_| sculpted != Some(object)).cloned();
+            let steps = match sculpted == Some(object) {
+                true => to_sculpt.clone(),
+                false => self.steps.get(&object).cloned(),
+            };
             let name = match steps {
                 None => mesh.path.clone(),
                 Some(_) => format!("{}@{object:?}", mesh.path),
             };
             let shape = self.shapes.entry(name.clone());
             let shape = shape.or_insert_with(|| before.remove(&name).unwrap_or_default());
-            let purpose = purpose(&mesh.path, steps.is_some());
+            let purpose = purpose(object, &mesh.path, steps.is_some());
             shape.wanted = Stack {
                 recipe: Recipe {
                     source: source.0.clone(),
@@ -284,6 +292,7 @@ impl Shapes {
         };
         let mut sculpted = world.resource_mut::<MeshInSculpt>();
         let mut unknown = SculptLook::Unknown;
+        let mut known = Vec::new();
         let look = sculpted.as_mut().map_or(&mut unknown, |it| {
             if self.sculpted.object.is_none() {
                 it.look = SculptLook::Unknown;
@@ -298,7 +307,10 @@ impl Shapes {
             shape.running = shape.running.take().filter(|_| result.is_none());
             if let Some(Ok(done)) = result {
                 if done.stack.purpose == Purpose::Sculpt {
-                    *look = SculptLook::Mesh(done.modified.mesh.clone());
+                    let sculpture = done.sculpture();
+                    let is_right = done.modified.errors.is_empty();
+                    known.extend(is_right.then(|| sculpture.clone()));
+                    *look = SculptLook::Mesh(sculpture);
                 }
                 shape.replace(done, &mut assets);
             }
@@ -316,6 +328,9 @@ impl Shapes {
                 };
                 shape.running = Some(tasks.start(compute));
             }
+        }
+        if let Some(sculpted) = &mut sculpted {
+            known.iter().for_each(|it| sculpted.remember(it));
         }
     }
 
@@ -394,7 +409,7 @@ impl Shape {
             *look = SculptLook::Unknown;
             return true;
         };
-        if !Arc::ptr_eq(&done.modified.mesh, drawn) {
+        if !Arc::ptr_eq(&done.modified.mesh, &drawn.mesh) {
             self.done = Some(Arc::new(done.moved_to(drawn)));
         }
         if self.is_up_to_date() {
@@ -555,19 +570,24 @@ impl Done {
         }
     }
 
+    /// What it is for the user who sculpts it.
+    fn sculpture(&self) -> Sculpture {
+        Sculpture {
+            recipe: self.stack.recipe.clone(),
+            mesh: self.modified.mesh.clone(),
+        }
+    }
+
     /// The same meshes of the renderer once their vertices moved.
     ///
     /// # Arguments
     ///
-    /// * `mesh` - What they look like. It has no modifier.
-    fn moved_to(&self, mesh: &Arc<EditMesh>) -> Self {
-        let recipe = Recipe {
-            source: mesh.clone(),
-            ..Recipe::default()
-        };
+    /// * `sculpture` - What they look like.
+    fn moved_to(&self, sculpture: &Sculpture) -> Self {
+        let Sculpture { recipe, mesh } = sculpture.clone();
         let modified = Modified {
             recipe: recipe.clone(),
-            mesh: mesh.clone(),
+            mesh,
             ..Modified::clone(&self.modified)
         };
         Self {

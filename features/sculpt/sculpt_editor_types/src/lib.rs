@@ -6,6 +6,7 @@ mod filter;
 mod guard;
 mod pivot;
 mod remake;
+mod section;
 
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
@@ -21,6 +22,7 @@ pub use filter::{SculptFilterKind, SculptFilters, sculpt_filters};
 pub use guard::{GuardFamily, GuardValue, SculptGuardKind, SculptGuards, sculpt_guards};
 pub use pivot::{SculptPivotKind, SculptPivots, sculpt_pivots};
 pub use remake::{SculptRemake, SculptRemakes, sculpt_remakes};
+pub use section::{SculptSection, SculptSections, SectionKey, section_keys};
 
 engine_api::extension_point! {
     /// What the user can sculpt with.

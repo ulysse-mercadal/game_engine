@@ -14,6 +14,7 @@ mod menu_head;
 mod mesh;
 mod mesh_tool;
 mod modifier;
+mod modifier_part;
 mod operate;
 mod operation;
 mod pivot;
@@ -46,6 +47,7 @@ pub use mesh_tool::{
     ToolOperation, ToolStep,
 };
 pub use modifier::{ModifierLook, ModifierLooks, fade_field};
+pub use modifier_part::{ModifierPart, ModifierParts};
 pub use operate::{
     AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts, new_mesh, operation_descriptor,
     operation_look,

@@ -99,8 +99,7 @@ impl FilterSculpture {
             return Err(ActionError::new(tr("Nothing moves without an axis")));
         }
         let object = ctx.object(self.object)?;
-        let target = Target::find(ctx.world, Some(object));
-        let target = target.map_err(|missing| ActionError::new(missing.help()))?;
+        let target = Target::now(ctx.world, object)?;
         let count = target.mesh.count(Domain::Face);
         if self
             .only_group_of

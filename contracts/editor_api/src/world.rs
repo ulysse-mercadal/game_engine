@@ -42,6 +42,11 @@ impl<'a> WorldView<'a> {
         Self { world }
     }
 
+    /// The world itself, for the functions that read one. Only commands can change it.
+    pub fn world(&self) -> &'a World {
+        self.world
+    }
+
     /// Every entity.
     pub fn entities(&self) -> impl Iterator<Item = Entity> + 'a {
         self.world.entities()
