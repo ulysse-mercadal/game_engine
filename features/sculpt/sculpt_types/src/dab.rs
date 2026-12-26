@@ -127,6 +127,9 @@ pub struct SculptSample {
     /// How strong the brush is there, from 0 to 1. What an effect gives is already made weaker by this, so it is only
     /// for those that are not in proportion.
     pub weight: f32,
+    /// Which way the [texture](crate::SculptTexture) of the brush moves it, in place of the one of the brush: 1 for all
+    /// that the brush can do. `None` if it does not say.
+    pub relief: Option<Vec3>,
 }
 
 /// The surface at a vertex.

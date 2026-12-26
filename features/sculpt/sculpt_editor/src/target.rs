@@ -132,11 +132,16 @@ impl Space {
     ///
     /// * `symmetry` - The one that the user chose, in meters.
     pub fn symmetry(&self, symmetry: SculptSymmetry) -> SculptSymmetry {
-        let axes = Vec3::AXES.map(|axis| self.to_world.transform_vector3(axis).length());
         SculptSymmetry {
-            distance: symmetry.distance / Vec3::from(axes),
+            distance: symmetry.distance / self.meters(),
             ..symmetry
         }
+    }
+
+    /// How many meters a length of 1 along each axis of the mesh is.
+    pub fn meters(&self) -> Vec3 {
+        let axes = Vec3::AXES.map(|axis| self.to_world.transform_vector3(axis).length());
+        Vec3::from(axes)
     }
 
     /// The same place of a brush in the mesh.
