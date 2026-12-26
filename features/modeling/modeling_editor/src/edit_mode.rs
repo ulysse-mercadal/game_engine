@@ -1,6 +1,7 @@
 //! What the user does to a mesh with the mouse and the keys.
 
 use crate::add_mesh::add_by_key;
+use crate::aimed::show_aimed;
 use crate::area::{Area, Mode, draw_circle, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls, pressed_at};
@@ -174,7 +175,7 @@ fn keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, lines: &[Line]) ->
 }
 
 /// Does the operation that the user holds as a tool: a drag starts it, and so does a click for one that
-/// works on what is under the mouse.
+/// works on what is under the mouse. Until then, the user sees what this one would do.
 ///
 /// # Arguments
 ///
@@ -195,6 +196,9 @@ fn use_held(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited: &Edite
         let drag = state.drag.take().zip(pressed_at(ui));
         let (cage, sees_through) = (&mut state.cage, state.sees_through);
         state.drag = drag.and_then(|(drag, at)| drag.held_from(ctx, cage, sees_through, at));
+    } else if is_alone {
+        let (cage, sees_through) = (&mut state.cage, state.sees_through);
+        show_aimed(ui, ctx, cage, sees_through, edited, held);
     }
 }
 

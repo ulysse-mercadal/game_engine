@@ -2,6 +2,7 @@
 
 use crate::change::{length, with_spread};
 use crate::faces::angle;
+use crate::lessons;
 use edit_mesh_types::Domain;
 use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers, PointerButton};
@@ -58,7 +59,8 @@ fn slide_edges() -> OperationLook {
         Icon::SlideEdge,
         &sections::DEFORM,
         30,
-    );
+    )
+    .taught_by(lessons::SLIDE_EDGES);
     let entry = OperationEntry::new("Slide the edges", &menus::EDGE)
         .held_as(tool)
         .handle(MotionHandle::Closest)
@@ -78,7 +80,8 @@ fn slide_vertices() -> OperationLook {
         Icon::SlideVertex,
         &sections::DEFORM,
         40,
-    );
+    )
+    .taught_by(lessons::SLIDE_VERTICES);
     let entry = entry
         .shortcut(Modifiers::SHIFT, Key::V)
         .held_as(tool)
@@ -98,7 +101,8 @@ fn offset_loops() -> OperationLook {
         Icon::Border,
         &sections::CUT,
         20,
-    );
+    )
+    .taught_by(lessons::OFFSET_LOOPS);
     let entry = OperationEntry::new("Cut on both sides", &menus::EDGE)
         .held_as(tool)
         .handle(MotionHandle::Middle)
@@ -146,7 +150,8 @@ fn to_sphere() -> OperationLook {
         Icon::ToSphere,
         &sections::DEFORM,
         80,
-    );
+    )
+    .taught_by(lessons::TO_SPHERE);
     let entry = adjust("To a sphere").shortcut(keys, Key::S);
     with_spread(look).entry(
         entry
@@ -171,7 +176,8 @@ fn shear() -> OperationLook {
         Icon::Shear,
         &sections::DEFORM,
         70,
-    );
+    )
+    .taught_by(lessons::SHEAR);
     let entry = adjust("Shear")
         .given("view", Given::View)
         .held_as(tool)
@@ -190,7 +196,8 @@ fn push_pull() -> OperationLook {
         Icon::PushPull,
         &sections::DEFORM,
         60,
-    );
+    )
+    .taught_by(lessons::PUSH_PULL);
     with_spread(look).entry(
         adjust("Push or pull")
             .held_as(tool)
@@ -206,7 +213,8 @@ fn randomize() -> OperationLook {
         Icon::Randomize,
         &sections::DEFORM,
         20,
-    );
+    )
+    .taught_by(lessons::RANDOMIZE);
     OperationLook::new("mesh.randomize")
         .field(length("distance", "Distance"))
         .field(part("evenness", "Evenness"))

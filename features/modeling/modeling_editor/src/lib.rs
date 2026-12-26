@@ -2,6 +2,7 @@
 //! other plugins: operations and modifiers.
 
 mod add_mesh;
+mod aimed;
 mod analysis;
 mod area;
 mod cursor;

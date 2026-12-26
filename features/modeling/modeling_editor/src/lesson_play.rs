@@ -1,16 +1,17 @@
 //! Plays the example of a tool: moves a mouse that is not there, and does what the tool would do.
 
 use crate::motion::Motion;
-use crate::operation_handles::{Anchor, Around, Seen, handles, value};
-use crate::operations::{Choice, apply, follow};
+use crate::operation_handles::{Anchor, Around, OnEdge, Seen, handles, on_edge, value};
+use crate::operations::{Choice, apply, axes_of_view, follow, set};
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{Pos2, Rect, Ui, Vec2, vec2};
 use editor_api::{Lens, Viewpoint, WorldView};
 use engine_api::ecs::{Resource, Value};
 use glam::{Affine3A, Vec3};
-use modeling_editor_types::{Handle, Lesson};
+use modeling_editor_types::{Given, Grab, Handle, Lesson, StartMotion, Target};
 use scene_editor_types::Projection;
 use scene_types::Transform;
+use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,10 +52,12 @@ pub struct Frame {
     pub lit: Option<usize>,
     /// The axes that the movement is held to.
     pub axes: Vec<(usize, [Vec3; 2])>,
+    /// The edge that the operation slides along.
+    pub on_edge: Option<OnEdge>,
     pub pointer: Pos2,
     pub is_pressed: bool,
-    /// What the mouse gives to the operation.
-    pub value: Option<String>,
+    /// What the mouse gives to the operation, and where to write it.
+    pub value: Option<(Pos2, String)>,
 }
 
 impl Play {
@@ -125,42 +128,44 @@ impl Play {
         area: Rect,
     ) -> Option<Frame> {
         const FROM: Vec2 = vec2(70.0, 45.0);
-        let projection = Projection::new(&eye(), area);
-        let handles = |mesh: &EditMesh| handles_on(mesh, choice, &projection);
-        let (center, mut shown) = handles(&self.cube)?;
-        let held = shown.iter().position(|handle| lesson.grab.is(handle))?;
-        let grip = projection.point(shown[held].grip())?;
+        let projection = Projection::new(&eye(lesson.room), area);
+        let start = first_settings(world, choice, &projection)?;
+        let held = Held::of(&self.cube, choice, lesson, start, &projection)?;
+        let grip = projection.point(held.grip)?;
         let pull = Vec2::from(lesson.pull) * part(time, PULLS, STOPS);
         let away = FROM * (1.0 - part(time, 0.0, THERE));
-        let is_pressed = (PRESSED..RELEASED).contains(&time);
-        let motion = Motion::new(center, grip + pull);
-        let motion = motion.held_by(&shown[held].motion);
+        let motion = Motion::new(held.center, grip + pull).held_by(&held.motion);
         let motion = motion.started_at(grip, &projection);
         let mut frame = Frame {
             mesh: self.cube.clone(),
             handles: Vec::new(),
             lit: None,
             axes: Vec::new(),
+            on_edge: None,
             pointer: grip + away + pull,
-            is_pressed,
+            is_pressed: (PRESSED..RELEASED).contains(&time),
             value: None,
             projection: projection.clone(),
         };
         if time < PRESSED {
-            frame.lit = (time >= THERE).then_some(held);
-            frame.handles = shown;
+            let is_there = time >= THERE;
+            if is_there && held.handle.is_none() {
+                frame.mesh = self.result(world, choice, &held.start)?;
+            }
+            frame.lit = held.handle.filter(|_| is_there);
+            frame.handles = held.handles;
             return Some(frame);
         }
         let gesture = motion.gesture(&projection, &Affine3A::IDENTITY, None);
-        let start = choice.settings(world, None)?;
-        let settings = follow(world, choice.look.id(), &start, &self.cube, &gesture).ok()?;
+        let settings = follow(world, choice.look.id(), &held.start, &self.cube, &gesture).ok()?;
         frame.mesh = self.result(world, choice, &settings)?;
-        if is_pressed {
+        if frame.is_pressed {
             frame.axes = motion.held_axes(&Affine3A::IDENTITY);
-            frame.value = value(choice, &settings);
-        } else {
-            (_, shown) = handles(&frame.mesh)?;
-            frame.handles = shown;
+            frame.on_edge = on_edge(choice, &settings, &self.cube, &Affine3A::IDENTITY);
+            let place = frame.pointer + beside(grip + Vec2::from(lesson.pull), area);
+            frame.value = value(choice, &settings).map(|value| (place, value));
+        } else if held.handle.is_some() {
+            (_, frame.handles) = handles_on(&frame.mesh, choice, &projection)?;
         }
         Some(frame)
     }
@@ -188,6 +193,105 @@ impl Play {
     }
 }
 
+/// What the mouse pulls in an example.
+struct Held {
+    /// The settings before the mouse moves.
+    start: Value,
+    /// The point that the operation is around.
+    center: Vec3,
+    /// Where the mouse presses.
+    grip: Vec3,
+    motion: StartMotion,
+    /// Every handle of the operation.
+    handles: Vec<Handle>,
+    /// The number of the one that is pulled. `None` if it is an edge of the mesh.
+    handle: Option<usize>,
+}
+
+impl Held {
+    /// What the mouse pulls. `None` if it is not there.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh before the operation.
+    /// * `choice` - The operation.
+    /// * `lesson` - What to show of it.
+    /// * `start` - The settings that the operation starts with.
+    /// * `projection` - How the picture shows the mesh.
+    fn of(
+        mesh: &EditMesh,
+        choice: &Choice,
+        lesson: Lesson,
+        start: Value,
+        projection: &Projection,
+    ) -> Option<Self> {
+        if let Grab::Edge(place) = lesson.grab {
+            return Self::edge(mesh, choice, start, Vec3::from(place));
+        }
+        let (center, handles) = handles_on(mesh, choice, projection)?;
+        let handle = handles.iter().position(|handle| lesson.grab.is(handle))?;
+        Some(Self {
+            start,
+            center,
+            grip: handles[handle].grip(),
+            motion: handles[handle].motion,
+            handles,
+            handle: Some(handle),
+        })
+    }
+
+    /// An edge of the mesh. `None` if there is none, or if the operation takes none.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh before the operation.
+    /// * `choice` - The operation.
+    /// * `start` - The settings that the operation starts with.
+    /// * `place` - The middle of the edge.
+    fn edge(mesh: &EditMesh, choice: &Choice, mut start: Value, place: Vec3) -> Option<Self> {
+        const CLOSE: f32 = 1e-4;
+        let Some(Target::Edge(setting)) = choice.entry.target else {
+            return None;
+        };
+        let edge = mesh.edges().iter().position(|ends| {
+            let [a, b] = ends.map(|end| mesh.position(end));
+            a.midpoint(b).distance(place) < CLOSE
+        });
+        set(&mut start, setting, edge?.into());
+        Some(Self {
+            start,
+            center: place,
+            grip: place,
+            motion: StartMotion {
+                operation: choice.look.id(),
+                center: None,
+                limit: None,
+                is_straight: false,
+            },
+            handles: Vec::new(),
+            handle: None,
+        })
+    }
+}
+
+/// The settings that an operation starts with in an example. `None` if its plugin is gone.
+///
+/// # Arguments
+///
+/// * `world` - The scene, which has the operations.
+/// * `choice` - The operation.
+/// * `projection` - How the picture shows the mesh.
+fn first_settings(world: WorldView, choice: &Choice, projection: &Projection) -> Option<Value> {
+    let mut settings = choice.settings(world, None)?;
+    for (name, given) in &choice.entry.given {
+        if *given == Given::View {
+            let axes = axes_of_view(projection, &Affine3A::IDENTITY);
+            set(&mut settings, name, json!(axes));
+        }
+    }
+    Some(settings)
+}
+
 /// The handles of an operation on a mesh, and the point that they are around.
 ///
 /// # Arguments
@@ -212,15 +316,36 @@ fn handles_on(
     Some((anchor.center(), handles))
 }
 
+/// Where to write a value, from the mouse. It is always on the same side, the one that has room at the end.
+///
+/// # Arguments
+///
+/// * `end` - Where the mouse stops.
+/// * `area` - Where the picture is.
+fn beside(end: Pos2, area: Rect) -> Vec2 {
+    const RIGHT: Vec2 = vec2(46.0, 8.0);
+    const LONGEST: f32 = 85.0;
+    match end.x + LONGEST < area.right() {
+        true => RIGHT,
+        false => vec2(-RIGHT.x, RIGHT.y),
+    }
+}
+
 /// Where the example is seen from.
-fn eye() -> Viewpoint {
-    const PLACE: Vec3 = Vec3::new(2.6, 3.0, 4.4);
-    const TARGET: Vec3 = Vec3::new(0.0, 0.72, 0.0);
-    const FIELD_OF_VIEW: f32 = 0.55;
+///
+/// # Arguments
+///
+/// * `room` - How much room to leave above the cube, in meters.
+fn eye(room: f32) -> Viewpoint {
+    const FROM: Vec3 = Vec3::new(2.6, 2.3, 4.4);
+    /// How high the cube looks from there, in meters.
+    const CUBE: f32 = 1.85;
+    let target = Vec3::Y * room / 2.0;
+    let half = (CUBE + room) / 2.0;
     Viewpoint {
-        place: Transform::at(PLACE).looking_at(TARGET).affine(),
+        place: Transform::at(FROM + target).looking_at(target).affine(),
         lens: Lens::Perspective {
-            field_of_view: FIELD_OF_VIEW,
+            field_of_view: 2.0 * (half / FROM.length()).atan(),
         },
         near: 0.1,
     }

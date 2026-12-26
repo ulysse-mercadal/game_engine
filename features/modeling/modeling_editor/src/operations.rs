@@ -8,14 +8,14 @@ use editor_api::egui::Pos2;
 use editor_api::ui_kit::tr;
 use engine_api::Extensions;
 use engine_api::ecs::{ComponentDescriptor, Value};
-use glam::{Mat3, Vec3};
+use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
     CopiedNormal, Cursor, Given, KeptSettings, MeshToolLook, OperationEntry, OperationLook,
     OperationLooks, apply_operation, find_operation,
 };
 use modeling_types::{Gesture, ObjectSpace, OperationKind, Operations};
-use scene_editor_types::{ToolContext, ToolSettings};
+use scene_editor_types::{Projection, ToolContext, ToolSettings};
 use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -112,11 +112,7 @@ pub fn given(given: Given, ctx: &mut ToolContext, edited: &Edited, pointer: Pos2
             let point = ctx.projection.level_with(pointer, depth).unwrap_or(depth);
             json!(to_mesh.transform_point3(point))
         }
-        Given::View => {
-            let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| ctx.projection.direction(axis));
-            let view = Mat3::from_cols(axes[0], axes[1], axes[2]).transpose();
-            json!(Mat3::from(to_mesh.matrix3) * view)
-        }
+        Given::View => json!(axes_of_view(ctx.projection, place)),
         Given::Up => json!(Mat3::from(place.matrix3).transpose() * Vec3::Y),
         Given::Eye => {
             let eye = ctx.projection.eye_place();
@@ -143,6 +139,17 @@ pub fn given(given: Given, ctx: &mut ToolContext, edited: &Edited, pointer: Pos2
             .distance
             .into(),
     }
+}
+
+/// The axes of a view, in a mesh: to the right, up and towards the user.
+///
+/// # Arguments
+///
+/// * `projection` - How the view shows the world.
+/// * `place` - Where the object of the mesh is.
+pub fn axes_of_view(projection: &Projection, place: &Affine3A) -> Mat3 {
+    let [x, y, z] = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| projection.direction(axis));
+    Mat3::from(place.inverse().matrix3) * Mat3::from_cols(x, y, z).transpose()
 }
 
 /// Changes a setting, if the operation has it.
