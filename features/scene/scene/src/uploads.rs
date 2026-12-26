@@ -73,6 +73,9 @@ impl<'a> Uploader<'a> {
     /// * `assets` - The assets.
     /// * `name` - Name of the asset.
     pub fn mesh(&mut self, assets: &Assets, name: &str) -> Option<Arc<GpuMesh>> {
+        if let Some(known) = self.used.named_meshes.get(name) {
+            return Some(known.clone());
+        }
         let largest = self.device.limits().max_buffer_size;
         let mesh = assets.get::<Mesh>(name);
         let mesh = mesh.filter(|mesh| largest_buffer(mesh) <= largest)?;
@@ -109,6 +112,9 @@ impl<'a> Uploader<'a> {
     /// * `assets` - The assets.
     /// * `name` - Name of the asset.
     pub fn material(&mut self, assets: &Assets, name: &str) -> Arc<GpuMaterial> {
+        if let Some(known) = self.used.named_materials.get(name) {
+            return known.clone();
+        }
         let nothing = Material::default();
         let material = assets.get_with_revision::<Material>(name);
         let (material, revision) = material.unwrap_or((&nothing, 0));
