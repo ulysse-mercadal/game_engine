@@ -126,6 +126,8 @@ mirror_modifier = { path = "features/modifiers/mirror_modifier" }
 mirror_modifier_editor = { path = "features/modifiers/mirror_modifier_editor" }
 normal_edit_modifier = { path = "features/modifiers/normal_edit_modifier" }
 normal_edit_modifier_editor = { path = "features/modifiers/normal_edit_modifier_editor" }
+remesh_modifier = { path = "features/modifiers/remesh_modifier" }
+remesh_modifier_editor = { path = "features/modifiers/remesh_modifier_editor" }
 screw_modifier = { path = "features/modifiers/screw_modifier" }
 screw_modifier_editor = { path = "features/modifiers/screw_modifier_editor" }
 shrinkwrap_modifier = { path = "features/modifiers/shrinkwrap_modifier" }
