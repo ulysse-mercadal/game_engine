@@ -1,6 +1,8 @@
 use egui::{EventFilter, Id, Rect, Response, TextureId};
 use engine_api::ResourceMap;
+use engine_api::ecs::World;
 use render_api::{Pipeline, Viewpoint};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Image of the scene, drawn for a panel. Each panel has its own.
@@ -11,7 +13,33 @@ pub struct View {
     errors: Vec<String>,
     is_restarted: bool,
     player: Option<PlayerView>,
+    stages: Stages,
 }
+
+/// The [stages](View::draw_stage) of a panel, by name.
+#[derive(Default)]
+struct Stages {
+    requests: Vec<StageRequest>,
+    drawn: HashMap<&'static str, DrawnStage>,
+}
+
+/// What came out of a stage.
+#[derive(Default)]
+struct DrawnStage {
+    texture: Option<TextureId>,
+    errors: Vec<String>,
+}
+
+/// A stage to draw. See [`View::draw_stage`].
+pub struct StageRequest {
+    /// The name of the stage in its panel.
+    pub name: &'static str,
+    pub view: ViewRequest,
+    pub prepare: Box<PrepareStage>,
+}
+
+/// Puts what to show in the world of a stage, and tells the passes what they need to know about the view.
+pub type PrepareStage = dyn FnOnce(&mut World, &mut ResourceMap);
 
 /// Where the player looks at the game.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,6 +97,33 @@ impl View {
     pub fn draw(&mut self, request: ViewRequest) -> Option<TextureId> {
         self.request = Some(request);
         self.texture
+    }
+
+    /// Asks for an image of a small world that has nothing to do with the scene, such as an example of what a
+    /// tool does. To call at each frame where it is shown: the world is empty the first time, stays the same from
+    /// one frame to the next, and is gone once a frame does not ask for it. It also starts again when a plugin
+    /// that draws is reloaded.
+    ///
+    /// No system runs in it, so objects need their final place. `None` until there is a first image.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the stage in the panel.
+    /// * `view` - How to draw it. It has no game, and no camera unless `prepare` adds one.
+    /// * `prepare` - Changes the world before it is drawn.
+    pub fn draw_stage(
+        &mut self,
+        name: &'static str,
+        view: ViewRequest,
+        prepare: impl FnOnce(&mut World, &mut ResourceMap) + 'static,
+    ) -> Option<TextureId> {
+        self.stages.requests.retain(|request| request.name != name);
+        self.stages.requests.push(StageRequest {
+            name,
+            view,
+            prepare: Box::new(prepare),
+        });
+        self.stages.drawn.get(name)?.texture
     }
 
     /// Starts again from nothing, when the errors may be gone.
@@ -138,6 +193,37 @@ impl View {
     /// `None` if the panel did not draw the scene since the last call.
     pub fn take_request(&mut self) -> Option<ViewRequest> {
         self.request.take()
+    }
+
+    /// The stages to draw since the last call. The images of the others are forgotten.
+    pub fn take_stages(&mut self) -> Vec<StageRequest> {
+        let requests = std::mem::take(&mut self.stages.requests);
+        let is_asked = |name: &str| requests.iter().any(|request| request.name == name);
+        self.stages.drawn.retain(|name, _| is_asked(name));
+        requests
+    }
+
+    /// Gives the image of a stage. Returns the errors that were not there the last time.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name of the stage.
+    /// * `texture` - The image, if there is one.
+    /// * `errors` - What went wrong.
+    pub fn finish_stage(
+        &mut self,
+        name: &'static str,
+        texture: Option<TextureId>,
+        errors: Vec<String>,
+    ) -> Vec<String> {
+        let stage = self.stages.drawn.entry(name).or_default();
+        let old = std::mem::replace(&mut stage.errors, errors);
+        stage.texture = texture;
+        let errors = stage.errors.iter();
+        errors
+            .filter(|error| !old.contains(error))
+            .cloned()
+            .collect()
     }
 
     /// Whether a panel asked to restart since the last call.

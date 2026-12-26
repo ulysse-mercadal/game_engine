@@ -307,13 +307,17 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
   circle of `Resize` for a size. What it gives is written beside the mouse.
   Escape lets the tool go. K takes the knife.
+- An example of each operation that is a tool plays in a corner of the view, such as an arrow that pulls a
+  face for `Extrude`. A light
+  bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and `?` over the view
+  brings it back.
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
 - Ctrl and the right button extrude the selection to the mouse.
 - The panel `Tool` has the settings of the tool that is held, such as how many loops it cuts. They stay for the
   next times.
 - After an operation, a box in a corner of the view has its settings, such as how many times `Subdivide` cuts
-  each edge. Changing one does the operation again.
+  each edge, and how round the result is. Changing one does the operation again.
 - The other operations are in the menus over the view and in the one of the right click:
   `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more.
 

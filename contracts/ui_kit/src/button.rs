@@ -1,8 +1,8 @@
 use crate::paint::{focus_ring, line_text, pill, text_width};
 use crate::{CHEVRON, Icon, LARGE, SMALL, Theme, fonts, size, tr_with, window_below};
 use egui::{
-    Align2, Color32, FontId, Rect, Response, RichText, Role, Sense, Ui, Vec2, WidgetInfo, pos2,
-    vec2,
+    Align2, Color32, FontId, Rect, Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -206,6 +206,33 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     } else {
         theme.secondary
     };
+    icon.paint(ui, area.center(), SMALL, ink);
+    focus_ring(ui, area, &response);
+    response.on_hover_text(name)
+}
+
+/// A round button that stays pressed, to put over a picture: it is black, so it can be seen whatever is behind.
+/// Its name is in a tooltip.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `icon` - The icon.
+/// * `name` - What the button does, for the tooltip.
+/// * `is_on` - Whether it is pressed.
+pub fn round_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response {
+    let (area, response) = ui.allocate_exact_size(Vec2::splat(size::ROW), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
+    let is_lit = is_on || response.hovered();
+    let ink = Color32::from_gray(if is_lit { 255 } else { 190 });
+    let radius = area.width() / 2.0;
+    ui.painter()
+        .circle_filled(area.center(), radius, Color32::BLACK);
+    if is_on {
+        let border = Stroke::new(1.0, ink);
+        ui.painter()
+            .circle_stroke(area.center(), radius - 0.5, border);
+    }
     icon.paint(ui, area.center(), SMALL, ink);
     focus_ring(ui, area, &response);
     response.on_hover_text(name)

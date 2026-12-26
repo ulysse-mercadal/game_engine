@@ -8,7 +8,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Pane
 use engine_api::ecs::{Component, Resource};
 use modeling_editor_types::MODELING;
 use modeling_types::MeshDetails;
-use scene_editor_types::{ViewButton, view_menu_button};
+use scene_editor_types::{ViewButton, view_menu_button, view_toggle};
 
 /// What the user wants to see. It is in the session.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -18,6 +18,8 @@ pub struct Display {
     pub counts: bool,
     pub measures: Measures,
     pub details: MeshDetails,
+    /// The moving example of the tool that the user holds.
+    pub lessons: bool,
 }
 
 /// The sizes to write on what is selected.
@@ -35,6 +37,7 @@ impl Default for Display {
             counts: true,
             measures: Measures::default(),
             details: MeshDetails::default(),
+            lessons: true,
         }
     }
 }
@@ -70,6 +73,8 @@ pub struct ChangeDisplay {
     pub corner_normals: Option<bool>,
     /// A line where each face looks.
     pub face_normals: Option<bool>,
+    /// The moving example of how to use the tool that the user holds.
+    pub lessons: Option<bool>,
     /// The length of the lines of the normals.
     pub normal_length: Option<f32>,
 }
@@ -92,6 +97,14 @@ const COUNTS: Toggle = Toggle {
     label: "Counts",
     shown: |it| &mut it.counts,
     asked: |it| &mut it.counts,
+};
+
+/// It has a button in the view.
+const LESSONS: Toggle = Toggle {
+    name: "lessons",
+    label: "Example of the tool",
+    shown: |it| &mut it.lessons,
+    asked: |it| &mut it.lessons,
 };
 
 /// The toggles that are together below a title.
@@ -178,7 +191,7 @@ const DIRECTIONS: [Toggle; 3] = [
 
 fn toggles() -> impl Iterator<Item = &'static Toggle> {
     let groups = GROUPS.iter().flat_map(|(_, toggles)| *toggles);
-    [&COUNTS].into_iter().chain(groups)
+    [&COUNTS, &LESSONS].into_iter().chain(groups)
 }
 
 impl Toggle {
@@ -229,6 +242,59 @@ pub fn action() -> ActionLook<ChangeDisplay> {
         look.field(FieldLook::new(toggle.name, toggle.label))
     });
     look.field(FieldLook::new("normal_length", LENGTH).unit("m"))
+}
+
+/// Shows or hides the examples of the tools. What the user chose stays the next times that they open the editor.
+pub struct LessonButton;
+
+impl ViewButton for LessonButton {
+    fn order(&self) -> i32 {
+        90
+    }
+
+    fn workspace(&self) -> Option<&str> {
+        Some(MODELING)
+    }
+
+    fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
+        if ctx.session.get::<KeptLessons>().is_none() {
+            ctx.session.insert(KeptLessons);
+            let kept = ui.data_mut(|data| data.get_persisted(kept_lessons()));
+            let shown = &mut ctx.session.get_or_default::<Display>().lessons;
+            *shown = kept.unwrap_or(*shown);
+        }
+        let is_shown = ctx.session.get_or_default::<Display>().lessons;
+        let mut is_on = is_shown;
+        view_toggle(ui, Icon::Help, tr(LESSONS.label), &mut is_on);
+        if is_on != is_shown {
+            show_lessons(ui, ctx, is_on);
+        }
+    }
+}
+
+/// What the user chose the last time was read. It is in the session.
+#[derive(Resource)]
+#[resource(id = "modeling_editor.kept_lessons")]
+struct KeptLessons;
+
+/// Where egui keeps whether the user wants the examples.
+fn kept_lessons() -> Id {
+    Id::unique("modeling.lessons")
+}
+
+/// Shows or hides the examples of the tools as the user asks, and remembers it.
+///
+/// # Arguments
+///
+/// * `ui` - Where they clicked.
+/// * `ctx` - What the editor gives to what the user clicked.
+/// * `is_on` - Whether to show them.
+pub fn show_lessons(ui: &Ui, ctx: &mut PanelContext, is_on: bool) {
+    ui.data_mut(|data| data.insert_persisted(kept_lessons(), is_on));
+    ctx.commands.act(&ChangeDisplay {
+        lessons: Some(is_on),
+        ..ChangeDisplay::default()
+    });
 }
 
 /// Opens the window where the user chooses what they see.
