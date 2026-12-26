@@ -79,6 +79,14 @@ impl Line {
         above.any(|above| above.id == menu.id)
     }
 
+    /// The menu that shows it. `None` for one that only has a shortcut, or that the panel of the tools has already.
+    fn shown_in(&self) -> Option<&'static OperationMenu> {
+        match self {
+            Self::Operation(choice) if choice.entry.tool.is_some() => None,
+            _ => self.menu(),
+        }
+    }
+
     /// The menu that has it. `None` for one that only has a shortcut.
     fn menu(&self) -> Option<&'static OperationMenu> {
         match self {
@@ -88,14 +96,14 @@ impl Line {
     }
 }
 
-/// The menus of these lines, in order.
+/// The menus that show these lines, in order.
 ///
 /// # Arguments
 ///
 /// * `lines` - The lines.
 pub fn menus_of(lines: &[Line]) -> Vec<&'static OperationMenu> {
     let mut menus: Vec<&'static OperationMenu> = Vec::new();
-    for menu in lines.iter().filter_map(Line::menu) {
+    for menu in lines.iter().filter_map(Line::shown_in) {
         if !menus.iter().any(|known| known.id == menu.id) {
             menus.push(menu);
         }
@@ -144,7 +152,7 @@ pub fn shortcuts(lines: &[Line]) -> impl Iterator<Item = KeyboardShortcut> {
 /// * `menu` - The id of the menu.
 pub fn entries(ui: &mut Ui, lines: &[Line], menu: &str) -> Option<Line> {
     let mut chosen = None;
-    let is_inside = |line: &&Line| line.menu().is_some_and(|it| it.id == menu);
+    let is_inside = |line: &&Line| line.shown_in().is_some_and(|it| it.id == menu);
     for line in lines.iter().filter(is_inside) {
         let shortcut = keys::name(ui, line.shortcuts());
         let mut entry = Entry::new(tr(line.label())).shortcut(shortcut);

@@ -27,7 +27,7 @@ fn convex_hull() -> OperationLook {
     OperationLook::new("mesh.convex_hull")
         .field(FieldLook::new("removes_inside", "Remove what is inside"))
         .field(FieldLook::new("joins_flat", "Join the flat faces"))
-        .entry(OperationEntry::new("Convex hull", &menus::MESH))
+        .entry(OperationEntry::new("Convex hull", &menus::MESH_MORE))
 }
 
 fn symmetrize() -> OperationLook {
@@ -77,7 +77,10 @@ fn set_attribute() -> OperationLook {
         .field(what())
         .field(FieldLook::new("name", "Name"))
         .field(FieldLook::new("value", "Value").variants(kinds));
-    for_each(look, &OperationEntry::new("Set an attribute", &menus::MESH))
+    for_each(
+        look,
+        &OperationEntry::new("Set an attribute", &menus::MESH_MORE),
+    )
 }
 
 fn sort() -> OperationLook {

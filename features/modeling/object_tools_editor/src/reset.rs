@@ -9,7 +9,7 @@ use scene_editor_types::place_objects;
 use scene_types::Transform;
 
 const MENU: OperationMenu =
-    OperationMenu::new("object_tools.reset", "Put back to zero", 40).inside(&menus::OBJECT);
+    OperationMenu::new("object_tools.reset", "Put back to zero", 40).inside(&menus::OBJECT_MORE);
 
 /// Adds the tool.
 ///

@@ -3,7 +3,7 @@
 use crate::display::read_kept_lessons;
 use crate::keys;
 use crate::menus::{Line, entries, menus_of};
-use crate::object_mode::{OBJECT_ENTRIES, ObjectAction};
+use crate::object_mode::{OBJECT_ENTRIES, ObjectAction, ObjectEntry};
 use crate::state::Modeling;
 use edit_mesh_types::Domain;
 use editor_api::PanelContext;
@@ -126,14 +126,16 @@ fn object_lists(ui: &mut Ui, ctx: &mut PanelContext) -> Option<Asked> {
     asked
 }
 
-/// What the user can do to objects in every workspace.
+/// What the user can do to objects in every workspace, except what the tools beside the view and the
+/// menu "Edit" of the window do.
 ///
 /// # Arguments
 ///
 /// * `ui` - The list.
 fn object_entries(ui: &mut Ui) -> Option<Asked> {
     let mut asked = None;
-    for entry in &OBJECT_ENTRIES {
+    let is_listed = |entry: &&ObjectEntry| matches!(entry.action, ObjectAction::DuplicateLinked);
+    for entry in OBJECT_ENTRIES.iter().filter(is_listed) {
         let line = Entry::new(tr(entry.label)).icon(entry.icon);
         let line = line.shortcut(keys::name(ui, entry.shortcuts));
         if line.show(ui).clicked() {

@@ -29,15 +29,15 @@ pub fn looks() -> Vec<OperationLook> {
         make_consistent(),
         OperationLook::new("mesh.normals_from_faces")
             .field(keeps_sharp())
-            .entry(entry("Take those of the faces").only_for(Domain::Face)),
+            .entry(adjust("Take those of the faces").only_for(Domain::Face)),
         rotate(),
         point(),
-        OperationLook::new("mesh.merge_normals").entry(entry("Merge the normals")),
-        OperationLook::new("mesh.split_normals").entry(entry("Split the normals")),
+        OperationLook::new("mesh.merge_normals").entry(adjust("Merge the normals")),
+        OperationLook::new("mesh.split_normals").entry(adjust("Split the normals")),
         average(),
         OperationLook::new("mesh.set_normals")
             .field(direction("direction", "Direction"))
-            .entry(entry("Paste the normal").given("direction", Given::CopiedNormal)),
+            .entry(adjust("Paste the normal").given("direction", Given::CopiedNormal)),
         smooth(),
         OperationLook::new("mesh.reset_normals").entry(entry("Follow the shape again")),
     ];
@@ -53,7 +53,7 @@ pub fn looks() -> Vec<OperationLook> {
 pub fn register(registrar: &mut EditorRegistrar) {
     const LABEL: &str = "Copy the normal";
     registrar.action(ActionLook::<CopyNormal>::new(LABEL));
-    let line = MenuAction::new(LABEL, &menus::NORMALS, CopyNormal::default());
+    let line = MenuAction::new(LABEL, &menus::SET_NORMALS, CopyNormal::default());
     registrar.provide::<MenuActions>(Box::new(line.only_on(WorkOn::Mesh)));
 }
 
@@ -64,6 +64,15 @@ pub fn register(registrar: &mut EditorRegistrar) {
 /// * `label` - What the user reads.
 fn entry(label: &'static str) -> OperationEntry {
     OperationEntry::new(label, &menus::NORMALS)
+}
+
+/// An entry of the menu that changes the normals one by one.
+///
+/// # Arguments
+///
+/// * `label` - What the user reads.
+fn adjust(label: &'static str) -> OperationEntry {
+    OperationEntry::new(label, &menus::SET_NORMALS)
 }
 
 /// A setting with the numbers of a direction or of a place.
@@ -95,7 +104,7 @@ fn rotate() -> OperationLook {
     OperationLook::new("mesh.rotate_normals")
         .field(angle.limits(-360.0, 360.0))
         .field(direction("axis", "Axis"))
-        .entry(entry("Rotate the normals").follows_mouse())
+        .entry(adjust("Rotate the normals").follows_mouse())
 }
 
 fn point() -> OperationLook {
@@ -104,7 +113,7 @@ fn point() -> OperationLook {
         ("Away", "Away from the point"),
     ];
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    let line = entry("Look at the cursor").shortcut(Modifiers::ALT, Key::L);
+    let line = adjust("Look at the cursor").shortcut(Modifiers::ALT, Key::L);
     OperationLook::new("mesh.point_normals")
         .field(direction("point", "Point").unit("m"))
         .field(FieldLook::new("way", "Direction").variants(ways))
@@ -132,8 +141,8 @@ fn average() -> OperationLook {
         .field(ratio.decimals(2))
         .field(closer.decimals(3))
         .field(keeps_sharp());
-    look.entry(entry("Average by area"))
-        .entry(entry("Average by angle").with("by", "Angle"))
+    look.entry(adjust("Average by area"))
+        .entry(adjust("Average by angle").with("by", "Angle"))
 }
 
 fn smooth() -> OperationLook {

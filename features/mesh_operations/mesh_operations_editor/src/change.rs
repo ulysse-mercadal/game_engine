@@ -122,7 +122,7 @@ fn with_symmetry(look: OperationLook) -> OperationLook {
 }
 
 fn move_selected() -> OperationLook {
-    let entry = mesh("Move").icon(Icon::Move).key(Key::G);
+    let entry = OperationEntry::hidden("Move").icon(Icon::Move).key(Key::G);
     OperationLook::new("mesh.move")
         .field(length("offset", "Distance"))
         .entry(
@@ -134,7 +134,9 @@ fn move_selected() -> OperationLook {
 
 fn rotate() -> OperationLook {
     let angle = FieldLook::new("angle", "Angle").kind(FieldKind::Angle);
-    let entry = mesh("Rotate").icon(Icon::Rotate).key(Key::R);
+    let entry = OperationEntry::hidden("Rotate")
+        .icon(Icon::Rotate)
+        .key(Key::R);
     OperationLook::new("mesh.rotate")
         .field(angle.unit("°").decimals(1))
         .field(FieldLook::new("axis", "Axis").decimals(3))
@@ -144,7 +146,9 @@ fn rotate() -> OperationLook {
 }
 
 fn resize() -> OperationLook {
-    let entry = mesh("Resize").icon(Icon::Scale).key(Key::S);
+    let entry = OperationEntry::hidden("Resize")
+        .icon(Icon::Scale)
+        .key(Key::S);
     OperationLook::new("mesh.resize")
         .field(FieldLook::new("factors", "Factors").decimals(3))
         .field(length("center", "Center"))
@@ -160,7 +164,7 @@ fn push() -> OperationLook {
         50,
     )
     .taught_by(lessons::PUSH);
-    let entry = mesh("Push along the normals")
+    let entry = OperationEntry::hidden("Push along the normals")
         .shortcut(Modifiers::ALT, Key::S)
         .held_as(tool)
         .handle(MotionHandle::Size)
@@ -178,7 +182,7 @@ fn extrude() -> OperationLook {
         10,
     )
     .taught_by(lessons::EXTRUDE);
-    let entry = mesh("Extrude")
+    let entry = OperationEntry::hidden("Extrude")
         .key(Key::E)
         .held_as(tool)
         .handle(MotionHandle::Pull)
@@ -216,13 +220,12 @@ fn smooth() -> OperationLook {
     OperationLook::new("mesh.smooth")
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
-        .entry(OperationEntry::new("Smooth the vertices", &menus::VERTEX))
         .entry(held.follows_mouse())
 }
 
 fn smooth_in_place() -> OperationLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
-    let entry = OperationEntry::new("Smooth without shrinking", &menus::VERTEX);
+    let entry = OperationEntry::new("Smooth without shrinking", &menus::VERTEX_MORE);
     OperationLook::new("mesh.smooth_in_place")
         .field(strength.decimals(2))
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 1000.0))
@@ -248,7 +251,6 @@ fn merge() -> OperationLook {
         .entry(entry("At the last one").with("place", "Last"))
         .entry(at_cursor)
         .entry(entry("Each part").with("place", "EachPart"))
-        .entry(OperationEntry::new("Collapse the edges", &menus::DELETE).with("place", "EachPart"))
 }
 
 fn merge_close() -> OperationLook {
@@ -261,7 +263,6 @@ fn merge_close() -> OperationLook {
 fn fill() -> OperationLook {
     OperationLook::new("mesh.fill")
         .entry(OperationEntry::new("New edge or face", &menus::VERTEX).key(Key::F))
-        .entry(face("Fill"))
 }
 
 /// Adds the settings that every bevel has.

@@ -401,6 +401,7 @@ fn the_keys_of_objects_open_their_menus() {
     window.run_steps(2);
     assert!(!window.state().world().is_alive(one));
     click(window, "Objet");
+    click(window, "Autres outils");
     click(window, "Séparer en objets");
     click(window, "Par parties détachées");
     window.run_steps(2);

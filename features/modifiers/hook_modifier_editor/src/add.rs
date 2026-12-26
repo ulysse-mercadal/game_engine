@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 const HOOKS: OperationMenu = OperationMenu::new("modeling.hooks", "Hooks", 32)
     .opened_with(&[KeyboardShortcut::new(Modifiers::CTRL, Key::H)])
-    .inside(&menus::VERTEX);
+    .inside(&menus::VERTEX_MORE);
 
 const TO_NEW: &str = "Hook to a new object";
 const TO_SELECTED: &str = "Hook to the other selected object";

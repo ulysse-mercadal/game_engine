@@ -16,7 +16,7 @@ fn steps() -> FieldLook {
 }
 
 fn extrude_repeat() -> OperationLook {
-    let entry = OperationEntry::new("Repeat the extrusion", &menus::FACE);
+    let entry = OperationEntry::new("Repeat the extrusion", &menus::EXTRUDE);
     OperationLook::new("mesh.extrude_repeat")
         .field(steps())
         .field(length("offset", "Distance"))
@@ -25,7 +25,7 @@ fn extrude_repeat() -> OperationLook {
 
 fn spin() -> OperationLook {
     let angle = FieldLook::new("angle", "Angle").kind(FieldKind::Angle);
-    let entry = OperationEntry::new("Make a screw", &menus::EDGE);
+    let entry = OperationEntry::new("Make a screw", &menus::EDGE_CUT);
     OperationLook::new("mesh.spin")
         .field(steps())
         .field(angle.unit("°").decimals(1))

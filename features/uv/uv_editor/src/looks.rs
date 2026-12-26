@@ -6,7 +6,7 @@ use modeling_editor_types::{OperationEntry, OperationLook, OperationMenu, menus}
 
 pub const MENU: OperationMenu = OperationMenu::new("uv.menu", "UV", 35)
     .opened_with(&[KeyboardShortcut::new(Modifiers::NONE, Key::U)])
-    .inside(&menus::MESH);
+    .inside(&menus::MESH_MORE);
 
 /// How the settings of each operation are shown, and its lines in the menu.
 pub fn looks() -> Vec<OperationLook> {
