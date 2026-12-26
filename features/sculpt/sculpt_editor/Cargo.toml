@@ -17,6 +17,7 @@ bevy_reflect.workspace = true
 edit_mesh_types.workspace = true
 editor_api.workspace = true
 engine_api.workspace = true
+gizmo_editor_types.workspace = true
 glam.workspace = true
 import_types.workspace = true
 mesh_tools_types.workspace = true

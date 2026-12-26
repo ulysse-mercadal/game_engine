@@ -22,7 +22,7 @@ use serde_json::json;
 /// * `modifiers` - The keys that are held.
 /// * `from` - Where the button goes down, from the middle of the view.
 /// * `to` - Where it goes up.
-fn drag(window: &mut Window, modifiers: Modifiers, from: Vec2, to: Vec2) {
+pub fn drag(window: &mut Window, modifiers: Modifiers, from: Vec2, to: Vec2) {
     window.hover_at(CENTER + from);
     window.run_steps(1);
     for (place, pressed) in [(from, Some(true)), (to, None), (to, Some(false))] {

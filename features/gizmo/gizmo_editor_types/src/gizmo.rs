@@ -8,7 +8,15 @@ const FLATTEST: f32 = 0.05;
 
 /// Length of the arrows, and radius of the ring around everything, in points of the
 /// screen.
-pub const LENGTH: f32 = 111.0;
+pub(crate) const LENGTH: f32 = 111.0;
+
+/// What a handle does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GizmoKind {
+    Move,
+    Turn,
+    Scale,
+}
 
 /// Where the handles are in the world. They keep the same size on the screen.
 #[derive(Clone, Copy, Debug)]
@@ -41,14 +49,25 @@ impl Gizmo {
     /// * `is_local` - Whether the axes are those of the object, and not of the world.
     /// * `projection` - Where things are on the screen.
     pub fn on(place: &Affine3A, is_local: bool, projection: &Projection) -> Option<Self> {
-        let center = Vec3::from(place.translation);
+        let axes = match is_local {
+            true => Mat3::from_quat(turn_of(place)),
+            false => Mat3::IDENTITY,
+        };
+        Self::new(place.translation.into(), axes, projection)
+    }
+
+    /// The gizmo of a place. `None` behind the eye.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The place.
+    /// * `axes` - The axes of the handles, of length 1.
+    /// * `projection` - Where things are on the screen.
+    pub fn new(center: Vec3, axes: Mat3, projection: &Projection) -> Option<Self> {
         let ray = projection.ray(projection.point(center)?);
         Some(Self {
             center,
-            axes: match is_local {
-                true => Mat3::from_quat(rotation(place)),
-                false => Mat3::IDENTITY,
-            },
+            axes,
             towards_eye: -ray.direction.normalize(),
             unit: projection.length_at(center)?,
         })
@@ -110,7 +129,7 @@ impl Gizmo {
 /// # Arguments
 ///
 /// * `place` - Where the object is.
-fn rotation(place: &Affine3A) -> Quat {
+pub fn turn_of(place: &Affine3A) -> Quat {
     let (_, rotation, _) = place.to_scale_rotation_translation();
     match rotation.is_finite() {
         true => rotation.normalize(),

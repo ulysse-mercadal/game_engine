@@ -87,6 +87,28 @@ impl SculptInput<'_> {
         values.sum::<f32>() / count
     }
 
+    /// How much each vertex can move, from 0 to 1. What is put away does not.
+    ///
+    /// # Arguments
+    ///
+    /// * `group` - The only group of faces that moves. `None` for all of them, with what has no face.
+    pub fn free(&self, group: Option<i32>) -> Vec<f32> {
+        let is_away = self.mesh.values::<bool>(Domain::Vertex, names::HIDDEN);
+        let counts = |face: u32| {
+            let is_in = group.is_none_or(|group| self.groups[face as usize] == group);
+            is_in && !self.hidden[face as usize]
+        };
+        let free = (0..).zip(self.mask).map(|(vertex, mask)| {
+            let mut faces = self.topology.vertex_faces(vertex).peekable();
+            let is_in = match faces.peek() {
+                Some(_) => faces.any(counts),
+                None => group.is_none() && !is_away.is_some_and(|it| it[vertex as usize]),
+            };
+            if is_in { 1.0 - mask } else { 0.0 }
+        });
+        free.collect()
+    }
+
     /// The group that the user points at. `None` if they point at nothing.
     pub fn pointed_group(&self) -> Option<i32> {
         self.face.map(|face| self.groups[face as usize])

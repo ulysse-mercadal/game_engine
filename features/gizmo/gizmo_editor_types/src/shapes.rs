@@ -1,7 +1,6 @@
 //! What the handles look like, and where they can be held.
 
-use crate::gizmo::{Gizmo, Handle, LENGTH, closest_on_line, perpendicular};
-use crate::tool::Kind;
+use crate::gizmo::{Gizmo, GizmoKind, Handle, LENGTH, closest_on_line, perpendicular};
 use editor_api::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 use editor_api::ui_kit::view;
 use glam::Vec3;
@@ -22,6 +21,7 @@ const SHORTEST: f32 = 12.0;
 
 /// A handle on the screen.
 pub struct Drawn {
+    pub kind: GizmoKind,
     pub handle: Handle,
     pub outline: Outline,
 }
@@ -34,44 +34,76 @@ pub enum Outline {
     Area(Vec<Pos2>),
 }
 
-/// The handles of a tool, the ones to hold first at the end. A move has upright planes
+/// The handles that do something, the ones to hold first at the end. A move has upright planes
 /// only: the ground is easier to follow with two arrows.
 ///
 /// # Arguments
 ///
-/// * `kind` - What the tool does.
+/// * `kind` - What they do.
 /// * `gizmo` - The gizmo.
 /// * `projection` - Where things are on the screen.
-pub fn handles(kind: Kind, gizmo: &Gizmo, projection: &Projection) -> Vec<Drawn> {
-    let axes = || (0..3).filter_map(|axis| line(gizmo, projection, axis));
+pub fn handles(kind: GizmoKind, gizmo: &Gizmo, projection: &Projection) -> Vec<Drawn> {
+    let ends = [0.0, LENGTH];
+    let axes = || (0..3).filter_map(|axis| line(kind, gizmo, projection, axis, ends));
     let middle = projection.point(gizmo.center);
     match kind {
-        Kind::Move => {
+        GizmoKind::Move => {
             let planes = [0, 2].into_iter();
             let planes = planes.filter_map(|axis| plane(gizmo, projection, axis));
             planes.chain(axes()).collect()
         }
-        Kind::Turn => {
-            let rings = (0..3).map(|axis| ring(gizmo, projection, Handle::Axis(axis)));
-            let all = ring(gizmo, projection, Handle::All);
+        GizmoKind::Turn => {
+            let rings = (0..3).map(|axis| ring(gizmo, projection, Handle::Axis(axis), RING));
+            let all = ring(gizmo, projection, Handle::All, LENGTH);
             std::iter::once(all).chain(rings).collect()
         }
-        Kind::Scale => axes().chain(middle.map(square)).collect(),
+        GizmoKind::Scale => axes().chain(middle.map(square)).collect(),
     }
+}
+
+/// The handles that move, turn and resize at once, the ones to hold first at the end.
+///
+/// # Arguments
+///
+/// * `gizmo` - The gizmo.
+/// * `projection` - Where things are on the screen.
+pub fn all_handles(gizmo: &Gizmo, projection: &Projection) -> Vec<Drawn> {
+    const AROUND: f32 = 122.0;
+    const INNER_RING: f32 = 74.0;
+    const ARROW: [f32; 2] = [82.0, LENGTH];
+    const SIZE: [f32; 2] = [0.0, 56.0];
+    let line =
+        |kind, ends| (0..3).filter_map(move |axis| line(kind, gizmo, projection, axis, ends));
+    let around = ring(gizmo, projection, Handle::All, AROUND);
+    let rings = (0..3).map(|axis| ring(gizmo, projection, Handle::Axis(axis), INNER_RING));
+    let middle = projection.point(gizmo.center).map(square);
+    let all = [around].into_iter().chain(rings);
+    let all = all.chain(line(GizmoKind::Scale, SIZE));
+    all.chain(line(GizmoKind::Move, ARROW))
+        .chain(middle)
+        .collect()
 }
 
 /// The handle that follows an axis. `None` if it goes straight to the eye.
 ///
 /// # Arguments
 ///
+/// * `kind` - What it does.
 /// * `gizmo` - The gizmo.
 /// * `projection` - Where things are on the screen.
 /// * `axis` - The number of the axis.
-fn line(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
-    let end = gizmo.at(Vec3::AXES[axis] * LENGTH);
-    let ends = projection.line([gizmo.center, end])?;
+/// * `ends` - How far its start and its end are from the center, in points of the screen.
+fn line(
+    kind: GizmoKind,
+    gizmo: &Gizmo,
+    projection: &Projection,
+    axis: usize,
+    ends: [f32; 2],
+) -> Option<Drawn> {
+    let ends = projection.line(ends.map(|far| gizmo.at(Vec3::AXES[axis] * far)))?;
     let is_long = ends[0].distance(ends[1]) > SHORTEST;
     is_long.then_some(Drawn {
+        kind,
         handle: Handle::Axis(axis),
         outline: Outline::Line(ends),
     })
@@ -95,6 +127,7 @@ fn plane(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
     let corners = corners.map(|corner| projection.point(gizmo.at(corner)));
     let corners: Option<Vec<_>> = corners.into_iter().collect();
     Some(Drawn {
+        kind: GizmoKind::Move,
         handle: Handle::Plane(axis),
         outline: Outline::Area(corners?),
     })
@@ -108,11 +141,12 @@ fn plane(gizmo: &Gizmo, projection: &Projection, axis: usize) -> Option<Drawn> {
 /// * `gizmo` - The gizmo.
 /// * `projection` - Where things are on the screen.
 /// * `handle` - Which handle it is.
-fn ring(gizmo: &Gizmo, projection: &Projection, handle: Handle) -> Drawn {
+/// * `radius` - Its radius, in points of the screen.
+fn ring(gizmo: &Gizmo, projection: &Projection, handle: Handle, radius: f32) -> Drawn {
     const PARTS: usize = 96;
     let axis = gizmo.around(handle);
     let (right, up) = axis.any_orthonormal_pair();
-    let radius = gizmo.unit * if handle == Handle::All { LENGTH } else { RING };
+    let radius = gizmo.unit * radius;
     let direction = |index: usize| {
         let (sine, cosine) = (index as f32 / PARTS as f32 * TAU).sin_cos();
         right * cosine + up * sine
@@ -123,6 +157,7 @@ fn ring(gizmo: &Gizmo, projection: &Projection, handle: Handle) -> Drawn {
     let parts = parts.filter(|ends| ends.iter().all(|end| is_front(*end)));
     let parts = parts.map(|ends| ends.map(|end| gizmo.center + end * radius));
     Drawn {
+        kind: GizmoKind::Turn,
         handle,
         outline: Outline::Ring(parts.filter_map(|ends| projection.line(ends)).collect()),
     }
@@ -137,6 +172,7 @@ fn square(middle: Pos2) -> Drawn {
     let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
     let corners = corners.map(|(x, y)| middle + vec2(x, y) * SQUARE / 2.0);
     Drawn {
+        kind: GizmoKind::Scale,
         handle: Handle::All,
         outline: Outline::Area(corners.into()),
     }
@@ -192,9 +228,8 @@ impl Drawn {
     /// # Arguments
     ///
     /// * `painter` - What draws.
-    /// * `kind` - What the tool does.
     /// * `is_lit` - Whether the mouse is over it or holds it.
-    pub fn paint(&self, painter: &Painter, kind: Kind, is_lit: bool) {
+    pub fn paint(&self, painter: &Painter, is_lit: bool) {
         let color = match (self.handle, is_lit) {
             (Handle::All, true) => Color32::WHITE,
             (Handle::All, false) => Color32::from_gray(200),
@@ -211,7 +246,7 @@ impl Drawn {
         match &self.outline {
             Outline::Line(ends) => {
                 painter.line_segment(*ends, stroke);
-                painter.add(end_of(kind, *ends, color));
+                painter.add(end_of(self.kind, *ends, color));
             }
             Outline::Ring(parts) => {
                 let lines = parts.iter().map(|ends| Shape::line_segment(*ends, stroke));
@@ -233,21 +268,21 @@ impl Drawn {
 ///
 /// # Arguments
 ///
-/// * `kind` - What the tool does.
+/// * `kind` - What the handle does.
 /// * `start` - The start of the line.
 /// * `end` - Its end.
 /// * `color` - The color.
-fn end_of(kind: Kind, [start, end]: [Pos2; 2], color: Color32) -> Shape {
+fn end_of(kind: GizmoKind, [start, end]: [Pos2; 2], color: Color32) -> Shape {
     let forward = (end - start).normalized();
     let side = perpendicular(forward);
     let points = match kind {
-        Kind::Scale => {
+        GizmoKind::Scale => {
             let half = SQUARE / 2.0;
             let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
             let corners = corners.map(|(x, y)| end + (forward * x + side * y) * half);
             corners.into()
         }
-        Kind::Move | Kind::Turn => {
+        GizmoKind::Move | GizmoKind::Turn => {
             let base = end - forward * HEAD;
             vec![end, base + side * HEAD * 0.4, base - side * HEAD * 0.4]
         }

@@ -1,15 +1,15 @@
 use crate::actions::unknown;
+use crate::axes::AxesOf;
 use crate::target::{Space, Target};
 use crate::texture::View;
 use crate::whole::{Changed, Job, edited};
 use bevy_reflect::Reflect;
-use bevy_reflect::std_traits::ReflectDefault;
-use edit_mesh_types::{Domain, EditMesh, Topology, names};
+use edit_mesh_types::{Domain, EditMesh, Topology};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Prepared};
 use engine_api::Task;
 use engine_api::ecs::{Component, Entity};
-use glam::{Mat3, Vec3};
+use glam::Vec3;
 use sculpt_editor_types::{SculptFilterKind, sculpt_filters};
 use sculpt_types::{FilterWay, FilterWork, SculptEdit, SculptFilter, SculptInput};
 use std::sync::Arc;
@@ -43,17 +43,6 @@ pub struct FilterSculpture {
     pub only_group_of: Option<u32>,
     /// Another number gives another result, for what is at random.
     pub seed: u32,
-}
-
-/// Whose axes to use.
-#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[reflect(Default)]
-pub enum AxesOf {
-    #[default]
-    Object,
-    World,
-    /// X to the right of the screen, Y up, and Z toward the user.
-    View,
 }
 
 impl Default for FilterSculpture {
@@ -129,21 +118,7 @@ impl FilterSculpture {
         space: &Space,
         input: &SculptInput,
     ) -> SculptFilter {
-        let is_away = input.mesh.values::<bool>(Domain::Vertex, names::HIDDEN);
-        let is_away = |vertex: u32| is_away.is_some_and(|hidden| hidden[vertex as usize]);
         let group = self.only_group_of.map(|face| input.groups[face as usize]);
-        let counts = |face: u32| {
-            let is_in = group.is_none_or(|group| input.groups[face as usize] == group);
-            is_in && !input.hidden[face as usize]
-        };
-        let free = (0..).zip(input.mask).map(|(vertex, mask)| {
-            let mut faces = input.topology.vertex_faces(vertex).peekable();
-            let is_in = match faces.peek() {
-                Some(_) => faces.any(counts),
-                None => group.is_none() && !is_away(vertex),
-            };
-            if is_in { 1.0 - mask } else { 0.0 }
-        });
         let pivot = self
             .pivot
             .map(|pivot| space.to_mesh.transform_point3(pivot));
@@ -153,12 +128,8 @@ impl FilterSculpture {
             center: pivot.unwrap_or_default(),
             seed: self.seed,
             axes: self.axes,
-            to_axes: match self.axes_of {
-                AxesOf::Object => Mat3::IDENTITY,
-                AxesOf::World => space.to_world.matrix3.into(),
-                AxesOf::View => self.view.camera(space).to_eye.matrix3.into(),
-            },
-            free: free.collect(),
+            to_axes: self.axes_of.of_mesh(space, &self.view),
+            free: input.free(group),
             groups: input.groups.to_vec(),
         }
     }

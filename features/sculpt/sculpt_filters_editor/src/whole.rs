@@ -15,6 +15,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         help: "Moves the surface outward",
         icon: Icon::Inflate,
         order: 0,
+        uses_pivot: false,
         way: FilterWay::AtOnce,
         effect: |input| along_normals(input, |_| 1.0),
     },
@@ -24,6 +25,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         help: "Moves the surface away from the pivot",
         icon: Icon::Scale,
         order: 0,
+        uses_pivot: true,
         way: FilterWay::AtOnce,
         effect: |input| {
             input.each(|vertex| {
@@ -38,6 +40,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         help: "Brings the surface to a sphere around the pivot",
         icon: Icon::ToSphere,
         order: 0,
+        uses_pivot: true,
         way: FilterWay::AtOnce,
         effect: toward_sphere,
     },
@@ -47,6 +50,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         help: "Moves each vertex in or out by chance",
         icon: Icon::Randomize,
         order: 0,
+        uses_pivot: false,
         way: FilterWay::AtOnce,
         effect: |input| along_normals(input, |vertex| random_part(vertex, input.seed) - 0.5),
     },

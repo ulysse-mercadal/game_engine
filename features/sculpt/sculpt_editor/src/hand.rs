@@ -1,15 +1,16 @@
 use crate::actions::{Sculpt, Sculpted};
 use crate::change::ChangeSculpture;
 use crate::cursor::{Cursor, draw, draw_others};
-use crate::filter_view::Filtering;
 use crate::gesture::Gesture;
 use crate::guards::guards_of;
+use crate::pivot::KnownPivot;
 use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, Held, SculptSettings};
 use crate::size::BrushSize;
 use crate::target::Target;
 use crate::texture::{BrushImages, BrushTexture, Found, View, can_follow};
 use crate::trail::{Method, Push, Touch, Trail};
+use crate::whole_view::Whole;
 use editor_api::egui::{Color32, Event, Key, KeyboardShortcut, Modifiers, Pos2, Stroke, Ui};
 use editor_api::ui_kit::is_pressed_on;
 use engine_api::ecs::Resource;
@@ -39,14 +40,17 @@ pub struct Sculpting {
     /// Where the button went down beside the surface, with the keys that were held. The stroke starts where the mouse
     /// meets it.
     waiting: Option<(Pos2, Modifiers)>,
-    /// The button that is down is for the brush or the filter.
+    /// The button that is down is for the brush, a filter or a handle.
     pub is_held: bool,
     /// How hard the user pushes the pen, from 0 to 1. 1 for a mouse.
     pressure: f32,
     /// The part of the view that the user is drawing.
     pub gesture: Option<Gesture>,
-    /// The filter that the user makes stronger.
-    pub filtering: Option<Filtering>,
+    /// What the user does to the whole surface.
+    pub whole: Option<Whole>,
+    pub pivot: Option<KnownPivot>,
+    /// Whether the user places the pivot.
+    pub is_placing: bool,
     /// How many strokes and filters were started.
     pub count: u32,
 }
@@ -83,12 +87,12 @@ struct Active {
 impl Sculpting {
     /// Whether the user is in the middle of a stroke, or of drawing a part of the view.
     pub fn is_busy(&self) -> bool {
-        self.is_moving() || self.gesture.is_some()
+        self.is_moving() || self.gesture.is_some() || self.is_placing
     }
 
     /// Whether the surface is not the one of the mesh for now.
     fn is_moving(&self) -> bool {
-        self.stroke.is_some() || self.filtering.is_some()
+        self.stroke.is_some() || self.whole.is_some()
     }
 
     /// Forgets a stroke that cannot go on, such as when nothing is selected anymore. Returns whether there was one.
@@ -96,8 +100,9 @@ impl Sculpting {
         self.is_held = false;
         self.waiting = None;
         self.gesture = None;
-        let is_filtering = self.filtering.take().is_some();
-        self.stroke.take().is_some() || is_filtering
+        self.is_placing = false;
+        let is_whole = self.whole.take().is_some();
+        self.stroke.take().is_some() || is_whole
     }
 }
 
@@ -122,7 +127,7 @@ impl Hand<'_, '_> {
         let shown = SculptObject(Some(self.target.object));
         self.ctx.commands.hold(shown);
         self.check_stroke(ui);
-        self.check_filter(ui);
+        self.check_whole(ui);
         let is_ready = self.sculpting.is_moving() || self.follow_mesh();
         self.take_tools(ui);
         if let Some(tool) = self.settings.held_area(self.ctx.extensions) {
@@ -132,6 +137,14 @@ impl Hand<'_, '_> {
             return self.draw_area(ui, &tool);
         }
         self.sculpting.gesture = None;
+        if self.place_pivot(ui, is_ready) {
+            return true;
+        }
+        if let Held::Transform(tool) = self.settings.held
+            && is_ready
+        {
+            return self.draw_transform(ui, tool);
+        }
         let filter = self.settings.held_filter(self.ctx.extensions);
         if let Some(filter) = filter.filter(|_| is_ready) {
             return self.draw_filter(ui, &filter);
