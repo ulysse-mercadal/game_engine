@@ -13,7 +13,7 @@ use editor_api::ui_kit::{Icon, Theme, tr, tr_with};
 use engine_api::{Extensions, ResourceMap};
 use paint_editor_types::BRUSH_KEYS;
 use scene_editor_types::{ToolContext, ToolKey, ToolView, ViewTool, view_hint};
-use sculpt_editor_types::{area_tools, sculpt_commands};
+use sculpt_editor_types::{area_tools, sculpt_commands, sculpt_remakes};
 
 /// Sculpts the selected mesh.
 pub struct SculptTool;
@@ -49,6 +49,8 @@ impl ViewTool for SculptTool {
         keys.extend(commands.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
         let areas = area_tools(view.extensions).into_iter();
         keys.extend(areas.filter_map(|it| Some(ToolKey::new(Modifiers::NONE, it.key?, it.label))));
+        let remakes = sculpt_remakes(view.extensions).into_iter();
+        keys.extend(remakes.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
         keys
     }
 

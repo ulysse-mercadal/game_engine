@@ -7,6 +7,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, Prepared};
 use engine_api::ecs::{Entity, Resource};
 use engine_api::{Assets, ResourceMap, SetComponent, Task};
+use mesh_tools_types::hide_faces;
 use modeling_editor_types::{InSteps, Steps};
 use modeling_types::free_path;
 use scene_types::Name;
@@ -258,7 +259,7 @@ fn apply(mesh: &mut EditMesh, topology: &Topology, edit: SculptEdit) -> Option<E
             store(mesh, Domain::Vertex, names::MASK, mask);
         }
         SculptEdit::Groups(groups) => store(mesh, Domain::Face, names::GROUP, groups),
-        SculptEdit::Hidden(hidden) => hide(mesh, topology, &hidden),
+        SculptEdit::Hidden(hidden) => hide_faces(mesh, topology, &hidden),
         SculptEdit::Mesh(new) => replace(mesh, *new),
         SculptEdit::Split { rest, object } => {
             if let Some(rest) = rest {
@@ -281,7 +282,7 @@ fn replace(mesh: &mut EditMesh, new: EditMesh) {
     *mesh = new;
     let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
     if let Some(hidden) = hidden.map(<[bool]>::to_vec) {
-        hide(mesh, &Topology::new(mesh), &hidden);
+        hide_faces(mesh, &Topology::new(mesh), &hidden);
     }
 }
 
@@ -303,38 +304,4 @@ fn store<T: AttributeValue + PartialEq>(
         true => _ = mesh.remove_values(domain, name),
         false => mesh.values_mut::<T>(domain, name).copy_from_slice(&values),
     }
-}
-
-/// Puts faces away, with the edges and the vertices that only they use. Those that no face uses stay as they are, unless
-/// everything is shown.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-/// * `topology` - What is around each element of the mesh.
-/// * `faces` - Whether each face is put away.
-fn hide(mesh: &mut EditMesh, topology: &Topology, faces: &[bool]) {
-    if !faces.contains(&true) {
-        for domain in [Domain::Vertex, Domain::Edge, Domain::Face] {
-            mesh.remove_values(domain, names::HIDDEN);
-        }
-        return;
-    }
-    let is_left = |users: &mut dyn Iterator<Item = u32>, is_hidden: bool| {
-        let mut users = users.peekable();
-        match users.peek() {
-            Some(_) => users.all(|face| faces[face as usize]),
-            None => is_hidden,
-        }
-    };
-    let edges = mesh.values_mut::<bool>(Domain::Edge, names::HIDDEN);
-    for (edge, is_hidden) in (0..).zip(edges) {
-        *is_hidden = is_left(&mut topology.edge_faces(edge), *is_hidden);
-    }
-    let vertices = mesh.values_mut::<bool>(Domain::Vertex, names::HIDDEN);
-    for (vertex, is_hidden) in (0..).zip(vertices) {
-        *is_hidden = is_left(&mut topology.vertex_faces(vertex), *is_hidden);
-    }
-    let own = mesh.values_mut::<bool>(Domain::Face, names::HIDDEN);
-    own.copy_from_slice(faces);
 }
