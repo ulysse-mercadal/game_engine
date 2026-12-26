@@ -1,7 +1,8 @@
 use engine_api::ecs::{Entity, World};
 use engine_api::{Command, CommandError};
 
-/// Keeps objects selected, instead of everything that changes with them.
+/// Keeps objects selected, instead of everything that changes with them. Without objects, the
+/// selection does not change.
 pub struct Quiet(pub Box<dyn Command>, pub Vec<Entity>);
 
 impl Command for Quiet {
@@ -16,5 +17,13 @@ impl Command for Quiet {
 
     fn bytes(&self) -> usize {
         self.0.bytes()
+    }
+
+    fn restores(&self) -> Option<Vec<(Entity, &str)>> {
+        self.0.restores()
+    }
+
+    fn is_done(&self, world: &World) -> bool {
+        self.0.is_done(world)
     }
 }

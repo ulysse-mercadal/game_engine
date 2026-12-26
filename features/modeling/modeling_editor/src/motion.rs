@@ -61,7 +61,7 @@ impl Motion {
     ///
     /// * `asked` - What the handle does.
     #[must_use]
-    pub fn from_handle(self, asked: &StartMotion) -> Self {
+    pub fn held_by(self, asked: &StartMotion) -> Self {
         Self {
             center: asked.center.unwrap_or(self.center),
             limit: asked.limit,

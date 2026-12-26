@@ -96,8 +96,8 @@ impl Drag {
     /// # Arguments
     ///
     /// * `asked` - What the handle does.
-    pub fn from_handle(mut self, asked: &StartMotion) -> Self {
-        self.motion = self.motion.from_handle(asked);
+    pub fn held_by(mut self, asked: &StartMotion) -> Self {
+        self.motion = self.motion.held_by(asked);
         self
     }
 

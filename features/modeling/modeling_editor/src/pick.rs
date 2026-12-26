@@ -8,7 +8,7 @@ use mesh_tools_types::MeshRays;
 use modeling_editor_types::MeshSight;
 use scene_editor_types::{Projection, Ray};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// How far from the mouse something can be, in points.
 const REACH: f32 = 24.0;
@@ -17,19 +17,19 @@ const ON_SURFACE: f32 = 1e-3;
 
 /// A mesh, prepared to find what is under the mouse.
 #[derive(Default)]
-pub struct Cage(Option<(Arc<EditMesh>, MeshRays)>);
+pub struct Cage(Option<(Arc<EditMesh>, OnceLock<MeshRays>)>);
 
 impl Cage {
-    /// What the mouse can touch in a mesh. It is only made again when the surface
+    /// Where to keep what the mouse can touch in a mesh. It is only emptied when the surface
     /// changes, and not the selection.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The mesh.
-    fn of(&mut self, mesh: &Arc<EditMesh>) -> &MeshRays {
+    fn of(&mut self, mesh: &Arc<EditMesh>) -> &OnceLock<MeshRays> {
         let known = match self.0.take() {
             Some((known, rays)) if has_same_surface(&known, mesh) => (mesh.clone(), rays),
-            _ => (mesh.clone(), MeshRays::new(mesh)),
+            _ => (mesh.clone(), OnceLock::new()),
         };
         &self.0.insert(known).1
     }
@@ -172,7 +172,8 @@ impl Crossed for Rect {
 /// The mesh as the user sees it.
 pub struct Picker<'a> {
     mesh: &'a EditMesh,
-    rays: &'a MeshRays,
+    /// Made when something is looked for.
+    rays: &'a OnceLock<MeshRays>,
     projection: &'a Projection,
     place: Affine3A,
     to_mesh: Affine3A,
@@ -202,6 +203,11 @@ impl<'a> Picker<'a> {
             to_mesh: edited.place.inverse(),
             sees_through,
         }
+    }
+
+    /// What finds the faces that a ray goes through.
+    fn rays(&self) -> &MeshRays {
+        self.rays.get_or_init(|| MeshRays::new(self.mesh))
     }
 
     /// The vertex, the edge or the face that the user means. `None` if nothing is near
@@ -244,7 +250,7 @@ impl<'a> Picker<'a> {
     fn face_under(&self, pointer: Pos2) -> Option<(u32, Vec3)> {
         let (ray, length) = self.ray(pointer);
         let distances = ray.start * length..f32::INFINITY;
-        let hit = self.rays.hit(ray.origin, ray.direction, distances)?;
+        let hit = self.rays().hit(ray.origin, ray.direction, distances)?;
         Some((hit.face, ray.origin + ray.direction * hit.distance))
     }
 
@@ -440,7 +446,7 @@ impl<'a> Picker<'a> {
         let (ray, length) = self.ray(point);
         let distance = (place - ray.origin).dot(ray.direction);
         let before: Range<f32> = ray.start * length..distance * (1.0 - ON_SURFACE);
-        self.rays.hit(ray.origin, ray.direction, before).is_none()
+        self.rays().hit(ray.origin, ray.direction, before).is_none()
     }
 }
 

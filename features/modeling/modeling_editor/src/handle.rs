@@ -1,6 +1,5 @@
 //! The handles that the tools of plugins show: they start the same operations as the keys.
 
-use crate::drag::Drag;
 use crate::edit_mode::start;
 use crate::object_drag::{Kind, ObjectDrag};
 use crate::object_mode::{OBJECT_ENTRIES, ObjectAction};
@@ -28,10 +27,7 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
             .find(|choice| choice.look.id() == asked.operation && choice.entry.follows_mouse);
         if let Some(choice) = choice {
             start(ui, ctx, state, edited, choice);
-            state.drag = state
-                .drag
-                .take()
-                .map(|drag| Drag::from_handle(drag, &asked));
+            state.drag = state.drag.take().map(|drag| drag.held_by(&asked));
         }
         return;
     }
@@ -41,6 +37,6 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
     let pointer = ui.input(|input| input.pointer.latest_pos());
     if let Some(((kind, entry), pointer)) = kind.zip(entry).zip(pointer) {
         let drag = ObjectDrag::start(ctx, kind, entry.label, pointer);
-        state.object_drag = drag.map(|drag| drag.from_handle(&asked));
+        state.object_drag = drag.map(|drag| drag.held_by(&asked));
     }
 }

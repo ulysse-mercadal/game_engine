@@ -1,3 +1,4 @@
+use editor_api::egui::Pos2;
 use engine_api::ecs::Resource;
 use glam::Vec3;
 
@@ -26,7 +27,17 @@ pub struct Rulers {
     /// The last one that the user touched.
     pub chosen: Option<usize>,
     /// What the user moves with the mouse.
-    pub held: Option<Part>,
+    pub held: Option<HeldPart>,
+}
+
+/// A part of the chosen ruler that the user holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeldPart {
+    pub part: Part,
+    /// Where they pressed the mouse. `None` once they moved it.
+    pub pressed: Option<Pos2>,
+    /// The ruler as it was. `None` for a new one.
+    pub before: Option<Ruler>,
 }
 
 impl Ruler {

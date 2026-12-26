@@ -3,7 +3,7 @@
 mod measure;
 mod ruler;
 
-pub use ruler::{Part, Ruler, Rulers};
+pub use ruler::{HeldPart, Part, Ruler, Rulers};
 
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};

@@ -1202,8 +1202,8 @@ fn a_knife_cuts_from_click_to_click() {
     let mut window = edit_cube();
     let before = mesh(&mut window);
     press(&mut window, Modifiers::NONE, Key::K);
-    let start = CORNER + vec2(-480.0, 60.0);
-    for along in [0.0, 480.0, 710.0] {
+    let start = CORNER + vec2(-430.0, 60.0);
+    for along in [0.0, 430.0, 660.0] {
         click_view(&mut window, start + vec2(along, 0.0));
     }
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
@@ -1217,9 +1217,31 @@ fn a_knife_cuts_from_click_to_click() {
     window.run_steps(1);
     press(&mut window, Modifiers::NONE, Key::K);
     click_view(&mut window, start);
-    click_view(&mut window, start + vec2(710.0, 0.0));
+    click_view(&mut window, start + vec2(660.0, 0.0));
     press(&mut window, Modifiers::NONE, Key::Escape);
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
+}
+
+/// Three points on the front of the cube, and two clicks on the last one. The line goes back to the
+/// first one: it cuts a triangle.
+#[test]
+fn a_knife_line_is_closed_by_clicking_twice() {
+    let mut window = edit_cube();
+    let before = mesh(&mut window);
+    window.hover_at(CENTER);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::K);
+    let corners = [vec2(-50.0, -30.0), vec2(50.0, -30.0), vec2(0.0, 40.0)];
+    for corner in corners.into_iter().chain([corners[2]]) {
+        click_view(&mut window, CENTER + corner);
+    }
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let after = mesh(&mut window);
+    let first = before.count(Domain::Vertex) as u32;
+    assert_eq!(after.count(Domain::Vertex) as u32, first + 3);
+    let is_cut_out = |face: &u32| after.face(*face).vertices().all(|vertex| vertex >= first);
+    let faces = 0..after.count(Domain::Face) as u32;
+    assert_eq!(faces.filter(is_cut_out).count(), 1);
 }
 
 #[test]
@@ -1318,6 +1340,21 @@ fn a_ruler_goes_from_corner_to_corner() {
     assert_eq!(moved.len(), 1);
     assert_eq!(moved[0].ends[0], laid[0].ends[0]);
     assert_ne!(moved[0].ends[1], laid[0].ends[1]);
+    window.hover_at(end + vec2(30.0, 0.0));
+    window.run_steps(1);
+    window.drag_at(end + vec2(30.0, 0.0));
+    window.run_steps(1);
+    window.hover_at(end);
+    window.run_steps(1);
+    assert_ne!(rulers(&mut window), moved);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.drop_at(end);
+    window.run_steps(1);
+    assert_eq!(rulers(&mut window), moved);
+    window.hover_at(pos2(100.0, 500.0));
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::X);
+    assert_eq!(rulers(&mut window), moved);
     window.hover_at(end);
     window.run_steps(1);
     press(&mut window, Modifiers::NONE, Key::Delete);
@@ -1371,6 +1408,24 @@ fn a_cage_resizes_an_object_from_its_other_side() {
     assert!(still.distance(Vec3::splat(-0.5)) < 1e-3, "{place:?}");
 }
 
+/// Only the top of the cube is selected. The cage is around it, then around the whole cube once the user
+/// changes the object instead of its mesh.
+#[test]
+fn a_cage_follows_what_the_user_changes() {
+    let mut window = edit_cube();
+    click(&mut window, "Cage de taille");
+    window.hover_at(OVER);
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    window.run_steps(2);
+    let cube = main_object(&mut window);
+    drag(&mut window, CORNER, vec2(0.0, 60.0));
+    let place = *window.state().world().get::<Transform>(cube).unwrap();
+    let still = place.affine().transform_point3(Vec3::splat(-0.5));
+    assert_ne!(place.scale, Vec3::ONE);
+    assert!(still.distance(Vec3::splat(-0.5)) < 1e-3, "{place:?}");
+}
+
 /// The arrow of the vertical axis starts where the cube is, and goes up on the screen.
 #[test]
 fn an_arrow_moves_a_mesh_along_its_axis() {
@@ -1415,7 +1470,17 @@ fn notes_are_drawn_and_erased_on_a_mesh() {
     let erased = notes(&mut window);
     assert_eq!(erased[0].strokes.len(), 3);
     undo(&mut window);
-    assert_eq!(notes(&mut window)[0].strokes.len(), 2);
+    let kept = notes(&mut window)[0].strokes.clone();
+    window.hover_at(CENTER + vec2(0.0, -30.0));
+    window.drag_at(CENTER + vec2(0.0, -30.0));
+    window.run_steps(1);
+    window.hover_at(CENTER + vec2(0.0, 10.0));
+    window.run_steps(2);
+    assert_eq!(notes(&mut window)[0].strokes.len(), 3);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.drop_at(CENTER);
+    window.run_steps(1);
+    assert_eq!(notes(&mut window)[0].strokes, kept);
     undo(&mut window);
     undo(&mut window);
     assert!(notes(&mut window).is_empty());

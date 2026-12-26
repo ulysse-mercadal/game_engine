@@ -91,8 +91,8 @@ impl ObjectDrag {
     /// # Arguments
     ///
     /// * `asked` - What the handle does.
-    pub fn from_handle(mut self, asked: &StartMotion) -> Self {
-        self.motion = self.motion.from_handle(asked);
+    pub fn held_by(mut self, asked: &StartMotion) -> Self {
+        self.motion = self.motion.held_by(asked);
         self.anchor = asked.center.filter(|_| self.kind == Kind::Resize);
         self
     }

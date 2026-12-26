@@ -1,14 +1,13 @@
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
-use editor_api::ActionSettings;
 use editor_api::egui::{Key, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
-use engine_api::ecs::Resource;
+use engine_api::ecs::{Entity, Resource};
 use modeling_editor_types::{
     MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolStep, WorkOn,
 };
-use scene_editor_types::ToolContext;
-use serde_json::{Value, json};
+use scene_editor_types::{ToolContext, distance_to_line};
+use serde_json::json;
 use std::sync::Arc;
 
 /// Builds a surface face by face: each click adds a triangle to the closest border. A vertex is moved by
@@ -20,13 +19,24 @@ pub struct BuildTool;
 #[resource(id = "draw_tools.border")]
 struct Border {
     mesh: Arc<EditMesh>,
-    edges: Arc<[u32]>,
+    edges: Arc<[BorderEdge]>,
+}
+
+/// An edge that can get a face.
+#[derive(Clone, Copy)]
+struct BorderEdge {
+    edge: u32,
+    /// The one that it has already.
+    face: Option<u32>,
 }
 
 /// Where the user pressed the mouse.
-#[derive(Resource, Clone, Copy)]
+#[derive(Resource, Clone)]
 #[resource(id = "draw_tools.pressed")]
 struct Pressed {
+    /// What they work on. Nothing is done if it changes meanwhile.
+    object: Entity,
+    mesh: Arc<EditMesh>,
     at: Pos2,
     /// The vertex that was there.
     vertex: Option<u32>,
@@ -55,12 +65,15 @@ impl MeshTool for BuildTool {
         let Some(pressed) = pressed else {
             return hover(ui, ctx, &edited, pointer);
         };
-        if ui.input(|input| input.key_pressed(Key::Escape) || input.pointer.secondary_pressed()) {
+        let is_same = pressed.object == edited.object && Arc::ptr_eq(&pressed.mesh, &edited.mesh);
+        let is_given_up =
+            ui.input(|input| input.key_pressed(Key::Escape) || input.pointer.secondary_pressed());
+        if !is_same || is_given_up {
             return ToolStep::Done;
         }
         let action = match pressed.vertex.filter(|_| is_far(pressed.at, pointer)) {
             Some(vertex) => drag(ui, ctx.tool, &edited, vertex, pointer),
-            None => build(ui, ctx.tool, &edited, pointer),
+            None => build(ui, ctx.tool, &edited, pressed.vertex, pointer),
         };
         if ui.input(|input| input.pointer.primary_down()) {
             ctx.tool.session.insert(pressed);
@@ -99,11 +112,16 @@ fn hover(ui: &Ui, ctx: &mut MeshToolContext, edited: &MeshInView, pointer: Pos2)
     let press = ctx.press(ui, false);
     let vertex = vertex_at(ctx.tool, edited, pointer);
     if !ui.input(|input| input.modifiers.shift) {
-        build(ui, ctx.tool, edited, pointer);
+        build(ui, ctx.tool, edited, vertex, pointer);
         let Some(at) = press else {
             return ToolStep::Waits;
         };
-        ctx.tool.session.insert(Pressed { at, vertex });
+        ctx.tool.session.insert(Pressed {
+            object: edited.object,
+            mesh: edited.mesh.clone(),
+            at,
+            vertex,
+        });
         return ToolStep::Busy;
     }
     let vertex = vertex.map(|vertex| (Domain::Vertex, vertex));
@@ -123,7 +141,7 @@ fn hover(ui: &Ui, ctx: &mut MeshToolContext, edited: &MeshInView, pointer: Pos2)
     let settings = json!({ "what": what, "element": element });
     ctx.tool
         .commands
-        .act(&operate(edited, "mesh.remove_element", settings));
+        .act(&edited.operate("mesh.remove_element", settings));
     ToolStep::Done
 }
 
@@ -193,7 +211,7 @@ fn drag(
     sketch.dot(new, 4.0);
     let point = edited.place.inverse().transform_point3(new);
     let settings = json!({ "vertex": vertex, "point": point });
-    Some(operate(edited, "mesh.place_vertex", settings))
+    Some(edited.operate("mesh.place_vertex", settings))
 }
 
 /// Shows the face between the closest border and the mouse, and returns what adds it. `None` if there is
@@ -204,20 +222,30 @@ fn drag(
 /// * `ui` - The view.
 /// * `ctx` - Where the user works.
 /// * `edited` - The mesh.
+/// * `vertex` - The vertex that the face goes to, if there is one under the mouse.
 /// * `pointer` - Where the mouse is.
-fn build(ui: &Ui, ctx: &mut ToolContext, edited: &MeshInView, pointer: Pos2) -> Option<Operate> {
-    let vertex = vertex_at(ctx, edited, pointer);
+fn build(
+    ui: &Ui,
+    ctx: &mut ToolContext,
+    edited: &MeshInView,
+    vertex: Option<u32>,
+    pointer: Pos2,
+) -> Option<Operate> {
     let edges = border(ctx, &edited.mesh);
     let mesh = &edited.mesh;
     let place = |vertex: u32| edited.place.transform_point3(mesh.position(vertex));
     let ends_of = |edge: u32| mesh.edges()[edge as usize];
     let distance = |edge: u32| {
         let ends = ctx.projection.line(ends_of(edge).map(place))?;
-        Some(distance(ends, pointer))
+        Some(distance_to_line(pointer, ends))
     };
-    let edges = edges.iter().copied();
-    let edges = edges.filter(|edge| vertex.is_none_or(|vertex| !ends_of(*edge).contains(&vertex)));
-    let edges = edges.filter_map(|edge| Some((edge, distance(edge)?)));
+    let has = |it: &BorderEdge, vertex: u32| {
+        let is_around = |face| mesh.face(face).vertices().any(|other| other == vertex);
+        ends_of(it.edge).contains(&vertex) || it.face.is_some_and(is_around)
+    };
+    let edges = edges.iter();
+    let edges = edges.filter(|it| vertex.is_none_or(|vertex| !has(it, vertex)));
+    let edges = edges.filter_map(|it| Some((it.edge, distance(it.edge)?)));
     let (edge, _) = edges.min_by(|(_, a), (_, b)| a.total_cmp(b))?;
     let [a, b] = ends_of(edge).map(place);
     let point = match vertex {
@@ -234,20 +262,7 @@ fn build(ui: &Ui, ctx: &mut ToolContext, edited: &MeshInView, pointer: Pos2) -> 
     );
     let direction = to_mesh.transform_vector3(ctx.projection.forward());
     let settings = json!({ "edge": edge, "point": point, "direction": direction });
-    Some(operate(edited, "mesh.build_face", settings))
-}
-
-/// How far a point is from a line.
-///
-/// # Arguments
-///
-/// * `line` - The ends of the line.
-/// * `point` - The point.
-fn distance(line: [Pos2; 2], point: Pos2) -> f32 {
-    let [a, b] = line;
-    let way = b - a;
-    let along = (point - a).dot(way) / way.length_sq().max(f32::MIN_POSITIVE);
-    point.distance(a + way * along.clamp(0.0, 1.0))
+    Some(edited.operate("mesh.build_face", settings))
 }
 
 /// The visible edges that have one face at most.
@@ -256,7 +271,7 @@ fn distance(line: [Pos2; 2], point: Pos2) -> f32 {
 ///
 /// * `ctx` - What the tool remembers.
 /// * `mesh` - The mesh.
-fn border(ctx: &mut ToolContext, mesh: &Arc<EditMesh>) -> Arc<[u32]> {
+fn border(ctx: &mut ToolContext, mesh: &Arc<EditMesh>) -> Arc<[BorderEdge]> {
     let known = ctx.session.get::<Border>();
     if let Some(known) = known.filter(|known| Arc::ptr_eq(&known.mesh, mesh)) {
         return known.edges.clone();
@@ -265,7 +280,14 @@ fn border(ctx: &mut ToolContext, mesh: &Arc<EditMesh>) -> Arc<[u32]> {
     let hidden = mesh.values::<bool>(Domain::Edge, names::HIDDEN);
     let is_seen = |edge: &u32| hidden.is_none_or(|hidden| !hidden[*edge as usize]);
     let edges = (0..mesh.count(Domain::Edge) as u32).filter(is_seen);
-    let edges = edges.filter(|edge| topology.edge_corners(*edge).len() < 2);
+    let edges = edges.filter_map(|edge| match topology.edge_corners(edge) {
+        [] => Some(BorderEdge { edge, face: None }),
+        [corner] => Some(BorderEdge {
+            edge,
+            face: Some(topology.corner_face(*corner)),
+        }),
+        _ => None,
+    });
     let border = Border {
         mesh: mesh.clone(),
         edges: edges.collect(),
@@ -273,34 +295,4 @@ fn border(ctx: &mut ToolContext, mesh: &Arc<EditMesh>) -> Arc<[u32]> {
     let edges = border.edges.clone();
     ctx.session.insert(border);
     edges
-}
-
-/// An operation on the mesh.
-///
-/// # Arguments
-///
-/// * `edited` - The mesh.
-/// * `kind` - The operation.
-/// * `settings` - Its settings.
-fn operate(edited: &MeshInView, kind: &str, settings: Value) -> Operate {
-    Operate {
-        object: Some(edited.object),
-        kind: kind.to_owned(),
-        settings: ActionSettings(settings),
-        ..Operate::default()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use editor_api::egui::pos2;
-
-    #[test]
-    fn a_line_is_as_far_as_its_closest_point() {
-        let line = [pos2(0.0, 0.0), pos2(10.0, 0.0)];
-        assert_eq!(distance(line, pos2(5.0, 3.0)), 3.0);
-        assert_eq!(distance(line, pos2(13.0, 4.0)), 5.0);
-        assert_eq!(distance([line[0]; 2], pos2(3.0, 4.0)), 5.0);
-    }
 }

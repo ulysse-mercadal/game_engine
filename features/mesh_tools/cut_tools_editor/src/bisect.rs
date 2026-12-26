@@ -1,4 +1,3 @@
-use editor_api::ActionSettings;
 use editor_api::egui::{Key, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
@@ -83,10 +82,5 @@ fn cut(edited: &MeshInView, projection: &Projection, line: [Pos2; 2]) -> Option<
     let normal = (Mat3::from(edited.place.matrix3).transpose() * normal).try_normalize()?;
     let point = edited.place.inverse().transform_point3(from);
     let settings = json!({ "point": point, "normal": normal });
-    Some(Operate {
-        object: Some(edited.object),
-        kind: "mesh.bisect".to_owned(),
-        settings: ActionSettings(settings),
-        ..Operate::default()
-    })
+    Some(edited.operate("mesh.bisect", settings))
 }
