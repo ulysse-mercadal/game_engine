@@ -527,6 +527,7 @@ impl Done {
             mesh: ready.mesh,
             sources: BTreeMap::new(),
             corners: BTreeMap::new(),
+            faces: BTreeMap::new(),
         };
         let mut instances = Vec::with_capacity(ready.parts.len());
         let mut meshes = Vec::with_capacity(ready.parts.len());
@@ -537,6 +538,7 @@ impl Done {
             if !part.corners.is_empty() {
                 let corners = part.corners.into();
                 modified.corners.insert(name.clone(), corners);
+                modified.faces.insert(name.clone(), part.faces.into());
             }
             meshes.push(part.mesh);
             instances.push(MeshInstance {

@@ -2,14 +2,16 @@ use edit_mesh_types::{Domain, EditMesh, names};
 use glam::Vec3;
 use mesh_testing::{ball, grid};
 use sculpt_types::{
-    DabPlace, DrawnSurface, Facing, Footprint, PenUse, Reach, SculptBrush, SculptPlane,
-    SculptStroke, SculptSurface, SculptSymmetry, is_same_sculpture, mask_of, smooth,
+    DabPlace, DrawnSource, DrawnSurface, Facing, Footprint, Mark, PenUse, Reach, SculptBrush,
+    SculptPlane, SculptStroke, SculptSurface, SculptSymmetry, groups_of, is_same_sculpture,
+    mask_of, smooth,
 };
 
 /// Raises the surface.
 const RAISE: SculptBrush = SculptBrush {
     effect: |_, dab| dab.normal * dab.place.radius * dab.strength * dab.share,
-    mask: None,
+    mark: None,
+    reads_groups: false,
     reach: Reach::Below,
     footprint: Footprint::Ball,
     passes: 1,
@@ -321,8 +323,12 @@ fn a_surface_can_go_back_to_what_it_was() {
 fn time() {
     let mesh = grid(1000);
     let mut surface = SculptSurface::new(&mesh);
-    let corners = mesh.parts_to_move(|_| true).remove(0).corners;
-    let drawn = DrawnSurface::new(&surface, &[&corners]);
+    let part = mesh.parts_to_move(|_| true).remove(0);
+    let source = DrawnSource {
+        corners: &part.corners,
+        faces: &part.faces,
+    };
+    let drawn = DrawnSurface::new(&surface, &[source]);
     let flat = SculptBrush {
         builds_up: false,
         ..RAISE
@@ -524,7 +530,7 @@ fn a_locked_axis_does_not_move_and_a_repeated_one_moves_everywhere() {
 
 /// Protects what it touches.
 const PROTECT: SculptBrush = SculptBrush {
-    mask: Some(|_, dab| dab.strength * dab.share),
+    mark: Some(Mark::Mask(|_, dab| dab.strength * dab.share)),
     ..RAISE
 };
 
@@ -605,6 +611,141 @@ fn a_stroke_that_protects_is_taken_back() {
     });
     assert_eq!(back, touched);
     assert!(is_same_sculpture(surface.mesh(), &mesh));
-    surface.tidy_mask();
+    surface.tidy();
     assert_eq!(*surface.mesh(), mesh);
+}
+
+/// Puts faces together.
+const GROUP: SculptBrush = SculptBrush {
+    mark: Some(Mark::Group),
+    ..RAISE
+};
+
+/// The same, in the group that is there.
+const GO_ON: SculptBrush = SculptBrush {
+    strength: -1.0,
+    ..GROUP
+};
+
+#[test]
+fn a_stroke_puts_the_faces_that_it_touches_in_a_group() {
+    let mesh = grid(8);
+    let place = |x: f32| at(Vec3::new(x, 0.0, 4.0), 1.2);
+    let one = sculpt(&mesh, GROUP, &[place(2.0), place(3.0)]);
+    assert_eq!(one.positions(), mesh.positions());
+    let groups = groups_of(&one);
+    for (face, group) in (0..).zip(&groups) {
+        let middle = mesh.face_center(face);
+        let is_near = [2.0, 3.0]
+            .iter()
+            .any(|x| middle.distance(place(*x).center) < 1.2);
+        assert_eq!(*group, i32::from(is_near), "{middle}");
+    }
+    let two = sculpt(&one, GROUP, &[place(6.0)]);
+    assert_eq!(groups_of(&two).iter().max(), Some(&2));
+    let more = groups_of(&sculpt(&two, GO_ON, &[place(3.0), place(5.0)]));
+    assert!(more.iter().filter(|group| **group == 1).count() > groups.iter().sum::<i32>() as usize);
+    let less = groups_of(&sculpt(&one, GO_ON, &[place(6.0), place(3.0)]));
+    assert!(less.iter().sum::<i32>() < groups.iter().sum());
+}
+
+#[test]
+fn a_stroke_that_groups_is_taken_back() {
+    let mesh = ball(24);
+    let mut surface = SculptSurface::new(&mesh);
+    let brush = SculptBrush {
+        symmetry: mirror([true, false, false]),
+        ..GROUP
+    };
+    let mut stroke = SculptStroke::new_with_return(brush);
+    let mut touched = stroke.touch(&mut surface, at(Vec3::X, 0.5));
+    let groups = surface.groups().unwrap();
+    let faces = (0..).zip(groups).filter(|(_, group)| **group > 0);
+    let sides = faces.map(|(face, _)| mesh.face_center(face).x.signum() as i32);
+    assert_eq!(sides.sum::<i32>(), 0);
+    let mut back = stroke.take_back(&mut surface);
+    touched.grouped.sort_unstable();
+    back.grouped.sort_unstable();
+    assert_eq!(touched, back);
+    surface.tidy();
+    assert_eq!(*surface.mesh(), mesh);
+}
+
+#[test]
+fn the_border_of_a_group_knows_its_neighbors() {
+    let mut mesh = grid(4);
+    let is_left = |face: u32| mesh.face_center(face).x < 2.0;
+    let faces = 0..mesh.count(Domain::Face) as u32;
+    let groups = faces.map(|face| i32::from(is_left(face))).collect();
+    mesh.set_values::<i32>(Domain::Face, names::GROUP, groups)
+        .unwrap();
+    let surface = SculptSurface::new(&mesh);
+    for (vertex, place) in (0..).zip(mesh.positions()) {
+        let along = surface.along_groups(vertex);
+        let is_inside = place.z > 0.0 && place.z < 4.0;
+        assert_eq!(along.is_some(), place.x == 2.0 && is_inside, "{place}");
+        assert!(along.is_none_or(|middle| middle.distance(*place) < 1e-6));
+    }
+}
+
+/// Goes to the middle of the border of a group.
+const RELAX: SculptBrush = SculptBrush {
+    effect: |sample, dab| {
+        let way = sample.along_groups.map(|it| it - sample.now.position);
+        way.unwrap_or_default() * dab.strength
+    },
+    reads_groups: true,
+    passes: 4,
+    strength: 0.5,
+    ..RAISE
+};
+
+#[test]
+fn a_border_gets_flat_after_several_passes() {
+    let mut mesh = grid(12);
+    let is_left = |face: u32| mesh.face_center(face).x < 6.0;
+    let groups = (0..mesh.count(Domain::Face) as u32).map(|face| i32::from(is_left(face)));
+    let groups = groups.collect();
+    mesh.set_values::<i32>(Domain::Face, names::GROUP, groups)
+        .unwrap();
+    let away = |place: &Vec3| {
+        if (place.z as u32).is_multiple_of(2) {
+            0.2
+        } else {
+            -0.2
+        }
+    };
+    for place in mesh.positions_mut() {
+        place.x += if place.x == 6.0 { away(place) } else { 0.0 };
+    }
+    let after = sculpt(&mesh, RELAX, &[at(Vec3::new(6.0, 0.0, 6.0), 3.0)]);
+    let middle = after
+        .positions()
+        .iter()
+        .find(|it| it.distance(Vec3::new(6.0, 0.0, 6.0)) < 0.3);
+    assert!((middle.unwrap().x - 6.0).abs() < 0.05, "{middle:?}");
+}
+
+/// The brush is smaller than the face, so that it touches no vertex and no middle.
+#[test]
+fn a_small_brush_puts_the_face_below_it_in_a_group() {
+    let mesh = grid(3);
+    let place = at(Vec3::new(1.3, 0.0, 1.3), 0.1);
+    let one = groups_of(&sculpt(&mesh, GROUP, &[place]));
+    let found: Vec<_> = (0..).zip(&one).filter(|(_, group)| **group > 0).collect();
+    assert_eq!(found.len(), 1);
+    assert!(
+        mesh.face_center(found[0].0)
+            .distance(Vec3::new(1.5, 0.0, 1.5))
+            < 0.1
+    );
+}
+
+#[test]
+fn what_is_protected_stays_in_its_group() {
+    let mut mesh = grid(8);
+    mesh.values_mut::<f32>(Domain::Vertex, names::MASK)
+        .fill(1.0);
+    let place = at(Vec3::new(4.0, 0.0, 4.0), 2.0);
+    assert_eq!(sculpt(&mesh, GROUP, &[place]), mesh);
 }

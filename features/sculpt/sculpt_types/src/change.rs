@@ -1,16 +1,18 @@
-/// The vertices that are drawn in another way after a change of a surface. One can be there several times.
+/// What is drawn in another way after a change of a surface. Each one can be there several times.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SculptChange {
-    /// Those with another place, or another normal.
+    /// The vertices with another place, or another normal.
     pub moved: Vec<u32>,
-    /// Those with another mask.
+    /// The vertices with another mask.
     pub masked: Vec<u32>,
+    /// The faces with another group.
+    pub grouped: Vec<u32>,
 }
 
 impl SculptChange {
     /// Whether all looks the same.
     pub fn is_empty(&self) -> bool {
-        self.moved.is_empty() && self.masked.is_empty()
+        self.moved.is_empty() && self.masked.is_empty() && self.grouped.is_empty()
     }
 
     /// Adds what changed next.
@@ -21,5 +23,6 @@ impl SculptChange {
     pub fn extend(&mut self, next: Self) {
         self.moved.extend(next.moved);
         self.masked.extend(next.masked);
+        self.grouped.extend(next.grouped);
     }
 }

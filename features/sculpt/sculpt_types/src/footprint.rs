@@ -1,5 +1,5 @@
-use crate::dab::Dab;
-use crate::places::Places;
+use crate::dab::{Dab, DabPlace};
+use crate::places::Zone;
 use glam::{Vec2, Vec3};
 
 /// What a brush touches around its center.
@@ -18,22 +18,31 @@ pub enum Footprint {
 }
 
 impl Footprint {
-    /// The vertices that a brush may touch.
+    /// Where a brush may touch something.
     ///
     /// # Arguments
     ///
-    /// * `places` - Where the vertices are.
     /// * `dab` - Where it is.
-    pub(crate) fn find(self, places: &Places, dab: &Dab) -> Vec<u32> {
-        let place = &dab.place;
+    pub(crate) fn zone(self, dab: &Dab) -> Zone {
+        let DabPlace {
+            center,
+            radius,
+            view,
+            ..
+        } = dab.place;
+        let ball = |factor: f32| Zone::Ball {
+            center,
+            radius: radius * factor,
+        };
         match self {
-            Self::Ball => places.within(place.center, place.radius),
-            Self::Wide(factor) => places.within(place.center, place.radius * factor),
-            Self::Square(_) => places.within(place.center, place.radius * 3f32.sqrt()),
-            Self::Circle => places.along_line(
-                [place.center, place.view.normalize_or(dab.normal)],
-                place.radius,
-            ),
+            Self::Ball => ball(1.0),
+            Self::Wide(factor) => ball(factor),
+            Self::Square(_) => ball(3f32.sqrt()),
+            Self::Circle => Zone::Line {
+                point: center,
+                direction: view.normalize_or(dab.normal),
+                radius,
+            },
         }
     }
 

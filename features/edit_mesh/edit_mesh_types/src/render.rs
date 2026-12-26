@@ -123,7 +123,8 @@ impl EditMesh {
 
     /// The same for a mesh whose vertices are about to move. The faces that light does not go over share no
     /// vertex, even if they look the same way for now, and the directions that were chosen are left out.
-    /// Meshes with the same faces have the same vertices in the same order.
+    /// Meshes with the same faces have the same vertices in the same order. They count as already moved, so the
+    /// renderer makes no lighter version of them.
     ///
     /// # Arguments
     ///
@@ -131,7 +132,11 @@ impl EditMesh {
     pub fn parts_to_move(&self, is_drawn: impl Fn(u32) -> bool) -> Vec<MeshPart> {
         let topology = Topology::new(self);
         let (smooth, normals) = self.shape(&topology);
-        self.parts_with(is_drawn, &normals, Some(&smooth))
+        let mut parts = self.parts_with(is_drawn, &normals, Some(&smooth));
+        for part in &mut parts {
+            part.mesh.move_vertices([]);
+        }
+        parts
     }
 
     /// The triangles to draw of some of the faces.
