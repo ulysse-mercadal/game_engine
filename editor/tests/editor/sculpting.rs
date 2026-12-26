@@ -190,7 +190,7 @@ fn a_brush_takes_the_surface_along() {
         .max_by(|a, b| a.length().total_cmp(&b.length()));
     let largest = largest.unwrap();
     assert!(largest.y > 0.05, "{largest}");
-    assert!(moves.iter().any(|it| *it == Vec3::ZERO));
+    assert!(moves.contains(&Vec3::ZERO));
     assert_drawn(&window, object);
 }
 
@@ -250,6 +250,68 @@ fn the_surface_follows_a_change_from_elsewhere() {
     assert_drawn(&window, object);
 }
 
+/// Another object with the same mesh, next to the first one, that gets a mesh of its own.
+#[test]
+fn an_object_that_gets_its_own_mesh_is_sculpted_alone() {
+    let mut session = Session::of(Copy::new(), open_ball().0);
+    let object = session.window.state_mut().selection().main().unwrap();
+    let path = PATH.to_owned();
+    let world = session.window.state_mut().world_mut();
+    let place = Transform::at(Vec3::new(9.0, 40.0, 0.0));
+    let twin = world.spawn((EditableMesh { path }, place)).unwrap();
+    ready(&mut session.window);
+    let before = mesh(&session.window, twin);
+    let own = json!([{ "action": "mesh.make_own", "settings": {} }]);
+    run(&mut session, own);
+    ready(&mut session.window);
+    let window = &mut session.window;
+    stroke(window, Modifiers::NONE, vec2(80.0, 0.0));
+    ready(window);
+    assert_ne!(*mesh(window, object), *before);
+    assert_eq!(*mesh(window, twin), *before);
+    assert_drawn(window, object);
+    assert_drawn(window, twin);
+}
+
+#[test]
+fn the_click_that_ends_a_change_of_size_keeps_the_selection() {
+    let (mut window, object) = open_ball();
+    window.hover_at(CENTER);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::F);
+    window.hover_at(CENTER + vec2(380.0, 0.0));
+    window.run_steps(1);
+    window.drag_at(CENTER + vec2(380.0, 0.0));
+    window.run_steps(1);
+    window.drop_at(CENTER + vec2(380.0, 0.0));
+    window.run_steps(2);
+    assert_eq!(window.state_mut().selection().main(), Some(object));
+}
+
+#[test]
+fn a_click_that_takes_nothing_along_changes_nothing() {
+    let (mut window, object) = open_ball();
+    click(&mut window, "Saisir");
+    let before = mesh(&window, object);
+    for step in 0..4 {
+        let place = CENTER + vec2(13.0, 7.0) * step as f32;
+        draw_in_a_frame(&mut window, &[&[place]]);
+        window.run_steps(2);
+    }
+    assert!(Arc::ptr_eq(&mesh(&window, object), &before));
+}
+
+#[test]
+fn a_stroke_can_start_beside_the_surface() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    let beside = CENTER - vec2(300.0, 0.0);
+    draw_in_a_frame(&mut window, &[&[beside, CENTER, beside]]);
+    window.run_steps(2);
+    assert!(volume(&mesh(&window, object)) > volume(&before));
+    assert_drawn(&window, object);
+}
+
 #[test]
 fn nothing_is_sculpted_out_of_the_workspace() {
     let (mut window, object) = open_ball();
@@ -281,6 +343,8 @@ fn an_ai_sculpts() {
     let refused = json!({ "label": "Non", "actions": stroke("sculpt.nothing") });
     let error = session.refused("run_actions", refused);
     assert!(error.contains("sculpt.grab"), "{error}");
+    let below = json!([{ "action": "sculpt.sculpt", "settings": { "radii": [-1.0] } }]);
+    session.refused("run_actions", json!({ "label": "Non", "actions": below }));
 }
 
 #[test]

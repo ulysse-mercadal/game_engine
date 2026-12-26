@@ -1,17 +1,19 @@
 //! What the user and AIs can do to sculpt.
 
-use crate::sculptor::Sculptor;
 use crate::settings::{BrushSettings, SculptSettings};
 use crate::target::Target;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, ReplaceMesh};
 use editor_api::ui_kit::{tr, tr_with};
-use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook};
-use engine_api::ecs::{Component, Entity};
+use editor_api::{
+    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, Prepared,
+};
+use engine_api::ecs::{Component, Entity, Resource};
+use engine_api::{ResourceMap, Task};
 use glam::Vec3;
 use paint_editor_types::falloffs;
 use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
-use sculpt_types::{DabPlace, SculptStroke, SculptSurface};
+use sculpt_types::{DabPlace, SculptBrush, SculptStroke, SculptSurface};
 use std::sync::Arc;
 
 /// Adds all of them.
@@ -103,7 +105,6 @@ impl Sculpt {
             brush: kind.id.to_owned(),
             strength: Some(settings.strength),
             spacing: Some(settings.spacing),
-            falloff: Some(settings.falloff.clone()).filter(|it| !it.is_empty()),
             mirror_x,
             mirror_y,
             mirror_z,
@@ -127,21 +128,29 @@ impl Sculpt {
         }
     }
 
-    /// The mesh once it is sculpted.
+    /// What it sculpts with.
     ///
     /// # Arguments
     ///
     /// * `ctx` - What runs the action.
-    /// * `target` - What to sculpt.
     /// * `kind` - The brush.
-    fn sculpted(&self, ctx: &ActionContext, target: &Target, kind: &SculptBrushKind) -> EditMesh {
+    fn held(&self, ctx: &ActionContext, kind: &SculptBrushKind) -> SculptBrush {
         let settings = ctx.session.get::<SculptSettings>().cloned();
         let mut settings = settings.unwrap_or_default().of(kind);
         settings.strength = self.strength.unwrap_or(settings.strength);
         settings.spacing = self.spacing.unwrap_or(settings.spacing);
         settings.falloff = self.falloff.clone().unwrap_or(settings.falloff);
         let symmetry = [self.mirror_x, self.mirror_y, self.mirror_z];
-        let brush = settings.held(kind, ctx.extensions, self.is_inverted, symmetry);
+        settings.held(kind, ctx.extensions, self.is_inverted, symmetry)
+    }
+
+    /// The mesh once it is sculpted, which takes a while for a dense one.
+    ///
+    /// # Arguments
+    ///
+    /// * `target` - What to sculpt.
+    /// * `brush` - What to sculpt with.
+    fn sculpted(&self, target: &Target, brush: SculptBrush) -> EditMesh {
         let mut stroke = SculptStroke::new(brush);
         let mut surface = SculptSurface::new(&target.mesh);
         for index in 0..self.points.len() {
@@ -162,6 +171,15 @@ impl Sculpt {
             let known = brushes.iter().map(|brush| brush.id);
             return Err(unknown(&self.brush, &known.collect::<Vec<_>>()));
         };
+        let numbers = self.radii.iter().chain([&self.radius]);
+        if numbers
+            .chain(&self.strength)
+            .any(|it| !(0.0..=f32::MAX).contains(it))
+        {
+            return Err(ActionError::new(tr(
+                "A size or a strength cannot be below zero",
+            )));
+        }
         let shapes = falloffs(ctx.extensions);
         let shapes: Vec<_> = shapes.iter().map(|shape| shape.id).collect();
         let falloff = self.falloff.as_deref();
@@ -180,11 +198,30 @@ impl Action for Sculpt {
         self.target(ctx).map(drop)
     }
 
+    fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
+        let (target, kind) = self.target(ctx).ok()?;
+        if Sculpted::find(ctx.session, self, &target.mesh).is_some() {
+            return None;
+        }
+        let (action, brush) = (self.clone(), self.held(ctx, &kind));
+        Some(ctx.tasks.start(move || -> Prepared {
+            let sculpted = Sculpted {
+                after: Arc::new(action.sculpted(&target, brush)),
+                before: target.mesh,
+                action,
+            };
+            Box::new(move |session| sculpted.give(session))
+        }))
+    }
+
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let (target, kind) = self.target(ctx)?;
-        let sculptor = ctx.session.get::<Sculptor>();
-        let known = sculptor.and_then(|it| it.result(&self, &target.mesh));
-        let mesh = known.unwrap_or_else(|| Arc::new(self.sculpted(ctx, &target, &kind)));
+        let known = Sculpted::find(ctx.session, &self, &target.mesh);
+        Sculpted::forget(ctx.session, &self);
+        let mesh = known.unwrap_or_else(|| {
+            let brush = self.held(ctx, &kind);
+            Arc::new(self.sculpted(&target, brush))
+        });
         if mesh.positions() == target.mesh.positions() {
             return Err(ActionError::new(tr("The brush touches nothing there")));
         }
@@ -194,6 +231,57 @@ impl Action for Sculpt {
         };
         ctx.commands.run(tr("Sculpt"), change);
         Ok(())
+    }
+}
+
+/// What an action does, known before it runs: the user already made the stroke, or it was computed in the background.
+#[derive(Clone)]
+pub struct Sculpted {
+    pub action: Sculpt,
+    pub before: Arc<EditMesh>,
+    pub after: Arc<EditMesh>,
+}
+
+/// Those that the actions did not look for yet. It is in the session.
+#[derive(Resource, Default)]
+#[resource(id = "sculpt.known")]
+pub struct Known(Vec<Sculpted>);
+
+impl Sculpted {
+    /// Keeps it for its action.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - Where the action finds it.
+    pub fn give(self, session: &mut ResourceMap) {
+        let mut known = session.remove::<Known>().unwrap_or_default();
+        known.0.push(self);
+        session.insert(known);
+    }
+
+    /// The mesh once it is sculpted, if it is known.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - Where it was given.
+    /// * `action` - The action.
+    /// * `mesh` - What it changes.
+    fn find(session: &ResourceMap, action: &Sculpt, mesh: &Arc<EditMesh>) -> Option<Arc<EditMesh>> {
+        let is_it = |it: &&Self| Arc::ptr_eq(&it.before, mesh) && it.action == *action;
+        let known = session.get::<Known>()?.0.iter().find(is_it)?;
+        Some(known.after.clone())
+    }
+
+    /// Lets go of what an action does.
+    ///
+    /// # Arguments
+    ///
+    /// * `session` - Where it was given.
+    /// * `action` - The action.
+    fn forget(session: &mut ResourceMap, action: &Sculpt) {
+        let mut known = session.remove::<Known>().unwrap_or_default();
+        known.0.retain(|it| it.action != *action);
+        session.insert(known);
     }
 }
 

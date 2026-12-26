@@ -1,4 +1,4 @@
-use crate::actions::Sculpt;
+use crate::actions::{Sculpt, Sculpted};
 use crate::target::Target;
 use edit_mesh_types::EditMesh;
 use editor_api::WorldView;
@@ -12,12 +12,13 @@ use std::sync::Arc;
 #[derive(Resource, Default)]
 #[resource(id = "sculpt.sculptor")]
 pub struct Sculptor {
-    object: Option<Entity>,
+    /// The object, and the path of its mesh.
+    followed: Option<(Entity, String)>,
     /// `None` until it was prepared in the background.
     clay: Option<Clay>,
     running: Option<Task<Clay>>,
-    /// The strokes of this frame.
-    done: Vec<Done>,
+    /// Whether the surface is the one of the object now.
+    is_ready: bool,
 }
 
 /// A surface that is ready to be sculpted.
@@ -30,13 +31,6 @@ pub struct Clay {
     names: Vec<String>,
 }
 
-/// A stroke that the user made, for its action not to make it again.
-struct Done {
-    action: Sculpt,
-    before: Arc<EditMesh>,
-    after: Arc<EditMesh>,
-}
-
 impl Sculptor {
     /// Follows the mesh of the object that is sculpted. Returns whether the surface is ready, and what to move in what
     /// is drawn.
@@ -46,10 +40,10 @@ impl Sculptor {
     /// * `world` - The scene.
     /// * `target` - What the user sculpts.
     pub fn follow(&mut self, world: WorldView, target: &Target) -> (bool, Option<MoveDrawn>) {
-        self.done.clear();
-        if self.object != Some(target.object) {
+        let followed = Some((target.object, target.path.clone()));
+        if self.followed != followed {
             *self = Self {
-                object: Some(target.object),
+                followed,
                 ..Self::default()
             };
         }
@@ -57,6 +51,7 @@ impl Sculptor {
             self.clay = result.ok();
             self.running = None;
         }
+        self.is_ready = false;
         let Some(look) = world.resource::<MeshInSculpt>().map(|it| it.look.clone()) else {
             return (false, None);
         };
@@ -65,7 +60,8 @@ impl Sculptor {
         if followed.is_none() && self.running.is_none() {
             self.running = Clay::prepare(world, &look, target);
         }
-        (followed.is_some(), followed.flatten())
+        self.is_ready = followed.is_some();
+        (self.is_ready, followed.flatten())
     }
 
     /// The surface as it was found last.
@@ -73,9 +69,9 @@ impl Sculptor {
         self.clay.as_mut()
     }
 
-    /// Whether the surface is being prepared.
+    /// Whether the surface is still being prepared.
     pub fn is_waiting(&self) -> bool {
-        self.object.is_some() && self.clay.is_none()
+        !self.is_ready
     }
 
     /// Forgets the surface, to start again from the mesh of the object. Returns what tells that nobody knows what is
@@ -85,37 +81,23 @@ impl Sculptor {
         MoveDrawn::default()
     }
 
-    /// Ends a stroke: the surface becomes a mesh. Returns whether something changed.
+    /// Ends a stroke: the surface becomes a mesh. Returns it, or `None` if nothing changed.
     ///
     /// # Arguments
     ///
     /// * `action` - What makes the same stroke.
-    pub fn keep(&mut self, action: &Sculpt) -> bool {
-        let Some(clay) = &mut self.clay else {
-            return false;
-        };
+    pub fn keep(&mut self, action: &Sculpt) -> Option<Sculpted> {
+        let clay = self.clay.as_mut()?;
         if clay.surface.mesh().positions() == clay.mesh.positions() {
-            return false;
+            return None;
         }
         let after = Arc::new(clay.surface.mesh().clone());
         let before = std::mem::replace(&mut clay.mesh, after.clone());
-        self.done.push(Done {
+        Some(Sculpted {
             action: action.clone(),
             before,
             after,
-        });
-        true
-    }
-
-    /// The result of an action, if the user just made it with the mouse.
-    ///
-    /// # Arguments
-    ///
-    /// * `action` - The action.
-    /// * `mesh` - What it changes.
-    pub fn result(&self, action: &Sculpt, mesh: &Arc<EditMesh>) -> Option<Arc<EditMesh>> {
-        let is_it = |done: &&Done| Arc::ptr_eq(&done.before, mesh) && done.action == *action;
-        self.done.iter().find(is_it).map(|done| done.after.clone())
+        })
     }
 }
 

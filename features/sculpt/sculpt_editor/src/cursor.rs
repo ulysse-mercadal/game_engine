@@ -9,12 +9,10 @@ use std::f32::consts::TAU;
 const SIDES: u32 = 48;
 
 /// Where the brush is on the surface, in the world.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Cursor {
     pub center: Vec3,
     pub radius: f32,
-    /// Toward the eye.
-    pub view: Vec3,
     /// Where the surface looks.
     pub normal: Vec3,
 }
@@ -44,7 +42,6 @@ impl Cursor {
         Some(Self {
             center,
             radius: projection.length_at(center)? * radius,
-            view: -ray.direction,
             normal: (turn * hit.normal).normalize_or_zero(),
         })
     }
