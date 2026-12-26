@@ -106,6 +106,7 @@ impl RenderNode for SurfaceNode {
             fragment: self.show.entry_point(),
             targets: &[Some(COLOR.into())],
             depth: Some(closest_depth(DEPTH)),
+            is_back_first: false,
         };
         let meshes = MeshPipelines::new(device, &pass);
         self.gpu = Some(GpuObjects { view, meshes });

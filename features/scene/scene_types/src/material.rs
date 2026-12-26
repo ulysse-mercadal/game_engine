@@ -32,8 +32,8 @@ pub enum Transparency {
     None,
     /// Nothing is drawn where the opacity is lower than this.
     Holes(f32),
-    /// What is behind shows through. The passes of the engine draw it as opaque for
-    /// now.
+    /// What is behind shows through. Objects are drawn from the furthest to the closest, so two of them that cross
+    /// each other can look wrong.
     Blended,
 }
 

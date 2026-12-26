@@ -770,6 +770,89 @@ fn what_is_seen_through_a_narrow_gap_is_drawn() {
     });
 }
 
+/// Lets a part of what is behind show through.
+///
+/// # Arguments
+///
+/// * `emission` - The light that it gives.
+/// * `opacity` - How much it hides, from 0 to 1.
+fn glass(emission: Vec3, opacity: f32) -> Material {
+    Material {
+        opacity,
+        transparency: Transparency::Blended,
+        ..glowing(emission)
+    }
+}
+
+/// The furthest object is drawn first, whatever the order in which they were made.
+#[test]
+fn glass_shows_what_is_behind() {
+    with_every_api(|studio| {
+        studio.darken();
+        let camera = studio.camera(Vec3::Z * 5.0);
+        studio.material("red", glass(RED, 0.5));
+        studio.material("green", glass(GREEN, 0.5));
+        studio.material("blue", glowing(Vec3::Z * 0.5));
+        studio.object("cube", "red", Transform::at(Vec3::Z * 1.5));
+        studio.object("cube", "blue", Transform::at(Vec3::Z * -1.5));
+        studio.object("cube", "green", Transform::default());
+        let lost_on_screen = 0.04;
+        let light = |color: u8| (f32::from(color) / 255.0).powf(2.2) + lost_on_screen;
+        let seen = Vec3::from(studio.center().map(light));
+        let expected = Vec3::new(0.25, 0.125, 0.125);
+        assert!(seen.distance(expected) < 0.01, "{seen}");
+        let place = studio.engine.world_mut().get_mut::<Transform>(camera);
+        *place.unwrap() = Transform::at(Vec3::Z * -5.0).looking_at(Vec3::ZERO);
+        let [r, g, b] = studio.center();
+        assert!(r == 0 && g == 0 && b > 150, "{r} {g} {b}");
+    });
+}
+
+/// Both sides are seen: the back through the front.
+#[test]
+fn the_back_of_glass_shows_through_its_front() {
+    with_every_api(|studio| {
+        studio.darken();
+        studio.camera(Vec3::Z * 5.0);
+        studio.object("cube", "glass", Transform::default());
+        let [one, both] = [false, true].map(|double_sided| {
+            let material = Material {
+                double_sided,
+                ..glass(RED, 0.5)
+            };
+            studio.material("glass", material);
+            f32::from(studio.center()[0]).powf(2.2)
+        });
+        assert!((both / one - 1.5).abs() < 0.1, "{one} {both}");
+    });
+}
+
+#[test]
+fn glass_has_a_light_shadow() {
+    with_every_api(|studio| {
+        let cube = shaded_floor(studio);
+        studio.sun(Vec3::new(-1.0, -1.0, 0.0), 1.0);
+        let world = studio.engine.world_mut();
+        let mut object = world.get_mut::<MeshInstance>(cube).unwrap();
+        object.material = "glass".to_owned();
+        let mut light = |opacity| {
+            studio.material("glass", glass(Vec3::ZERO, opacity));
+            let image = studio.render();
+            let [x, y] = CENTER.map(|it| it as usize);
+            let rows = (y..y + 3).map(|row| row * SIZE[0] as usize + x);
+            let pixels = rows.flat_map(|start| &image[start - 5..start + 5]);
+            let pixels: Vec<_> = pixels.map(|pixel| f32::from(pixel[0])).collect();
+            let average = pixels.iter().sum::<f32>() / pixels.len() as f32;
+            let is_smooth = pixels.iter().all(|pixel| (pixel - average).abs() < 16.0);
+            assert!(is_smooth, "{opacity} {pixels:?}");
+            average
+        };
+        let shades = [0.0, 0.25, 0.5, 0.75, 1.0].map(&mut light);
+        let is_darker = shades.is_sorted_by(|a, b| a > &(b + 10.0));
+        assert!(is_darker && shades[4] == 0.0, "{shades:?}");
+    });
+}
+
 #[test]
 fn nothing_is_hidden_behind_holes() {
     with_every_api(|studio| {
