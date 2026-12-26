@@ -205,12 +205,10 @@ without its modifiers, and without the pose of its bones.
 | Ctrl while sculpting | Do the opposite, such as dig instead of raise |
 | Shift while sculpting | Smooth |
 | Escape while sculpting | Take the stroke back |
-| Ctrl+I | Protect what is free, and free what is protected |
-| Alt+M | Release everything |
 | Alt and the left button, middle or right button | Turn around the model, or slide the image |
 
-There are 31 brushes, in four families: those that add volume, those that smooth and flatten, those that pull, and
-those that protect.
+There are 33 brushes, in four families: those that add volume, those that smooth and flatten, those that pull, and
+those that protect or group.
 Each one remembers its own settings, but they share their size unless the user wants another one for each. A size is
 in points of the screen or in meters of the scene.
 
@@ -226,9 +224,25 @@ An image of the project can be the texture of a brush: what is dark is weaker. I
 screen or on the object. The brush that draws can also go where the colors say, for a relief with overhangs.
 
 A mask protects vertices from the brushes, in part or fully, and the view shows them darker. Its own brush paints it,
-and smooths it with Shift. The menu and the tab `Mask` change all of it: they invert it, soften it, make it larger, or
-make one from the hollows, the borders or at random. The mask stays with the mesh. A plugin adds a change with the
-extension point `MaskChanges`.
+and smooths it with Shift.
+
+A face group is a part of the mesh that has a color, and it changes nothing to the shape. A stroke of its brush makes a
+new group, or goes on with the one where it starts if Ctrl is held. The groups can also come from the mask, from what is
+selected, or from what separates the faces: seams, creases, materials, or the way they look. A group can be put away, so
+that the brushes and the mouse go through it.
+
+The menus over the view and the tab `Mask` change the whole mesh at once:
+
+| Key | Command |
+| --- | --- |
+| Ctrl+I, Alt+M | Invert the mask, or remove it |
+| Ctrl+W, Ctrl+Alt+W | Grow or shrink the group below the mouse |
+| H, Shift+H | Hide the group below the mouse, or the others |
+| Alt+H | Show everything |
+| Page Up, Page Down | Show more, or less |
+
+All of it stays with the mesh. A plugin adds a command with the extension point `SculptCommands`, and the ones that come
+with the editor are in `sculpt_commands_editor`.
 
 A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
 vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.

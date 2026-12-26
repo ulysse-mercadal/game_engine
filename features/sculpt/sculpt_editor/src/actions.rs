@@ -54,7 +54,7 @@ pub struct Sculpt {
     /// `inflate`, `blob`, `crease`, `soft_crease`. These flatten: `smooth`, `sharpen`, `flatten`, `scrape`, `fill`,
     /// `two_planes`, `plateau`, `trim`. These pull: `grab`, `grab_flat`, `grab_silhouette`, `grab_elastic`, `snake`,
     /// `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pinch`. These protect from the others: `mask`,
-    /// `smooth_mask`. They all start with `sculpt.`. Other plugins can add
+    /// `smooth_mask`. These put faces together: `group`, `relax_groups`. They all start with `sculpt.`. Other plugins can add
     /// more.
     pub brush: String,
     /// Where the brush goes, in the world, in order. A brush that takes the surface along holds what is around the
@@ -366,7 +366,7 @@ impl Sculpt {
 impl Action for Sculpt {
     fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
         let (target, kind) = self.target(ctx)?;
-        if self.symmetry.locked == [true; 3] && kind.mask.is_none() {
+        if self.symmetry.locked == [true; 3] && kind.mark.is_none() {
             return Err(ActionError::new(tr("Every axis is locked")));
         }
         self.held(ctx, &kind, &target.space).map(drop)
