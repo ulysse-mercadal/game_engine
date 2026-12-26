@@ -137,7 +137,7 @@ impl BrushSettings {
         let falloff = self.falloff(extensions);
         SculptBrush {
             effect: kind.effect,
-            mask: kind.mask,
+            mark: kind.mark,
             reach: kind.reach,
             footprint: match kind.footprint {
                 Footprint::Ball if self.is_circle => Footprint::Circle,
@@ -145,6 +145,7 @@ impl BrushSettings {
             },
             passes: kind.passes,
             reads_start: kind.reads_start,
+            reads_groups: kind.reads_groups,
             builds_up: self.builds_up || !kind.can_build_up,
             pen: self.pen,
             hardness: self.hardness,

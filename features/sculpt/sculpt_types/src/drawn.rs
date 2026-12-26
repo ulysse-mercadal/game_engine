@@ -15,6 +15,25 @@ pub struct DrawnSurface {
     ends: Vec<u32>,
     /// The number of the smooth part of each corner, see [`smooth_parts`](edit_mesh_types::EditMesh::smooth_parts).
     smooth: Vec<u32>,
+    /// What is drawn for each face. Empty for those that are hidden.
+    triangles: Vec<Triangles>,
+}
+
+/// What a mesh that is drawn comes from, see [`MeshPart`](edit_mesh_types::MeshPart).
+#[derive(Clone, Copy, Debug)]
+pub struct DrawnSource<'a> {
+    /// A corner of the surface for each vertex.
+    pub corners: &'a [u32],
+    /// The face of the surface for each triangle. Those of the same face follow each other.
+    pub faces: &'a [u32],
+}
+
+/// The triangles of a face in a mesh that is drawn.
+#[derive(Clone, Copy, Debug, Default)]
+struct Triangles {
+    part: u32,
+    start: u32,
+    count: u32,
 }
 
 /// A vertex of a mesh that is drawn.
@@ -32,11 +51,11 @@ impl DrawnSurface {
     /// # Arguments
     ///
     /// * `surface` - The surface, with the same faces as when these meshes were made.
-    /// * `parts` - For each mesh, the [corner](edit_mesh_types::MeshPart::corners) of each vertex.
-    pub fn new(surface: &SculptSurface, parts: &[&[u32]]) -> Self {
+    /// * `parts` - What each mesh comes from.
+    pub fn new(surface: &SculptSurface, parts: &[DrawnSource]) -> Self {
         let mesh = surface.mesh();
-        let found = (0..).zip(parts).flat_map(|(part, corners)| {
-            let corners = (0..).zip(*corners);
+        let found = (0..).zip(parts).flat_map(|(part, source)| {
+            let corners = (0..).zip(source.corners);
             corners.map(move |(index, corner)| {
                 let corner = *corner;
                 let drawn = Drawn {
@@ -63,6 +82,7 @@ impl DrawnSurface {
             drawn: found.into_iter().map(|(_, drawn)| drawn).collect(),
             ends,
             smooth: mesh.smooth_parts(surface.topology()),
+            triangles: triangles_of(mesh.count(Domain::Face), parts),
         }
     }
 
@@ -122,6 +142,48 @@ impl DrawnSurface {
         parts
     }
 
+    /// A value for each triangle of each mesh, in the order that they were given in.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - The one of a face.
+    pub fn of_faces<T: Copy + Default>(&self, value: impl Fn(u32) -> T) -> Vec<Vec<T>> {
+        let mut parts = vec![Vec::new(); self.parts];
+        for (face, triangles) in (0..).zip(&self.triangles) {
+            let values: &mut Vec<T> = match parts.get_mut(triangles.part as usize) {
+                Some(values) if triangles.count > 0 => values,
+                _ => continue,
+            };
+            let end = (triangles.start + triangles.count) as usize;
+            values.resize(values.len().max(end), T::default());
+            values[triangles.start as usize..end].fill(value(face));
+        }
+        parts
+    }
+
+    /// What to change in the values of each mesh, as each triangle with its new value.
+    ///
+    /// # Arguments
+    ///
+    /// * `faces` - The faces that changed.
+    /// * `value` - The new value of a face.
+    pub fn of_changed_faces<T: Copy>(
+        &self,
+        faces: &[u32],
+        value: impl Fn(u32) -> T,
+    ) -> Vec<Vec<(u32, T)>> {
+        let mut parts = vec![Vec::new(); self.parts];
+        for face in faces {
+            let triangles = self.triangles[*face as usize];
+            let all = triangles.start..triangles.start + triangles.count;
+            if !all.is_empty() {
+                let value = value(*face);
+                parts[triangles.part as usize].extend(all.map(|triangle| (triangle, value)));
+            }
+        }
+        parts
+    }
+
     /// What is drawn for a vertex.
     ///
     /// # Arguments
@@ -150,4 +212,24 @@ impl DrawnSurface {
             .corners_normal(corners)
             .normalize_or(surface.face_normal(face))
     }
+}
+
+/// Where the triangles of each face are.
+///
+/// # Arguments
+///
+/// * `count` - How many faces the surface has.
+/// * `parts` - What each mesh comes from.
+fn triangles_of(count: usize, parts: &[DrawnSource]) -> Vec<Triangles> {
+    let mut found = vec![Triangles::default(); count];
+    for (part, source) in (0..).zip(parts) {
+        for (triangle, face) in (0..).zip(source.faces) {
+            let triangles = &mut found[*face as usize];
+            if triangles.count == 0 {
+                (triangles.part, triangles.start) = (part, triangle);
+            }
+            triangles.count += 1;
+        }
+    }
+    found
 }

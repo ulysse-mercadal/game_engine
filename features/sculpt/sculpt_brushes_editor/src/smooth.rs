@@ -39,7 +39,6 @@ pub const ALL: [SculptBrushKind; 8] = [
         effect: smooth,
         plane_use: PlaneUse::Nothing,
         passes: 4,
-        is_quick: true,
         ..BASE
     },
     SculptBrushKind {

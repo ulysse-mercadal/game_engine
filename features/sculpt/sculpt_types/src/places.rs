@@ -75,45 +75,93 @@ impl Bounds {
     }
 }
 
-impl Places<'_> {
-    /// The vertices in a ball.
+/// Where a brush may touch something.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Zone {
+    Ball {
+        center: Vec3,
+        radius: f32,
+    },
+    /// What is around a line without an end.
+    Line {
+        /// A point of the line.
+        point: Vec3,
+        /// The way of the line, with a length of 1.
+        direction: Vec3,
+        radius: f32,
+    },
+}
+
+impl Zone {
+    /// Whether some points of a box can be there.
     ///
     /// # Arguments
     ///
-    /// * `center` - The middle of the ball.
-    /// * `radius` - Its radius.
-    pub fn within(&self, center: Vec3, radius: f32) -> Vec<u32> {
-        let is_in = |position: Vec3| position.distance_squared(center) <= radius * radius;
-        self.find(|bounds| bounds.touches(center, radius), is_in)
+    /// * `bounds` - The box.
+    fn touches(&self, bounds: &Bounds) -> bool {
+        match *self {
+            Self::Ball { center, radius } => bounds.touches(center, radius),
+            Self::Line {
+                point,
+                direction,
+                radius,
+            } => bounds.is_around([point, direction], radius),
+        }
     }
 
-    /// The vertices around a line without an end.
+    /// Whether a point is there.
     ///
     /// # Arguments
     ///
-    /// * `line` - A point of the line, then its direction, with a length of 1.
-    /// * `radius` - How far from the line to look.
-    pub fn along_line(&self, line: [Vec3; 2], radius: f32) -> Vec<u32> {
-        let [point, direction] = line;
-        let is_in = |position: Vec3| {
-            let offset = position - point;
-            (offset - direction * offset.dot(direction)).length_squared() <= radius * radius
-        };
-        self.find(|bounds| bounds.is_around(line, radius), is_in)
+    /// * `place` - The point.
+    fn has(&self, place: Vec3) -> bool {
+        match *self {
+            Self::Ball { center, radius } => place.distance_squared(center) <= radius * radius,
+            Self::Line {
+                point,
+                direction,
+                radius,
+            } => {
+                let offset = place - point;
+                let along = direction * offset.dot(direction);
+                (offset - along).length_squared() <= radius * radius
+            }
+        }
     }
+}
 
-    /// The vertices of some pieces that are at some places.
+impl<'a> Places<'a> {
+    /// The vertices of a zone.
     ///
     /// # Arguments
     ///
-    /// * `is_near` - Whether some vertices of a box can be there.
-    /// * `is_in` - Whether a place is one of these.
-    fn find(&self, is_near: impl Fn(&Bounds) -> bool, is_in: impl Fn(Vec3) -> bool) -> Vec<u32> {
-        let pieces = self.pieces.iter().zip(self.bounds);
-        let near = pieces.filter(|(_, bounds)| is_near(bounds));
-        let vertices = near.flat_map(|(piece, _)| piece.own_vertices()).copied();
+    /// * `zone` - The zone.
+    pub fn vertices(&self, zone: Zone) -> Vec<u32> {
+        let vertices = self.pieces_in(zone).flat_map(Piece::own_vertices);
+        let vertices = vertices.copied();
         vertices
-            .filter(|vertex| is_in(self.positions[*vertex as usize]))
+            .filter(|vertex| zone.has(self.positions[*vertex as usize]))
             .collect()
+    }
+
+    /// The faces that may be in a zone, with some around it.
+    ///
+    /// # Arguments
+    ///
+    /// * `zone` - The zone.
+    pub fn faces(&self, zone: Zone) -> Vec<u32> {
+        let faces = self.pieces_in(zone).flat_map(|piece| &piece.faces);
+        faces.copied().collect()
+    }
+
+    /// The pieces that may be in a zone.
+    ///
+    /// # Arguments
+    ///
+    /// * `zone` - The zone.
+    fn pieces_in(&self, zone: Zone) -> impl Iterator<Item = &'a Piece> {
+        let pieces = self.pieces.iter().zip(self.bounds);
+        let near = pieces.filter(move |(_, bounds)| zone.touches(bounds));
+        near.map(|(piece, _)| piece)
     }
 }

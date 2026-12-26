@@ -1,4 +1,4 @@
-//! Draws the mask of a cube with every graphics API of the machine.
+//! Draws the mask and the groups of a cube with every graphics API of the machine.
 
 use edit_mesh_types::{EditableMesh, ReplaceMesh};
 use engine::Engine;
@@ -9,13 +9,14 @@ use mesh_testing::cube;
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
 use scene_types::{Camera, DrawnMeshes, Mesh, Transform};
-use sculpt_types::{DrawnMask, ShownMask};
+use sculpt_types::{DrawnValues, ShownGroups, ShownMask};
 use std::sync::Arc;
 use std::time::Duration;
 
 const SIZE: [u32; 2] = [200, 200];
 const BELOW: &str = include_str!("../../../debug_view/debug_view_editor/src/unlit.json");
 const MASK: &str = include_str!("../../sculpt_editor/src/mask.json");
+const GROUPS: &str = include_str!("../../sculpt_editor/src/groups.json");
 
 /// A cube in front of the camera.
 struct Studio {
@@ -52,8 +53,10 @@ impl Studio {
         };
         let object = world.spawn((source, Transform::default())).unwrap();
         let mut pipeline = Pipeline::from_text(BELOW).expect("the pipeline is valid");
-        let mask = Pipeline::from_text(MASK).expect("the overlay is valid");
-        pipeline.add_overlay("mask", &mask).unwrap();
+        for (name, overlay) in [("groups", GROUPS), ("mask", MASK)] {
+            let overlay = Pipeline::from_text(overlay).expect("the overlay is valid");
+            pipeline.add_overlay(name, &overlay).unwrap();
+        }
         let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
         let loaded = renderer.load(pipeline, engine.world(), &ShaderFolder::new("."), SIZE);
         loaded.expect("the pipeline works");
@@ -69,23 +72,29 @@ impl Studio {
         }
     }
 
+    /// The name of the mesh that is drawn, with the mesh.
+    fn mesh(&self) -> (String, Mesh) {
+        let world = self.engine.world();
+        let drawn = world.get::<DrawnMeshes>(self.object).unwrap();
+        let name = drawn.0[0].mesh.clone();
+        let assets = world.resource::<Assets>().unwrap();
+        let mesh = assets.get::<Mesh>(&name).unwrap().clone();
+        (name, mesh)
+    }
+
     /// The mask of the vertices that are drawn.
     ///
     /// # Arguments
     ///
     /// * `value` - Gives the one of a vertex, from its height.
-    fn mask(&self, value: impl Fn(f32) -> f32) -> DrawnMask {
-        let world = self.engine.world();
-        let drawn = world.get::<DrawnMeshes>(self.object).unwrap();
-        let name = drawn.0[0].mesh.clone();
-        let assets = world.resource::<Assets>().unwrap();
-        let mesh = assets.get::<Mesh>(&name).unwrap();
+    fn mask(&self, value: impl Fn(f32) -> f32) -> DrawnValues<f32> {
+        let (name, mesh) = self.mesh();
         let heights = mesh.vertices().iter().map(|it| it.position[1]);
         let values: Vec<_> = heights.map(value).collect();
-        DrawnMask::new(name, &values)
+        DrawnValues::new(name, &values)
     }
 
-    /// Draws a frame, and returns the colors in the middle of some of its lines.
+    /// Draws a frame with a mask, see [`frame`](Self::frame).
     ///
     /// # Arguments
     ///
@@ -93,7 +102,7 @@ impl Studio {
     /// * `lines` - From the top.
     fn draw<const N: usize>(
         &mut self,
-        mask: Option<&DrawnMask>,
+        mask: Option<&DrawnValues<f32>>,
         lines: [usize; N],
     ) -> [[u8; 3]; N] {
         let settings = &mut self.renderer.settings;
@@ -104,6 +113,15 @@ impl Studio {
             }),
             None => _ = settings.remove::<ShownMask>(),
         }
+        self.frame(lines)
+    }
+
+    /// Draws a frame, and returns the colors in the middle of some of its lines.
+    ///
+    /// # Arguments
+    ///
+    /// * `lines` - From the top.
+    fn frame<const N: usize>(&mut self, lines: [usize; N]) -> [[u8; 3]; N] {
         self.renderer.render(self.engine.world(), SIZE).unwrap();
         let image = self.renderer.image().unwrap();
         let image = self.gpu.read(&image.texture).unwrap();
@@ -145,9 +163,40 @@ fn a_mask_of_another_size_is_not_drawn() {
         let without = studio.draw(None, lines);
         let whole = studio.mask(|_| 1.0);
         for count in [0, 2, whole.count() + 1] {
-            let other = DrawnMask::new(whole.name.clone(), &vec![1.0; count]);
+            let other = DrawnValues::new(whole.name.clone(), &vec![1.0; count]);
             assert_eq!(studio.draw(Some(&other), lines), without);
         }
         assert_ne!(studio.draw(Some(&whole), lines), without);
+    }
+}
+
+#[test]
+fn each_triangle_has_the_color_of_its_group() {
+    for gpu in render_testing::all() {
+        let mut studio = Studio::new(gpu);
+        let lines = [2, 72, 128];
+        let without = studio.frame(lines);
+        let (name, mesh) = studio.mesh();
+        let count = mesh.indices().len() / 3;
+        let colors = [[255, 0, 0, 255], [0, 255, 0, 255]];
+        let mut groups = DrawnValues::new(name, &vec![colors[0]; count]);
+        let mut show = |groups: &DrawnValues<[u8; 4]>| {
+            studio.renderer.settings.insert(ShownGroups {
+                object: studio.object,
+                meshes: Arc::new(vec![groups.clone()]),
+            });
+            studio.frame(lines)
+        };
+        let [outside, red, low] = show(&groups);
+        assert_eq!(outside, without[0]);
+        assert_eq!([red, low], [[255, 0, 0]; 2]);
+        let all: Vec<_> = (0..count as u32).map(|index| (index, colors[1])).collect();
+        groups.change(&all[1..]);
+        let mixed = show(&groups);
+        groups.change(&all);
+        assert_eq!(show(&groups)[1..], [[0, 255, 0]; 2]);
+        assert!(mixed[1..].contains(&[0, 255, 0]));
+        let short = DrawnValues::new(groups.name.clone(), &[colors[0]]);
+        assert_eq!(show(&short), without);
     }
 }

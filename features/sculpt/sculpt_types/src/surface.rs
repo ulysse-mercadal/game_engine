@@ -1,9 +1,11 @@
 use crate::SculptChange;
 use crate::dab::VertexShape;
 use crate::marks::Marks;
+use crate::nearby::distance_to_triangle;
 use crate::pieces::{Piece, cut};
-use crate::places::{Bounds, Places};
-use edit_mesh_types::{Domain, EditMesh, Topology, names};
+use crate::places::{Bounds, Places, Zone};
+use crate::sculpture::neighbors;
+use edit_mesh_types::{AttributeValue, Domain, EditMesh, Topology, names};
 use glam::Vec3;
 use mesh_tools_types::{Ray, in_parallel};
 use std::ops::Range;
@@ -52,11 +54,21 @@ impl SculptSurface {
     ///
     /// * `mesh` - The mesh.
     pub fn new(mesh: &EditMesh) -> Self {
+        Self::with_topology(mesh, Arc::new(Topology::new(mesh)))
+    }
+
+    /// The same, for a mesh whose elements are around each other as in one that was already prepared.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `topology` - What is around each element.
+    pub fn with_topology(mesh: &EditMesh, topology: Arc<Topology>) -> Self {
         let [vertices, faces] = [Domain::Vertex, Domain::Face].map(|domain| mesh.count(domain));
         let (pieces, piece_of_face) = cut(mesh);
         let mut surface = Self {
             mesh: mesh.clone(),
-            topology: Arc::new(Topology::new(mesh)),
+            topology,
             face_normals: in_parallel(faces, |face| mesh.face_normal(face as u32)),
             normals: Vec::new(),
             seen_vertices: Marks::new(vertices),
@@ -113,11 +125,7 @@ impl SculptSurface {
     ///
     /// * `vertex` - The vertex.
     pub fn neighbors(&self, vertex: u32) -> impl Iterator<Item = u32> + '_ {
-        let edges = self.topology.vertex_edges(vertex).iter();
-        edges.map(move |edge| {
-            let [a, b] = self.mesh.edges()[*edge as usize];
-            if a == vertex { b } else { a }
-        })
+        neighbors(&self.mesh, &self.topology, vertex)
     }
 
     /// The surface at a vertex.
@@ -159,11 +167,68 @@ impl SculptSurface {
         }
     }
 
-    /// Forgets the mask if all the vertices are free.
-    pub fn tidy_mask(&mut self) {
+    /// The group of each face, or 0 for none. `None` if no face is in a group.
+    pub fn groups(&self) -> Option<&[i32]> {
+        self.mesh.values(Domain::Face, names::GROUP)
+    }
+
+    /// Puts faces in groups.
+    ///
+    /// # Arguments
+    ///
+    /// * `changes` - The faces, each one with its new group.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have one of the faces.
+    pub fn set_groups(&mut self, changes: &[(u32, i32)]) {
+        if changes.is_empty() {
+            return;
+        }
+        let groups = self.mesh.values_mut::<i32>(Domain::Face, names::GROUP);
+        for (face, group) in changes {
+            groups[*face as usize] = *group;
+        }
+    }
+
+    /// The middle of the neighbors of a vertex along the border between groups. `None` if the vertex is not on it, or if
+    /// it is on the border of the mesh too, that keeps its shape.
+    ///
+    /// # Arguments
+    ///
+    /// * `vertex` - The vertex.
+    pub fn along_groups(&self, vertex: u32) -> Option<Vec3> {
+        let groups = self.groups()?;
+        let edges = self.topology.vertex_edges(vertex).iter();
+        if edges
+            .clone()
+            .any(|edge| self.topology.edge_faces(*edge).count() == 1)
+        {
+            return None;
+        }
+        let on_border = edges.filter(|edge| {
+            let mut faces = self.topology.edge_faces(**edge);
+            let first = faces.next().map(|face| groups[face as usize]);
+            faces.any(|face| Some(groups[face as usize]) != first)
+        });
+        let (mut sum, mut count) = (Vec3::ZERO, 0.0);
+        for edge in on_border {
+            let [a, b] = self.mesh.edges()[*edge as usize];
+            sum += self.position(if a == vertex { b } else { a });
+            count += 1.0;
+        }
+        (count > 0.0).then(|| sum / count)
+    }
+
+    /// Forgets the mask if all the vertices are free, and the groups if no face is in one.
+    pub fn tidy(&mut self) {
         let mask = self.mask();
         if mask.is_some_and(|mask| mask.iter().all(|value| *value == 0.0)) {
             self.mesh.remove_values(Domain::Vertex, names::MASK);
+        }
+        let groups = self.groups();
+        if groups.is_some_and(|groups| groups.iter().all(|group| *group == 0)) {
+            self.mesh.remove_values(Domain::Face, names::GROUP);
         }
     }
 
@@ -212,29 +277,43 @@ impl SculptSurface {
         let moves: Vec<_> = moves.map(|(vertex, place)| (vertex, *place)).collect();
         SculptChange {
             moved: self.move_vertices(&moves),
-            masked: self.take_mask(mesh),
+            masked: self.take::<f32>(mesh, Domain::Vertex, names::MASK),
+            grouped: self.take::<i32>(mesh, Domain::Face, names::GROUP),
         }
     }
 
-    /// Takes the mask of another version of the same mesh. Returns the vertices that have another one now.
+    /// Takes values of another version of the same mesh. Returns the elements that have another one now. Those without a
+    /// value have the default one.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The other version.
-    fn take_mask(&mut self, mesh: &EditMesh) -> Vec<u32> {
-        let new = mesh.values::<f32>(Domain::Vertex, names::MASK);
-        let value = |mask: Option<&[f32]>, vertex: u32| mask.map_or(0.0, |it| it[vertex as usize]);
-        let old = self.mask();
+    /// * `domain` - What has the values.
+    /// * `name` - The one of the values.
+    fn take<T: AttributeValue + PartialEq>(
+        &mut self,
+        mesh: &EditMesh,
+        domain: Domain,
+        name: &str,
+    ) -> Vec<u32> {
+        let new = mesh.values::<T>(domain, name);
+        let old = self.mesh.values::<T>(domain, name);
         if old.is_none() && new.is_none() {
             return Vec::new();
         }
-        let vertices = 0..mesh.count(Domain::Vertex) as u32;
-        let changed = vertices.filter(|vertex| value(old, *vertex) != value(new, *vertex));
+        let value =
+            |all: Option<&[T]>, index: u32| all.map_or(T::default(), |all| all[index as usize]);
+        let elements = 0..mesh.count(domain) as u32;
+        let changed = elements.filter(|index| value(old, *index) != value(new, *index));
         let changed: Vec<_> = changed.collect();
-        let values: Vec<_> = changed.iter().map(|it| (*it, value(new, *it))).collect();
         match new {
-            Some(_) => self.set_mask(&values),
-            None => _ = self.mesh.remove_values(Domain::Vertex, names::MASK),
+            Some(new) => {
+                let own = self.mesh.values_mut::<T>(domain, name);
+                changed
+                    .iter()
+                    .for_each(|index| own[*index as usize] = new[*index as usize]);
+            }
+            None => _ = self.mesh.remove_values(domain, name),
         }
         changed
     }
@@ -289,7 +368,7 @@ impl SculptSurface {
     /// * `center` - The middle of the ball.
     /// * `radius` - Its radius.
     pub fn within(&self, center: Vec3, radius: f32) -> Vec<u32> {
-        self.places().within(center, radius)
+        self.places().vertices(Zone::Ball { center, radius })
     }
 
     /// The closest vertex to a point. `None` if there is none that close.
@@ -304,6 +383,37 @@ impl SculptSurface {
         vertices.min_by(|a, b| distance(a).total_cmp(&distance(b)).then(a.cmp(b)))
     }
 
+    /// The closest visible face to a point. `None` if there is none that close.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    /// * `radius` - How far to look.
+    pub fn nearest_face(&self, point: Vec3, radius: f32) -> Option<u32> {
+        let center = point;
+        let faces = self.places().faces(Zone::Ball { center, radius });
+        let distances = compute(&faces, |face| self.distance_from(point, face));
+        let near = distances.into_iter().zip(faces);
+        let near = near.filter(|(distance, _)| *distance <= radius);
+        let nearest = near.min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        nearest.map(|(_, face)| face)
+    }
+
+    /// How far a face is from a point.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - The point.
+    /// * `face` - The face.
+    fn distance_from(&self, point: Vec3, face: u32) -> f32 {
+        let corners = self.mesh.face(face).vertices();
+        let corners: Vec<_> = corners.map(|vertex| self.position(vertex)).collect();
+        let triangles = self.mesh.face_triangles(face).into_iter();
+        let distances =
+            triangles.map(|triangle| distance_to_triangle(point, triangle.map(|it| corners[it])));
+        distances.fold(f32::INFINITY, f32::min)
+    }
+
     /// The vertices around a line without an end. Those that no visible face uses are left out.
     ///
     /// # Arguments
@@ -311,7 +421,12 @@ impl SculptSurface {
     /// * `line` - A point of the line, then its direction, with a length of 1.
     /// * `radius` - How far from the line to look.
     pub fn along_line(&self, line: [Vec3; 2], radius: f32) -> Vec<u32> {
-        self.places().along_line(line, radius)
+        let [point, direction] = line;
+        self.places().vertices(Zone::Line {
+            point,
+            direction,
+            radius,
+        })
     }
 
     /// The lowest and the highest corner of a box around the visible faces.

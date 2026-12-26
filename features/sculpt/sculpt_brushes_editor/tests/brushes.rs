@@ -35,7 +35,8 @@ fn held(kind: &SculptBrushKind, strength: f32) -> SculptBrush {
     }
     SculptBrush {
         effect: kind.effect,
-        mask: kind.mask,
+        mark: kind.mark,
+        reads_groups: kind.reads_groups,
         reach: kind.reach,
         footprint: kind.footprint,
         passes: kind.passes,
@@ -142,7 +143,7 @@ fn mirror(axes: [bool; 3]) -> SculptSymmetry {
 #[test]
 fn every_brush_changes_what_it_touches_and_nothing_else() {
     let mesh = ground(0.6);
-    for kind in brushes().filter(|kind| kind.mask.is_none()) {
+    for kind in brushes().filter(|kind| kind.mark.is_none() && !kind.reads_groups) {
         let ways = if kind.ways.is_some() { 2 } else { 1 };
         for strength in [1.0, -1.0].into_iter().take(ways) {
             let moves = moves(&mesh, &stroke(&mesh, held(&kind, strength)));
@@ -163,7 +164,7 @@ fn every_brush_changes_what_it_touches_and_nothing_else() {
 #[test]
 fn every_brush_has_a_symmetry() {
     let mesh = grid_around(24);
-    for kind in brushes().filter(|kind| kind.mask.is_none()) {
+    for kind in brushes().filter(|kind| kind.mark.is_none() && !kind.reads_groups) {
         let brush = SculptBrush {
             symmetry: mirror([true, false, false]),
             ..held(&kind, 0.5)
