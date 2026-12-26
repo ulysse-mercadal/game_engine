@@ -6,7 +6,7 @@ use crate::area::{Area, Mode, draw_circle, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls, pressed_at};
 use crate::lists::elements_menu;
-use crate::menus::{Line, entries, menus_at_pointer, shortcuts};
+use crate::menus::{self as lists, Line, entries, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
 use crate::own_tool::OwnTool;
@@ -18,7 +18,7 @@ use editor_api::egui::{Key, Modifiers, PointerButton, Popup, Pos2, Ui};
 use editor_api::ui_kit::{context_menu, is_pressed_on};
 use mesh_tools_types::{Selection, active};
 use modeling_editor_types::{KeptSettings, LastOperation, Operate, menus};
-use scene_editor_types::ToolContext;
+use scene_editor_types::{ToolContext, ToolKey, ToolView};
 
 /// What each key selects.
 pub const DOMAINS: [(Key, Domain); 3] = [
@@ -26,6 +26,11 @@ pub const DOMAINS: [(Key, Domain); 3] = [
     (Key::Num2, Domain::Edge),
     (Key::Num3, Domain::Face),
 ];
+
+/// Starts a box to select with.
+const BOX: Key = Key::B;
+/// Selects what a circle goes over.
+const CIRCLE: Key = Key::C;
 
 /// Selects in the mesh, and starts operations on it, from the lists, the keys, the menus
 /// or a click.
@@ -154,11 +159,11 @@ fn keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, lines: &[Line]) ->
             });
         }
     }
-    if is_key_pressed(ui, Key::B) {
+    if is_key_pressed(ui, BOX) {
         let (start, mode) = (None, Mode::Add);
         state.area = Some(Area::Box { start, mode });
     }
-    if is_key_pressed(ui, Key::C) {
+    if is_key_pressed(ui, CIRCLE) {
         state.area = Some(Area::Brush {
             radius: state.circle,
             stroke: None,
@@ -168,6 +173,25 @@ fn keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, lines: &[Line]) ->
     let by_key = lines.iter();
     let mut by_key = by_key.filter(|line| is_pressed(ui, line.shortcuts()));
     by_key.next().cloned()
+}
+
+/// Every key that [`edit`] reads, with what each one does.
+///
+/// # Arguments
+///
+/// * `ctx` - What the tool can read.
+/// * `selects` - The kind of the elements that the user selects.
+pub fn keys_of(ctx: &ToolView, selects: Domain) -> Vec<ToolKey> {
+    let key = |key, label| ToolKey::new(Modifiers::NONE, key, label);
+    let domains = DOMAINS.map(|(it, _)| key(it, "Elements to select"));
+    let areas = [
+        key(BOX, "Select in a box"),
+        key(CIRCLE, "Select in a circle"),
+    ];
+    let mut lines = Line::of_mesh(ctx.world, ctx.extensions, selects);
+    lines.retain(|line| !line.is_in(&menus::ADD));
+    let own = domains.into_iter().chain(areas);
+    own.chain(lists::keys_of(&lines)).collect()
 }
 
 /// Does the operation that the user holds as a tool: a drag starts it, and so does a click for one that

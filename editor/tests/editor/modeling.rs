@@ -19,7 +19,8 @@ use measure_tool_editor::Rulers;
 use mesh_tools_types::{Selection, active};
 use modeling_editor_types::{Cursor, HeldTool, KeptSettings, LastOperation};
 use modeling_types::{
-    ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, ready_path,
+    ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, modifiers_of,
+    ready_path,
 };
 use notes_types::Notes;
 use scene_editor_types::ToolSettings;
@@ -31,7 +32,7 @@ use std::time::Duration;
 
 const MODELING: &str = "Modélisation";
 /// Over the view, away from what is drawn over the image.
-const OVER: Pos2 = pos2(700.0, 420.0);
+pub const OVER: Pos2 = pos2(700.0, 420.0);
 /// The closest corner of a cube that is looked at.
 const CORNER: Pos2 = pos2(780.0, 382.0);
 /// The middle of this cube.
@@ -47,7 +48,7 @@ fn open_modeling() -> Window {
 
 /// A new cube of a meter at the origin, whose mesh is edited. It is drawn first: the view goes
 /// around what is drawn.
-fn edit_cube() -> Window {
+pub fn edit_cube() -> Window {
     let mut window = open_modeling();
     add_cube_to_edit(&mut window);
     window
@@ -2506,6 +2507,44 @@ fn the_shading_is_chosen_in_the_list_of_the_mesh() {
     wait(&mut window);
     click(&mut window, "Maillage");
     assert_eq!(chosen(&window), [true, false, false]);
+    no_message(&window);
+}
+
+/// The sharp edges are those of the shape that is drawn, unless the user wants them to stay in the mesh.
+#[test]
+fn the_angle_of_the_shading_is_chosen_in_the_view() {
+    const SHARP: &str = "sharp";
+    let sharp = |mesh: &EditMesh| {
+        let marks = mesh.values::<bool>(Domain::Edge, SHARP);
+        marks.map_or(0, |marks| marks.iter().filter(|it| **it).count())
+    };
+    let drawn = |window: &mut Window| {
+        let object = main_object(window);
+        let modified = window.state().world().resource::<ModifiedMeshes>().unwrap();
+        modified
+            .0
+            .get(&object)
+            .map(|modified| sharp(&modified.mesh))
+    };
+    let mut window = edit_cube();
+    click(&mut window, "Maillage");
+    click(&mut window, "Lisser selon l'angle");
+    wait(&mut window);
+    assert_eq!(sharp(&mesh(&mut window)), 0);
+    assert_eq!(drawn(&mut window), Some(12));
+    write_number(&mut window, "Angle", "100");
+    wait(&mut window);
+    assert_eq!(drawn(&mut window), Some(0));
+    write_number(&mut window, "Angle", "40");
+    click_box(&mut window, "Refaire quand la forme change");
+    wait(&mut window);
+    assert_eq!(sharp(&mesh(&mut window)), 12);
+    let object = main_object(&mut window);
+    assert_eq!(modifiers_of(window.state().world(), object), []);
+    undo(&mut window);
+    wait(&mut window);
+    assert_eq!(sharp(&mesh(&mut window)), 0);
+    assert_eq!(drawn(&mut window), Some(12));
     no_message(&window);
 }
 

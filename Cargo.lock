@@ -1521,6 +1521,7 @@ dependencies = [
  "engine",
  "engine_api",
  "glam",
+ "overlay",
  "render",
  "render_api",
  "render_testing",
@@ -1976,6 +1977,8 @@ dependencies = [
  "skeleton_types",
  "skin_modifier",
  "skin_modifier_editor",
+ "smooth_by_angle_modifier",
+ "smooth_by_angle_modifier_editor",
  "smooth_modifier",
  "smooth_modifier_editor",
  "solidify_modifier",
@@ -4708,6 +4711,7 @@ dependencies = [
  "modeling_types",
  "scene_editor_types",
  "scene_types",
+ "serde_json",
  "vertex_points_types",
 ]
 
@@ -4830,6 +4834,7 @@ dependencies = [
  "editor_api",
  "engine_api",
  "paint_types",
+ "scene_editor_types",
 ]
 
 [[package]]
@@ -6196,6 +6201,27 @@ checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
 dependencies = [
  "borsh",
  "serde_core",
+]
+
+[[package]]
+name = "smooth_by_angle_modifier"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "engine_api",
+ "mesh_testing",
+ "mesh_tools_types",
+ "modeling_types",
+]
+
+[[package]]
+name = "smooth_by_angle_modifier_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "modeling_editor_types",
 ]
 
 [[package]]
