@@ -127,6 +127,7 @@ impl RenderNode for CageNode {
         for (pipeline, elements, vertices) in [
             (&gpu.fills, &cage.fills, 3),
             (&gpu.lines, &cage.lines, 6),
+            (&gpu.lines, &cage.normals, 6),
             (&gpu.points, &cage.points, 6),
         ] {
             if let Some(elements) = elements {

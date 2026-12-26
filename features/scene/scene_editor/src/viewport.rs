@@ -16,7 +16,8 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{
-    Projection, ToolContext, ToolSettings, ToolView, ViewModes, ViewOverlays,
+    Projection, ToolContext, ToolSettings, ToolView, ViewBar, ViewButtons, ViewModes, ViewOverlays,
+    view_menu_button,
 };
 use scene_render_types::{Highlight, camera_viewpoint};
 use scene_types::Camera as SceneCamera;
@@ -312,7 +313,7 @@ impl SceneView {
         }
     }
 
-    /// The buttons at the top left of the image.
+    /// The buttons at the top left of the image. They go to the next line when the view is narrow.
     ///
     /// The buttons for what goes over the image are only there when the game is stopped,
     /// since nothing goes over the image during the game.
@@ -322,16 +323,22 @@ impl SceneView {
     /// * `ui` - The view.
     /// * `area` - Where the view is in the window.
     /// * `ctx` - What the panel can read and change.
-    fn controls(&mut self, ui: &mut Ui, area: Rect, ctx: &PanelContext) {
-        let place = Rect::from_min_size(area.min + vec2(10.0, 10.0), vec2(area.width(), 28.0));
-        let layout = Layout::left_to_right(Align::Center);
+    fn controls(&mut self, ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
+        const MARGIN: f32 = 10.0;
+        const BELOW: f32 = 8.0;
+        let space = vec2(area.width() - 2.0 * MARGIN - ViewBar::AXES, 28.0);
+        let place = Rect::from_min_size(area.min + vec2(MARGIN, MARGIN), space);
+        let layout = Layout::left_to_right(Align::Center).with_main_wrap(true);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
         self.mode_menu(&mut ui, ctx);
         self.camera_menu(&mut ui);
         if ctx.game == GameState::Stopped {
             self.overlay_toggles(&mut ui, ctx);
             overlay::toggle(&mut ui, Icon::Gizmo, tr("Gizmos"), &mut self.shows_marks);
+            plugin_buttons(&mut ui, ctx);
         }
+        let height = ui.min_rect().bottom() - area.top() + BELOW;
+        ctx.session.insert(ViewBar { height });
     }
 
     /// The menu of the cameras: the free one, its sides and the one of the game.
@@ -341,7 +348,7 @@ impl SceneView {
     /// * `ui` - Where to draw it.
     fn camera_menu(&mut self, ui: &mut Ui) {
         let current = self.camera();
-        let button = overlay::menu_button(ui, Icon::Camera, current.label(), tr("Camera"));
+        let button = view_menu_button(ui, Icon::Camera, current.label(), tr("Camera"));
         menu(&button, |ui| {
             let sides = Side::ALL.map(|side| Camera::Plan(Some(side)));
             let all = [Camera::Perspective, Camera::Plan(None)].into_iter();
@@ -393,7 +400,7 @@ impl SceneView {
         let is_known = |label: &&String| modes.iter().any(|(mode, _)| mode == label);
         let current = self.mode.clone().filter(|label| is_known(&label));
         let shown = current.as_deref().unwrap_or(PROJECT_MODE);
-        let button = overlay::menu_button(ui, Icon::Material, tr(shown), tr("Render mode"));
+        let button = view_menu_button(ui, Icon::Material, tr(shown), tr("Render mode"));
         menu(&button, |ui| {
             for (label, key) in [(PROJECT_MODE, Some(Key::Num1))].into_iter().chain(modes) {
                 let mut entry = Entry::new(tr(label)).checked(label == shown);
@@ -621,6 +628,26 @@ fn use_tool(
     };
     let is_taken = tool.and_then(|tool| tool.call(|it| it.ui(ui, &mut tool_context)));
     is_taken.unwrap_or(false)
+}
+
+/// The buttons that plugins put over the view.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw them.
+/// * `ctx` - What they can read and change.
+fn plugin_buttons(ui: &mut Ui, ctx: &mut PanelContext) {
+    let extensions = ctx.extensions;
+    let buttons = extensions.get::<ViewButtons>().filter_map(|button| {
+        let is_there = |only| ctx.workspace.uses(Some(only));
+        let order = button.call(|it| it.workspace().is_none_or(is_there).then(|| it.order()));
+        Some((order??, button))
+    });
+    let mut buttons: Vec<_> = buttons.collect();
+    buttons.sort_by_key(|(order, _)| *order);
+    for (_, button) in buttons {
+        button.call(|button| button.ui(ui, ctx));
+    }
 }
 
 /// Selects what the user clicks. The command key or the shift key keeps the rest selected.

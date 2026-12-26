@@ -14,7 +14,7 @@ mod recipe;
 mod space;
 mod step;
 
-pub use edited::{EditedMesh, MeshInEdit};
+pub use edited::{EditedMesh, MeshDetails, MeshInEdit};
 pub use files::{MeshFile, MeshFiles};
 pub use memory::Memory;
 pub use modified::{ApplyModifier, Modified, ModifiedMeshes, modifiers_of};

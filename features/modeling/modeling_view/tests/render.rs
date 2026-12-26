@@ -7,7 +7,7 @@ use engine_api::{Command, Tasks};
 use glam::Vec3;
 use mesh_testing::cube;
 use mesh_tools_types::Selection;
-use modeling_types::EditedMesh;
+use modeling_types::{EditedMesh, MeshDetails};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
 use scene_types::{Camera, Transform};
@@ -97,6 +97,7 @@ impl Studio {
             selects,
             sees_through: false,
             scale: 1.0,
+            details: MeshDetails::default(),
         }
     }
 }
@@ -185,4 +186,53 @@ fn edges_with_a_mark_are_seen() {
     };
     assert_eq!(red(cube()), 0);
     assert!(red(mesh) > 200);
+}
+
+/// The lines go away from the cube, at the same length whatever the mesh is.
+#[test]
+fn normals_are_seen() {
+    for gpu in render_testing::all() {
+        let mut studio = Studio::new(gpu, cube());
+        let edited = studio.edited(Domain::Edge);
+        let mut turquoise = |normal_length| {
+            let details = MeshDetails {
+                face_normals: true,
+                normal_length,
+                ..MeshDetails::default()
+            };
+            let image = studio.draw(Some(EditedMesh {
+                details,
+                ..edited.clone()
+            }));
+            count(&image, |[r, g, b]| r < 110 && g > 180 && b > 160)
+        };
+        let [short, long] = [0.2, 0.6].map(&mut turquoise);
+        assert!(short > 0 && long > short * 2, "{short} {long}");
+    }
+}
+
+/// In a mirror, the lines still go away from the surface.
+#[test]
+fn normals_go_away_from_a_mirrored_mesh() {
+    let mut studio = Studio::new(render_testing::any(), cube());
+    let mut turquoise = |scale| {
+        let world = studio.engine.world_mut();
+        world.get_mut::<Transform>(studio.object).unwrap().scale = scale;
+        studio.engine.update(Duration::ZERO);
+        let image = studio.draw(Some(EditedMesh {
+            details: MeshDetails {
+                face_normals: true,
+                normal_length: 0.6,
+                ..MeshDetails::default()
+            },
+            ..studio.edited(Domain::Edge)
+        }));
+        count(&image, |[r, g, b]| r < 110 && g > 180 && b > 160)
+    };
+    let usual = turquoise(Vec3::ONE);
+    let mirrored = turquoise(Vec3::new(-1.0, 1.0, 1.0));
+    assert!(
+        usual > 0 && mirrored.abs_diff(usual) < usual / 4,
+        "{usual} {mirrored}"
+    );
 }

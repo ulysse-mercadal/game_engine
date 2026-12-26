@@ -508,3 +508,16 @@ fn faces_are_chosen_in_the_view_then_unfolded_from_there() {
     assert!(places.iter().all(is_inside));
     no_message(&window);
 }
+
+/// The view has the tools of the workspace "Modeling" there, and thus what hides the things that they draw.
+#[test]
+fn what_is_seen_of_the_mesh_is_chosen_there_too() {
+    let mut window = open_mesh(squares());
+    let is_there = |window: &Window| {
+        let button = window.query_by_role_and_label(Role::ComboBox, "Affichage");
+        button.is_some()
+    };
+    assert!(is_there(&window));
+    open_tab(&mut window, "Espace de travail Scène");
+    assert!(!is_there(&window));
+}

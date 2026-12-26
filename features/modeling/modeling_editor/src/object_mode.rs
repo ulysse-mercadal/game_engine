@@ -89,7 +89,7 @@ pub fn change_objects(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling, 
     add_by_key(ui, ctx, None, is_over);
     let mut lines = Line::all(Vec::new(), ctx.extensions, WorkOn::Objects);
     lines.retain(|line| !line.is_in(&menus::ADD));
-    let mut bar = bar(ui, ctx.view.rect);
+    let mut bar = bar(ui, ctx);
     let all = lines.iter().cloned();
     let (of_object, others): (Vec<_>, Vec<_>) = all.partition(|line| line.is_in(&menus::OBJECT));
     let mut chosen = buttons(&mut bar, &others);

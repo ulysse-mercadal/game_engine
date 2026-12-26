@@ -13,6 +13,7 @@ mod operate;
 mod operation;
 mod pivot;
 mod quiet;
+mod readable;
 mod running;
 mod shape_to_draw;
 mod sketch;
@@ -39,6 +40,7 @@ pub use operation::{
 };
 pub use pivot::{Pivot, active_place};
 pub use quiet::Quiet;
+pub use readable::{readable_area, readable_length};
 pub use running::{RunningOperation, apply_operation, find_operation, missing};
 pub use shape_to_draw::ShapeToDraw;
 pub use sketch::Sketch;
