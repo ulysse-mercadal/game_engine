@@ -10,8 +10,15 @@ use bytemuck::{Pod, Zeroable};
 use engine_api::ecs::Resource;
 use render_api::wgpu::{Buffer, Sampler, TextureView};
 
-/// How many lights passes can draw at the same time. `lights.wgsl` has the same.
-pub const MAX_LIGHTS: usize = 64;
+/// How many lights passes can draw at the same time.
+pub const MAX_LIGHTS: usize = 1024;
+
+/// Columns, rows and slices of the cells in front of the eye. Each one knows which lights reach it. `lights.wgsl`
+/// has the same.
+pub const GRID: [u32; 3] = [16, 9, 24];
+
+/// How many pixels there are in a row of the textures of [`SceneLights`]. `lights.wgsl` has the same.
+pub const TABLE_WIDTH: u32 = 2048;
 
 /// The lights on the GPU.
 #[derive(Resource)]
@@ -19,6 +26,11 @@ pub const MAX_LIGHTS: usize = 64;
 pub struct SceneLights {
     /// Holds a [`LightsUniform`].
     pub buffer: Buffer,
+    /// Holds each [`LightUniform`], those that reach everything first. `Rgba32Uint`.
+    pub lights: TextureView,
+    /// Holds two numbers for each cell of the [`GRID`]: where its lights start and end in the numbers that follow
+    /// those of all the cells. `R32Uint`.
+    pub cells: TextureView,
     /// Lights of the scene that did not fit.
     pub left_out: usize,
     /// To draw before the lights are used. The buffer has the same.
@@ -34,18 +46,30 @@ pub struct MaskTexture {
     pub revisions: Vec<u64>,
 }
 
-/// WGSL that reads a [`LightsUniform`] in the group 0, binding 1, and tells what a
-/// point receives from a light. It reads the texture of the [`MaskTexture`] in the binding 5,
-/// and its sampler in the binding 6. [`SHADOWS_SHADER`] has to come with it.
+/// WGSL that reads a [`LightsUniform`] in the group 0, binding 1, tells which lights reach a point, and what it
+/// receives from each of them. It reads the texture of the [`MaskTexture`] in the binding 5, its sampler in the
+/// binding 6, then the lights and the cells of [`SceneLights`] in 7 and 8. [`SHADOWS_SHADER`] has to come with it,
+/// and the view in the binding 0.
 pub const LIGHTS_SHADER: &str = include_str!("lights.wgsl");
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub struct LightsUniform {
-    pub count: u32,
-    pub padding: [u32; 3],
-    pub lights: [LightUniform; MAX_LIGHTS],
+    pub grid: GridUniform,
     pub shadows: [ShadowUniform; MAX_SHADOW_MAPS],
+}
+
+/// How to find the cell of a point.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct GridUniform {
+    /// The distance where the first slice starts, or its logarithm in perspective.
+    pub start: f32,
+    /// How many slices there are for each unit of the same.
+    pub scale: f32,
+    /// How many lights reach everything.
+    pub suns: u32,
+    pub padding: u32,
 }
 
 #[repr(C)]

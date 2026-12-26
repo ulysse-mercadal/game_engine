@@ -1,22 +1,26 @@
 //! Hands the lights of the scene over to the renderer.
 
 mod atlas;
+mod grid;
 mod masks;
 mod shadows;
+mod tables;
 
 use bytemuck::{Zeroable, bytes_of};
 use engine_api::ecs::{ChildOf, Definition, Entity, World};
 use engine_api::{Assets, LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::Vec3;
+use grid::{Cells, Grid};
 use light_render_types::{LightUniform, LightsUniform, MAX_LIGHTS, SceneLights};
 use light_types::{ACTIVE_LIGHTS, DirectionalLight, LEFT_OUT_LIGHTS, PointLight};
 use masks::Masks;
-use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages, Device};
+use render_api::wgpu::{Buffer, BufferDescriptor, BufferUsages, Device, TextureFormat};
 use render_api::{ExtractContext, Extractor, Extractors, RenderError};
 use scene_render_types::{Frustum, Sphere, viewpoint};
 use scene_types::{Camera, GlobalTransform, Hidden, Layer, Layers};
 use shadows::{Eye, ShadowPlan};
 use std::cmp::Ordering;
+use tables::send;
 
 #[derive(Default)]
 struct LightPlugin;
@@ -49,7 +53,7 @@ impl Extractor for ExtractLights {
 
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
         let old = ctx.inputs.remove::<SceneLights>();
-        let (buffer, old_masks) = old.map(|old| (old.buffer, old.masks)).unzip();
+        let buffer = old.as_ref().map(|old| old.buffer.clone());
         let buffer = buffer.unwrap_or_else(|| create_buffer(ctx.device));
         let [width, height] = ctx.size.map(|side| side.max(1) as f32);
         let eye = viewpoint(ctx).map(|viewpoint| Eye {
@@ -58,27 +62,48 @@ impl Extractor for ExtractLights {
         });
         let mut uniform = LightsUniform::zeroed();
         let assets = ctx.world.resource::<Assets>();
-        let old_layers = old_masks.as_ref().map_or(&[][..], |old| &old.revisions);
+        let old_layers = old.as_ref().map_or(&[][..], |old| &old.masks.revisions);
         let (found, masks) = all(ctx.world, assets.as_deref(), eye, old_layers);
-        uniform.count = found.uniforms.len() as u32;
-        uniform.lights[..found.uniforms.len()].copy_from_slice(&found.uniforms);
+        let cells = match eye {
+            Some(eye) => {
+                let grid = Grid::new(eye, &found.reaches);
+                let suns = found.uniforms.len() - found.reaches.len();
+                uniform.grid = grid.uniform(suns);
+                grid.cells(&found.reaches, suns as u32)
+            }
+            None => Cells::default(),
+        };
         let (shadows, maps) = found.shadows.finish();
         uniform.shadows[..maps.len()].copy_from_slice(&maps);
         ctx.queue.write_buffer(&buffer, 0, bytes_of(&uniform));
         ctx.counts
             .insert(ACTIVE_LIGHTS, found.uniforms.len() as u64);
         ctx.counts.insert(LEFT_OUT_LIGHTS, found.left_out as u64);
+        let numbers = [cells.ends.as_flattened(), &cells.lights].concat();
+        let (device, queue) = (ctx.device, ctx.queue);
+        let old_lights = old.as_ref().map(|old| &old.lights);
+        let lights = send(
+            device,
+            queue,
+            old_lights,
+            TextureFormat::Rgba32Uint,
+            &found.uniforms,
+        );
+        let old_cells = old.as_ref().map(|old| &old.cells);
+        let cells = send(device, queue, old_cells, TextureFormat::R32Uint, &numbers);
         ctx.inputs.insert(SceneLights {
             buffer,
+            lights,
+            cells,
             left_out: found.left_out,
             shadows,
-            masks: masks.texture(ctx.device, ctx.queue, old_masks),
+            masks: masks.texture(device, queue, old.map(|old| old.masks)),
         });
         Ok(())
     }
 }
 
-/// A buffer with room for as many lights as a frame can have.
+/// A buffer for the grid of the lights and their shadows.
 ///
 /// # Arguments
 ///
@@ -95,7 +120,10 @@ fn create_buffer(device: &Device) -> Buffer {
 /// What to draw with.
 #[derive(Default)]
 struct Found {
+    /// Those that reach everything first.
     uniforms: Vec<LightUniform>,
+    /// What each of the others reaches.
+    reaches: Vec<Sphere>,
     shadows: ShadowPlan,
     left_out: usize,
 }
@@ -145,11 +173,7 @@ fn all<'a>(
     let points = points.iter().filter_map(|(entity, light, place)| {
         let layers = layers.mask(&light.layers);
         let is_off = light.range <= 0.0 || lights_nothing(light.received(), layers);
-        let reach = Sphere {
-            center: place.position(),
-            radius: light.range,
-        };
-        let is_seen = frustum.is_none_or(|frustum| frustum.sees(reach));
+        let is_seen = frustum.is_none_or(|frustum| frustum.sees(reach(light, place)));
         let is_drawn = is_seen && !is_off && !hidden.contains(&entity);
         is_drawn.then_some((light, place, layers))
     });
@@ -159,10 +183,27 @@ fn all<'a>(
     let room = MAX_LIGHTS - found.uniforms.len();
     let names = points.iter().take(room).map(|(it, ..)| &it.mask);
     let masks = Masks::new(assets, names, old_masks);
+    let reaches = points.iter().take(room);
+    found.reaches = reaches
+        .map(|(light, place, _)| reach(light, place))
+        .collect();
     for (light, place, layers) in points {
         found.add(|shadows| point(light, place, layers, masks.place(&light.mask), shadows));
     }
     (found, masks)
+}
+
+/// What a light that goes in every direction reaches.
+///
+/// # Arguments
+///
+/// * `light` - The light.
+/// * `place` - Where it is.
+fn reach(light: &PointLight, place: &GlobalTransform) -> Sphere {
+    Sphere {
+        center: place.position(),
+        radius: light.range,
+    }
 }
 
 /// Those that light something close to the eye come first, then the brightest.
