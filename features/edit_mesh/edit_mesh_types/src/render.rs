@@ -20,8 +20,8 @@ pub struct MeshPart {
     pub corners: Vec<u32>,
 }
 
-/// What a vertex that is drawn comes from: a vertex of the mesh, and its smooth part if that keeps it apart.
-type Source = (u32, Option<u32>);
+/// What a vertex that is drawn comes from: a vertex of the mesh, with its smooth part and its corner if they keep it apart.
+type Source = (u32, Option<[u32; 2]>);
 
 #[derive(Default)]
 struct PartBuilder {
@@ -124,8 +124,8 @@ impl EditMesh {
 
     /// The same for a mesh whose vertices are about to move. The faces that light does not go over share no
     /// vertex, even if they look the same way for now, and the directions that were chosen are left out.
-    /// Meshes with the same faces have the same vertices in the same order. They count as already moved, so the
-    /// renderer makes no lighter version of them.
+    /// Meshes with the same faces have the same vertices in the same order, if both or none have a color at each corner.
+    /// They count as already moved, so the renderer makes no lighter version of them.
     ///
     /// # Arguments
     ///
@@ -146,7 +146,8 @@ impl EditMesh {
     ///
     /// * `is_drawn` - Tells whether to take each face.
     /// * `normals` - The direction that light sees at each corner.
-    /// * `smooth` - The smooth part of each corner, if those of different ones share no vertex.
+    /// * `smooth` - The smooth part of each corner, if those of different ones share no vertex. Those that can get a color of
+    ///   their own then share none either.
     fn parts_with(
         &self,
         is_drawn: impl Fn(u32) -> bool,
@@ -156,6 +157,7 @@ impl EditMesh {
         let uvs = self.drawn_uv();
         let uvs = uvs.and_then(|name| self.values::<Vec2>(Domain::Corner, name));
         let paint = self.paint();
+        let is_apart = smooth.is_some() && paint.is_some_and(|paint| paint.is_by_corner());
         let mut parts: BTreeMap<usize, PartBuilder> = BTreeMap::new();
         for (index, corners) in self.faces().enumerate() {
             let face = index as u32;
@@ -168,7 +170,8 @@ impl EditMesh {
                 let corner = corner as usize;
                 let vertex = vertices[corner - corners.indices().start as usize];
                 let color = paint.map(|paint| paint.at(corner as u32, vertex));
-                let source = (vertex, smooth.map(|smooth| smooth[corner]));
+                let own = if is_apart { corner as u32 } else { u32::MAX };
+                let source = (vertex, smooth.map(|smooth| [smooth[corner], own]));
                 let drawn = Vertex {
                     position: self.position(vertex).to_array(),
                     normal: normals[corner].to_array(),

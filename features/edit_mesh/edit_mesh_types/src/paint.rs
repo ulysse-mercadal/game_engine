@@ -24,6 +24,11 @@ impl EditMesh {
 }
 
 impl Paint<'_> {
+    /// Whether each corner has a color of its own, for two faces to have different ones at the same vertex.
+    pub fn is_by_corner(&self) -> bool {
+        self.is_by_corner
+    }
+
     /// The color at a corner of the mesh.
     ///
     /// # Arguments
