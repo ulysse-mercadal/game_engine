@@ -5,7 +5,8 @@ use crate::pen::PenUse;
 use crate::places::{Bounds, Places};
 use crate::plane::{Planes, SculptPlane};
 use crate::surface::compute;
-use glam::Vec3;
+use crate::symmetry::{SculptSymmetry, Side, SideKey};
+use glam::{Mat3, Vec3};
 use paint_types::Falloff;
 use std::collections::HashMap;
 
@@ -59,15 +60,15 @@ pub struct SculptBrush {
     pub builds_up: bool,
     /// What gets weaker with [`DabPlace::pressure`].
     pub pen: PenUse,
-    /// The axes along which the other side is sculpted too.
-    pub symmetry: [bool; 3],
+    /// Where else it does the same.
+    pub symmetry: SculptSymmetry,
 }
 
 /// What the brush holds on one side of the symmetry.
 #[derive(Clone)]
 struct Held {
     dab: Dab,
-    side: Vec3,
+    side: Side,
     /// How much of the effect is left, for a pen that is pushed softly.
     force: f32,
     /// The vertices that it touches.
@@ -93,8 +94,10 @@ struct Start {
 /// A change of a surface that goes on for as long as the user holds the mouse.
 pub struct SculptStroke {
     brush: SculptBrush,
-    /// 1 or -1 along each axis, for each side of the symmetry, with the planes of the brush there.
-    sides: Vec<(Vec3, Option<Planes>)>,
+    /// See [`SculptSymmetry::turns`].
+    turns: Vec<Mat3>,
+    /// The planes of the brush on each side of the symmetry.
+    planes: HashMap<SideKey, Option<Planes>>,
     /// Empty until the brush touches something, and for the brushes that always touch what is below.
     held: Vec<Held>,
     /// `None` until the brush touches something, and if it does not need it.
@@ -112,9 +115,9 @@ impl SculptStroke {
     ///
     /// * `brush` - What the user holds.
     pub fn new(brush: SculptBrush) -> Self {
-        let sides = sides(brush.symmetry).into_iter();
         Self {
-            sides: sides.map(|side| (side, None)).collect(),
+            turns: brush.symmetry.turns(),
+            planes: HashMap::new(),
             brush,
             held: Vec::new(),
             start: None,
@@ -144,7 +147,7 @@ impl SculptStroke {
     pub fn take_back(&mut self, surface: &mut SculptSurface) -> Vec<u32> {
         self.held.clear();
         self.way = Vec3::ZERO;
-        self.sides.iter_mut().for_each(|(_, planes)| *planes = None);
+        self.planes.clear();
         let mut moves: Vec<_> = self.before.iter_mut().flat_map(HashMap::drain).collect();
         moves.sort_unstable_by_key(|(vertex, _)| *vertex);
         surface.move_vertices(&moves)
@@ -213,10 +216,10 @@ impl SculptStroke {
     ) -> Vec<u32> {
         let effect = brush.effect;
         let mut held = self.hold(surface, brush, place);
-        let mut changed = self.apply(surface, &moves(&held, effect));
+        let mut changed = self.apply(surface, &brush.moves(&held, effect));
         for _ in 1..brush.passes {
             look_again(surface, &mut held);
-            changed.extend(self.apply(surface, &moves(&held, effect)));
+            changed.extend(self.apply(surface, &brush.moves(&held, effect)));
         }
         if brush.smoothing > 0.0 {
             changed.extend(self.finish(surface, brush.smoothing, held));
@@ -238,12 +241,12 @@ impl SculptStroke {
         place: DabPlace,
     ) -> Vec<u32> {
         for held in &mut self.held {
-            let mirrored = place.mirrored(held.side);
-            held.dab.place.motion = mirrored.motion;
-            held.dab.place.drag = mirrored.drag;
-            held.dab.place.turn = mirrored.turn;
+            let place = place.on(&held.side);
+            held.dab.place.motion = place.motion;
+            held.dab.place.drag = place.drag;
+            held.dab.place.turn = place.turn;
         }
-        let mut changed = self.apply(surface, &moves(&self.held, brush.effect));
+        let mut changed = self.apply(surface, &brush.moves(&self.held, brush.effect));
         if brush.smoothing > 0.0 {
             let held = self.held.clone();
             changed.extend(self.finish(surface, brush.smoothing, held));
@@ -269,7 +272,7 @@ impl SculptStroke {
             held.dab.strength = strength;
             held.force = 1.0;
         }
-        self.apply(surface, &moves(&held, smooth))
+        self.apply(surface, &self.brush.moves(&held, smooth))
     }
 
     /// What is below the brush on each side of the symmetry.
@@ -289,18 +292,21 @@ impl SculptStroke {
                 ..place
             },
         };
-        let held = self.sides.iter_mut().filter_map(|(side, planes)| {
-            let place = place.mirrored(*side);
+        let sides = brush.symmetry.sides(&self.turns, &place, surface.limits());
+        let held = sides.into_iter().filter_map(|(key, side)| {
+            let place = place.on(&side);
+            let planes = self.planes.entry(key).or_default();
             let below = plane_of(surface, &place, &brush.plane)?;
-            let [normal, middle] = brush.plane.follow(below, &place, *side, planes);
+            let [normal, middle] = brush.plane.follow(below, &place, side.turn, planes);
             let dab = Dab {
                 place,
                 normal,
-                ahead: way_along(way * *side, normal, ANY_WAY * *side),
+                ahead: way_along(side.turn * way, normal, side.turn * ANY_WAY),
                 middle,
                 strength: brush.strength,
                 share: brush.share,
                 own: brush.own,
+                free: brush.symmetry.free(),
             };
             let old = start.filter(|_| !brush.builds_up);
             let old = old.map(|start| {
@@ -333,7 +339,7 @@ impl SculptStroke {
             });
             Some(Held {
                 dab,
-                side: *side,
+                side,
                 force: brush.pen.force(place.pressure),
                 vertices,
             })
@@ -391,6 +397,36 @@ impl SculptBrush {
             hardness: self.hardness * share(self.pen.hardness),
             ..*self
         }
+    }
+
+    /// Where the vertices go. Where several sides of a symmetry touch the same one, it is between what each of them
+    /// does, closer to the strongest, so that the middle is not done twice and stays smooth.
+    ///
+    /// # Arguments
+    ///
+    /// * `sides` - What the brush touches on each side.
+    /// * `effect` - What it does.
+    fn moves(&self, sides: &[Held], effect: SculptEffect) -> Vec<(u32, Vec3)> {
+        let free = self.symmetry.free();
+        let changes = sides.iter().flat_map(|held| {
+            compute(&held.vertices, |(vertex, sample)| Change {
+                vertex,
+                from: sample.now.position,
+                by: free * effect(&sample, &held.dab) * sample.weight * held.force,
+                weight: sample.weight,
+            })
+        });
+        let mut changes: Vec<_> = changes.collect();
+        if sides.len() > 1 {
+            changes.sort_by_key(|change| change.vertex);
+        }
+        let moves = changes.chunk_by(|a, b| a.vertex == b.vertex).map(|all| {
+            let by: Vec3 = all.iter().map(|change| change.by * change.weight).sum();
+            let weight: f32 = all.iter().map(|change| change.weight).sum();
+            let by = by / weight.max(f32::MIN_POSITIVE);
+            (all[0].vertex, all[0].from + by)
+        });
+        moves.filter(|(_, place)| place.is_finite()).collect()
     }
 
     /// How strong it is on a vertex, from 0 to 1.
@@ -471,48 +507,4 @@ impl Start {
 /// * `dab` - Where the brush is.
 pub fn smooth(sample: &SculptSample, dab: &Dab) -> Vec3 {
     (sample.now.around - sample.now.position) * dab.strength
-}
-
-/// Where the vertices go. Where several sides of a symmetry touch the same one, it is between what each of them
-/// does, closer to the strongest, so that the middle is not done twice and stays smooth.
-///
-/// # Arguments
-///
-/// * `sides` - What the brush touches on each side.
-/// * `effect` - What it does.
-fn moves(sides: &[Held], effect: SculptEffect) -> Vec<(u32, Vec3)> {
-    let changes = sides.iter().flat_map(|held| {
-        compute(&held.vertices, |(vertex, sample)| Change {
-            vertex,
-            from: sample.now.position,
-            by: effect(&sample, &held.dab) * sample.weight * held.force,
-            weight: sample.weight,
-        })
-    });
-    let mut changes: Vec<_> = changes.collect();
-    if sides.len() > 1 {
-        changes.sort_by_key(|change| change.vertex);
-    }
-    let moves = changes.chunk_by(|a, b| a.vertex == b.vertex).map(|all| {
-        let by: Vec3 = all.iter().map(|change| change.by * change.weight).sum();
-        let weight: f32 = all.iter().map(|change| change.weight).sum();
-        let by = by / weight.max(f32::MIN_POSITIVE);
-        (all[0].vertex, all[0].from + by)
-    });
-    moves.filter(|(_, place)| place.is_finite()).collect()
-}
-
-/// Every side of a symmetry, the one of the brush first.
-///
-/// # Arguments
-///
-/// * `symmetry` - The axes that have two sides.
-fn sides(symmetry: [bool; 3]) -> Vec<Vec3> {
-    let mut sides = vec![Vec3::ONE];
-    for (axis, _) in symmetry.iter().enumerate().filter(|(_, is_on)| **is_on) {
-        let mut turned = sides.clone();
-        turned.iter_mut().for_each(|side| side[axis] = -1.0);
-        sides.extend(turned);
-    }
-    sides
 }

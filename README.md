@@ -216,6 +216,9 @@ again and again as an airbrush, along a straight line, or once with a place or a
 follow the mouse from behind for a smooth line. A pen makes it weaker, smaller or softer. The window gives its pressure
 on Windows only: elsewhere a pen works as a mouse.
 
+The brush can do the same on the other side of the origin of the mesh, several times around an axis, or again and again
+along one. Locked axes keep the surface from moving along them.
+
 A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
 vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`.
 
