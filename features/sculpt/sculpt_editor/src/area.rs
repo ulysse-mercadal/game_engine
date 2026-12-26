@@ -2,7 +2,7 @@ use crate::actions::unknown;
 use crate::symmetry_panel;
 use crate::target::Target;
 use crate::texture::View;
-use crate::whole::{Job, edited};
+use crate::whole::{Changed, Job, edited};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, Topology};
 use editor_api::ui_kit::{tr, tr_with};
@@ -164,7 +164,7 @@ impl SculptArea {
         let options: Vec<_> = self.options.iter().map(|it| *it as usize).collect();
         let work = move |mesh: &EditMesh, topology: &Topology| {
             let mut mesh = mesh.clone();
-            edited(&mut mesh, topology, |sculpture| {
+            let object = edited(&mut mesh, topology, |sculpture| {
                 (tool.change)(&AreaInput {
                     sculpture,
                     area: &area,
@@ -173,7 +173,7 @@ impl SculptArea {
                     options: &options,
                 })
             })?;
-            Ok(mesh)
+            Ok(Changed { mesh, object })
         };
         Ok(Job {
             target,

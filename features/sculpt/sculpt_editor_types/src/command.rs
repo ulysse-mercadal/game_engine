@@ -34,6 +34,8 @@ pub enum CommandKind {
     New,
     /// It starts again from chance.
     Chance,
+    /// It takes a part of the mesh away, or copies it.
+    Take,
 }
 
 /// A change of a whole sculpture, such as the opposite of its mask.

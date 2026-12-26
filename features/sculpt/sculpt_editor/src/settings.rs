@@ -34,6 +34,8 @@ pub struct SculptSettings {
     pub guards: Vec<GuardInUse>,
     pub adjusting: Option<Adjusting>,
     pub area: AreaSettings,
+    /// The thickness of what is copied into another object, in meters.
+    pub thickness: f32,
 }
 
 /// What the user can change for each brush.
@@ -81,6 +83,7 @@ impl Default for SculptSettings {
             guards: Vec::new(),
             adjusting: None,
             area: AreaSettings::default(),
+            thickness: 0.1,
         }
     }
 }
