@@ -1,0 +1,105 @@
+use edit_mesh_types::{Domain, EditMesh, MeshPart, Topology, names};
+use glam::Vec3;
+use mesh_testing::{ball, cube, grid};
+use scene_types::{Mesh, Vertex};
+use sculpt_types::{DrawnPart, DrawnSurface, SculptSurface};
+use std::collections::BTreeMap;
+
+/// Moves a part of a mesh, then checks that what is drawn is the same as if it was made again.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn assert_follows(mesh: &EditMesh) {
+    let mut surface = SculptSurface::new(mesh);
+    let parts = mesh.parts_to_move(|_| true);
+    let given = parts.iter().map(|part| DrawnPart {
+        mesh: &part.mesh,
+        vertices: &part.vertices,
+        faces: &part.faces,
+    });
+    let drawn = DrawnSurface::new(&surface, &given.collect::<Vec<_>>());
+    let mut meshes: Vec<Mesh> = parts.iter().map(|part| part.mesh.clone()).collect();
+    for radius in [1.5, 0.9, 99.0] {
+        let vertices = surface.within(Vec3::X, radius).into_iter();
+        let push = |place: Vec3| place + Vec3::new(place.y, place.z * place.x, 0.4) * 0.2;
+        let moves = vertices.map(|vertex| (vertex, push(surface.position(vertex))));
+        let moves: Vec<_> = moves.collect();
+        let changed = surface.move_vertices(&moves);
+        let redrawn = drawn.redraw(&surface, &changed);
+        for (mesh, redrawn) in meshes.iter_mut().zip(redrawn) {
+            mesh.move_vertices(redrawn);
+        }
+        let expected = surface.mesh().parts_to_move(|_| true);
+        for ((mesh, part), new) in meshes.iter().zip(&parts).zip(&expected) {
+            let (found, expected) = (corners(mesh, part), corners(&new.mesh, new));
+            assert!(found.keys().eq(expected.keys()));
+            for (at, vertex) in found {
+                assert_same(vertex, expected[&at]);
+            }
+        }
+    }
+}
+
+/// How each corner of each face is drawn. A face that bends can be cut in other triangles, with the same corners.
+///
+/// # Arguments
+///
+/// * `mesh` - What is drawn.
+/// * `part` - Says where it comes from.
+fn corners(mesh: &Mesh, part: &MeshPart) -> BTreeMap<(u32, u32), Vertex> {
+    let triangles = mesh.indices().chunks(3).zip(&part.faces);
+    let corners = triangles.flat_map(|(triangle, face)| triangle.iter().map(|it| (*face, *it)));
+    let corners = corners.map(|(face, index)| {
+        let vertex = part.vertices[index as usize];
+        ((face, vertex), mesh.vertices()[index as usize])
+    });
+    corners.collect()
+}
+
+/// Checks that two vertices look the same.
+///
+/// # Arguments
+///
+/// * `found` - The first one.
+/// * `expected` - The second one.
+fn assert_same(found: Vertex, expected: Vertex) {
+    assert_eq!((found.position, found.uv), (expected.position, expected.uv));
+    let normals = [found.normal, expected.normal].map(Vec3::from);
+    assert!(normals[0].distance(normals[1]) < 1e-4, "{normals:?}");
+}
+
+/// The same mesh with some faces that are smooth, and some that have another material.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn mixed(mut mesh: EditMesh) -> EditMesh {
+    mesh.set_materials(vec!["one".into(), "two".into()]);
+    let faces = 0..mesh.count(Domain::Face) as u32;
+    let materials = faces.clone().map(|face| (face % 7 / 5) as i32).collect();
+    mesh.set_values::<i32>(Domain::Face, names::MATERIAL, materials)
+        .unwrap();
+    let smooth = faces.map(|face| face % 5 != 0).collect();
+    mesh.set_values::<bool>(Domain::Face, names::SMOOTH, smooth)
+        .unwrap();
+    mesh
+}
+
+#[test]
+fn what_is_drawn_follows_the_surface() {
+    for mesh in [cube(), grid(5), ball(30)] {
+        assert_follows(&mesh);
+        assert_follows(&mixed(mesh.clone()));
+        let mut chosen = mesh;
+        let topology = Topology::new(&chosen);
+        chosen.set_normals(&topology, [(0, Some(Vec3::new(0.6, 0.8, 0.0)))]);
+        assert_follows(&chosen);
+    }
+}
+
+#[test]
+fn nothing_is_drawn_for_a_vertex_without_a_face() {
+    let mesh = EditMesh::new(vec![Vec3::ZERO, Vec3::X], &[], &[[0, 1]]).unwrap();
+    assert_follows(&mesh);
+}
