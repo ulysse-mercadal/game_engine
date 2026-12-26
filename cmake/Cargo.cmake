@@ -64,9 +64,17 @@ endif()
 # This separator lets paths contain spaces.
 string(ASCII 31 SEPARATOR)
 list(JOIN ENGINE_RUSTFLAGS "${SEPARATOR}" ENGINE_RUSTFLAGS)
+# Windows cannot run the script, and takes longer.
+if(UNIX)
+    find_program(RUSTDOC_EXECUTABLE rustdoc HINTS "${CARGO_BIN_DIR}" REQUIRED)
+    set(RUSTDOC_ALONE
+        "RUSTDOC=${CMAKE_CURRENT_LIST_DIR}/rustdoc_alone.py"
+        "ENGINE_RUSTDOC=${RUSTDOC_EXECUTABLE}")
+endif()
 # A link to something that does not exist is an error.
 set(CARGO_DOC_COMMAND
     "${CMAKE_COMMAND}" -E env
+    ${RUSTDOC_ALONE}
     "CARGO_ENCODED_RUSTFLAGS=${ENGINE_RUSTFLAGS}"
     "CARGO_ENCODED_RUSTDOCFLAGS=${ENGINE_RUSTFLAGS}${SEPARATOR}-D${SEPARATOR}warnings"
     "${CARGO_EXECUTABLE}")
