@@ -9,8 +9,10 @@ use editor_api::WorldView;
 use editor_api::egui::{Key, KeyboardShortcut, Rect, Ui};
 use editor_api::ui_kit::{Theme, tr};
 use engine_api::{Extensions, ResourceMap};
+use modeling_editor_types::menus::ADD;
 use modeling_editor_types::{
-    HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, ToolStep, WorkOn,
+    HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, ShapeToDraw, ToolChoices,
+    ToolStep, WorkOn,
 };
 use scene_editor_types::{ToolContext, view_hint};
 
@@ -96,6 +98,46 @@ impl Tool {
         }
     }
 
+    /// The one of the workspace that it is. `None` for an operation or a tool of a plugin.
+    pub fn own(&self) -> Option<OwnTool> {
+        match self.kind {
+            Kind::Own(own) => Some(own),
+            _ => None,
+        }
+    }
+
+    /// The operation that it does with what the user chose for it, and what these choices are kept for in the
+    /// [`ToolChoices`]. `None` if it does none.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene, which has the operations.
+    /// * `extensions` - What the plugins bring to the editor.
+    /// * `session` - What has the choices, and the shape that the user draws.
+    pub fn operation(
+        &self,
+        world: WorldView,
+        extensions: &Extensions,
+        session: &mut ResourceMap,
+    ) -> Option<(Choice, &'static str)> {
+        let shape = session
+            .get::<ShapeToDraw>()
+            .filter(|_| self.look.draws_shapes);
+        let (choice, id) = match (&self.kind, shape) {
+            (Kind::Operation(choice), _) => ((**choice).clone(), self.look.id),
+            (_, Some(shape)) => {
+                let is_shape = |choice: &Choice| {
+                    choice.look.id() == shape.kind && choice.entry.menu == Some(&ADD)
+                };
+                let choice = choices(world, extensions).into_iter().find(is_shape)?;
+                (choice, shape.kind)
+            }
+            _ => (Choice::of_tool(extensions, &self.look)?, self.look.id),
+        };
+        let choices = session.get_or_default::<ToolChoices>();
+        Some((choice.with(choices.of(id)), id))
+    }
+
     /// Tells how to use a tool that is not from a plugin, which tells it by itself.
     ///
     /// # Arguments
@@ -166,7 +208,10 @@ pub fn use_tools(
     state.held_operation = None;
     match tool.map(|tool| &tool.kind) {
         Some(Kind::Own(own)) => state.own_tool = *own,
-        Some(Kind::Operation(choice)) => state.held_operation = Some((**choice).clone()),
+        Some(Kind::Operation(_)) => {
+            let does = tool.and_then(|it| it.operation(ctx.world, ctx.extensions, ctx.session));
+            state.held_operation = does.map(|(choice, _)| choice);
+        }
         Some(Kind::Plugin) | None => {}
     }
     if let Some(tool) = tool {

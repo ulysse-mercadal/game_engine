@@ -4,11 +4,14 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Mat3, Vec3};
 use modeling_editor_types::{
-    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch, ToolStep, WorkOn,
+    MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolChoices, ToolStep, WorkOn,
     sections,
 };
 use scene_editor_types::Projection;
-use serde_json::json;
+use serde_json::{Value, json};
+
+const ID: &str = "cut_tools.bisect";
+const OPERATION: &str = "mesh.bisect";
 
 /// Cuts the selection along a plane, that the user draws as a line.
 pub struct BisectTool;
@@ -20,14 +23,9 @@ struct Start(Pos2);
 
 impl MeshTool for BisectTool {
     fn look(&self) -> MeshToolLook {
-        let look = MeshToolLook::new(
-            "cut_tools.bisect",
-            "Cut in two",
-            Icon::Bisect,
-            &sections::CUT,
-            40,
-        );
-        look.only_on(WorkOn::Mesh)
+        let look = MeshToolLook::new(ID, "Cut in two", Icon::Bisect, &sections::CUT, 40);
+        look.does(OPERATION, &["point", "normal"])
+            .only_on(WorkOn::Mesh)
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -57,21 +55,24 @@ impl MeshTool for BisectTool {
             ctx.tool.session.insert(Start(start));
             return ToolStep::Busy;
         }
-        if let Some(action) = cut(edited, ctx.tool.projection, [start, end]) {
+        if let Some(mut settings) = plane(edited, ctx.tool.projection, [start, end]) {
+            let choices = ctx.tool.session.get_or_default::<ToolChoices>();
+            choices.fill(ID, &mut settings);
+            let action = edited.operate(OPERATION, settings);
             ctx.tool.commands.act(&action);
         }
         ToolStep::Done
     }
 }
 
-/// What cuts along a line of the screen. `None` if it is too short to mean something.
+/// The settings of the plane that goes through a line of the screen. `None` if it is too short to mean something.
 ///
 /// # Arguments
 ///
 /// * `edited` - The mesh.
 /// * `projection` - How the view shows the world.
 /// * `line` - The ends of the line.
-fn cut(edited: &MeshInView, projection: &Projection, line: [Pos2; 2]) -> Option<Operate> {
+fn plane(edited: &MeshInView, projection: &Projection, line: [Pos2; 2]) -> Option<Value> {
     const SHORTEST: f32 = 4.0;
     let [start, end] = line;
     if start.distance(end) < SHORTEST {
@@ -88,6 +89,5 @@ fn cut(edited: &MeshInView, projection: &Projection, line: [Pos2; 2]) -> Option<
     let normal = (to - from).cross(projection.ray(start).direction);
     let normal = (Mat3::from(edited.place.matrix3).transpose() * normal).try_normalize()?;
     let point = edited.place.inverse().transform_point3(from);
-    let settings = json!({ "point": point, "normal": normal });
-    Some(edited.operate("mesh.bisect", settings))
+    Some(json!({ "point": point, "normal": normal }))
 }
