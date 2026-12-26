@@ -1,14 +1,32 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use std::f32::consts::PI;
+use std::ops::Range;
+
+/// The place of a vertex in the list of a mesh, then its new position and its new normal.
+pub type VertexMove = (u32, [Vec3; 2]);
 
 /// Triangles. Their front is where vertices turn counter-clockwise.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Mesh {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
     /// The lowest and highest corners of a box around the vertices.
     bounds: Option<[Vec3; 2]>,
+    /// How many times [`move_vertices`](Self::move_vertices) changed it.
+    edits: u64,
+    /// The last of these edits that changed each page of the vertices. Empty if there was none.
+    pages: Vec<u64>,
+}
+
+/// How many vertices follow each other in a page. Those who follow a mesh take whole pages.
+const PAGE: usize = 512;
+
+/// How a mesh came to its vertices does not matter.
+impl PartialEq for Mesh {
+    fn eq(&self, other: &Self) -> bool {
+        self.vertices == other.vertices && self.indices == other.indices
+    }
 }
 
 engine_api::asset!(Mesh, "scene.mesh");
@@ -64,6 +82,55 @@ impl Mesh {
     /// The lowest and highest corners of a box around it. `None` if it is empty.
     pub fn bounds(&self) -> Option<[Vec3; 2]> {
         self.bounds
+    }
+
+    /// Moves some of the vertices, for a mesh that is long to make again. The triangles and the texture
+    /// coordinates stay the same. The [bounds](Self::bounds) grow if they have to, but never shrink.
+    ///
+    /// # Arguments
+    ///
+    /// * `moves` - What to move, and where.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the mesh does not have one of them.
+    pub fn move_vertices(&mut self, moves: impl IntoIterator<Item = VertexMove>) {
+        self.edits += 1;
+        self.pages.resize(self.vertices.len().div_ceil(PAGE), 0);
+        for (index, [position, normal]) in moves {
+            let index = index as usize;
+            let vertex = &mut self.vertices[index];
+            vertex.position = position.to_array();
+            vertex.normal = normal.to_array();
+            self.pages[index / PAGE] = self.edits;
+            let [low, high] = self.bounds.unwrap_or([position, position]);
+            self.bounds = Some([low.min(position), high.max(position)]);
+        }
+    }
+
+    /// How many times [`move_vertices`](Self::move_vertices) changed it.
+    pub fn edits(&self) -> u64 {
+        self.edits
+    }
+
+    /// The parts of the list of vertices that changed since, the first one first.
+    ///
+    /// # Arguments
+    ///
+    /// * `edits` - How many [edits](Self::edits) are already known.
+    pub fn changed_since(&self, edits: u64) -> Vec<Range<usize>> {
+        let pages = self.pages.iter().enumerate();
+        let changed = pages.filter(|(_, edit)| **edit > edits);
+        let mut parts: Vec<Range<usize>> = Vec::new();
+        for (page, _) in changed {
+            let start = page * PAGE;
+            let end = (start + PAGE).min(self.vertices.len());
+            match parts.last_mut().filter(|part| part.end == start) {
+                Some(part) => part.end = end,
+                None => parts.push(start..end),
+            }
+        }
+        parts
     }
 
     /// A box centered on the origin.
@@ -140,6 +207,8 @@ impl Mesh {
             vertices,
             indices,
             bounds,
+            edits: 0,
+            pages: Vec::new(),
         }
     }
 }

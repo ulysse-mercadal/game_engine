@@ -129,10 +129,16 @@ impl Objects {
     ///
     /// * `mesh` - Finds the meshes that are on the card.
     fn has_same_meshes(&self, mut mesh: impl FindMesh) -> bool {
-        let revision = |mesh: &Option<Arc<GpuMesh>>| mesh.as_ref().map(|mesh| mesh.revision);
+        let look = |mesh: &GpuMesh| (mesh.revision, mesh.bounds);
         let mut groups = self.groups.iter();
-        groups
-            .all(|group| revision(&group.uploaded) == revision(&mesh(&group.mesh, group.deformed)))
+        groups.all(|group| {
+            let is_bent = group.deformed.is_some();
+            let mesh = mesh(&group.mesh, group.deformed);
+            match (&group.uploaded, &mesh) {
+                (Some(old), Some(new)) if is_bent => old.revision == new.revision,
+                (old, new) => old.as_deref().map(look) == new.as_deref().map(look),
+            }
+        })
     }
 
     /// Moves the objects that changed place. `None` if one has to go to another group.

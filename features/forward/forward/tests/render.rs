@@ -510,6 +510,35 @@ fn a_replaced_asset_shows_at_once() {
 }
 
 /// The camera is inside the cube.
+/// The box leaves the place where it was, and its shadow and its limits follow.
+#[test]
+fn a_mesh_can_change_in_place() {
+    with_every_api(|studio| {
+        studio.camera(Vec3::new(1.0, 2.0, 5.0));
+        studio.sun(Vec3::new(-1.0, -1.0, -1.0), 3.0);
+        studio.material("paint", matte(Vec3::ONE));
+        studio.object("cube", "paint", Transform::default());
+        let before = studio.render();
+        let mut moved = Mesh::cuboid(Vec3::ONE);
+        let vertices = moved.vertices().iter().map(|vertex| {
+            let position = Vec3::from(vertex.position) + Vec3::X * 1.2;
+            [position, Vec3::from(vertex.normal)]
+        });
+        let vertices: Vec<_> = (0..).zip(vertices).collect();
+        studio.assets(|assets| assets.insert("cube", Mesh::cuboid(Vec3::ONE)));
+        studio.render();
+        studio.assets(|assets| {
+            let change = |mesh: &mut Mesh| mesh.move_vertices(vertices.clone());
+            assets.edit("cube", change).unwrap();
+        });
+        let edited = studio.render();
+        moved.move_vertices(vertices);
+        studio.assets(|assets| assets.insert("cube", moved));
+        assert_eq!(edited, studio.render());
+        assert_ne!(edited, before);
+    });
+}
+
 #[test]
 fn a_double_sided_surface_is_visible_from_behind() {
     with_every_api(|studio| {
