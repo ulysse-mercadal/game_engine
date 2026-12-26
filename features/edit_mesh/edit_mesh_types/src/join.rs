@@ -1,5 +1,6 @@
 use crate::mesh::Corner;
-use crate::{Attribute, Domain, EditMesh, Mix, Weight, Weights, names};
+use crate::relief::Taken;
+use crate::{Attribute, Domain, EditMesh, Mix, Relief, Weight, Weights, names};
 use glam::{Affine3A, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,6 +24,8 @@ impl EditMesh {
             [Domain::Vertex, Domain::Edge, Domain::Corner].map(|it| self.count(it) as u32);
         joined.attributes = joined_attributes(&joined, &other);
         joined.weights = Arc::new(joined_weights(self, &other));
+        let reliefs = [self, &other].map(|it| (it.relief(), it.count(Domain::Corner)));
+        joined.relief = Relief::joined(reliefs);
         Arc::make_mut(&mut joined.positions).extend(other.positions.iter());
         let ends = other
             .edges
@@ -68,6 +71,14 @@ impl EditMesh {
             corners.collect::<Vec<_>>()
         });
         turned.corners = Arc::new(corners.collect());
+        turned.relief = self.relief.as_ref().map(|relief| {
+            let corners = order.iter().map(|corner| Taken {
+                corner: Some(*corner),
+                is_turned: true,
+                is_inside_out: true,
+            });
+            relief.taken(&corners.collect::<Vec<_>>())
+        });
         let mixes: Vec<_> = order.into_iter().map(Mix::copy).collect();
         for attribute in &mut turned.attributes {
             if attribute.domain == Domain::Corner {

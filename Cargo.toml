@@ -72,6 +72,7 @@ debug_view = { path = "features/debug_view/debug_view" }
 debug_view_editor = { path = "features/debug_view/debug_view_editor" }
 gizmo_editor = { path = "features/gizmo/gizmo_editor" }
 gizmo_editor_types = { path = "features/gizmo/gizmo_editor_types" }
+mesh_levels_types = { path = "features/edit_mesh/mesh_levels_types" }
 mesh_quads_types = { path = "features/edit_mesh/mesh_quads_types" }
 mesh_tools_types = { path = "features/edit_mesh/mesh_tools_types" }
 mesh_volumes_types = { path = "features/edit_mesh/mesh_volumes_types" }
@@ -132,6 +133,8 @@ mesh_deform_modifier = { path = "features/modifiers/mesh_deform_modifier" }
 mesh_deform_modifier_editor = { path = "features/modifiers/mesh_deform_modifier_editor" }
 mirror_modifier = { path = "features/modifiers/mirror_modifier" }
 mirror_modifier_editor = { path = "features/modifiers/mirror_modifier_editor" }
+multiresolution_modifier = { path = "features/modifiers/multiresolution_modifier" }
+multiresolution_modifier_editor = { path = "features/modifiers/multiresolution_modifier_editor" }
 normal_edit_modifier = { path = "features/modifiers/normal_edit_modifier" }
 normal_edit_modifier_editor = { path = "features/modifiers/normal_edit_modifier_editor" }
 remesh_modifier = { path = "features/modifiers/remesh_modifier" }

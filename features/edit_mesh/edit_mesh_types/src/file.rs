@@ -1,6 +1,6 @@
 use crate::mesh::{Corner, check_edges, check_faces};
 use crate::numbers::{Reader, Writer, damaged};
-use crate::{Attribute, Domain, EditMesh, EditMeshError, Values, Weight, Weights};
+use crate::{Attribute, Domain, EditMesh, EditMeshError, Relief, Values, Weight, Weights};
 use glam::{Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -9,10 +9,13 @@ use std::sync::Arc;
 pub const FILE_EXTENSION: &str = "mesh";
 
 const MAGIC: [u8; 8] = *b"EDITMESH";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
+/// The version that knows no details over the faces, for those without any.
+const FLAT_VERSION: u32 = 1;
 
 /// The start of the file, as JSON, tells what the numbers that follow are. They are in the
-/// order of the fields, four bytes each, the lowest first. Those of attributes come last.
+/// order of the fields, four bytes each, the lowest first. Those of attributes come next, and those
+/// of the details over the faces come last.
 #[derive(Serialize, Deserialize)]
 struct Header {
     vertices: usize,
@@ -25,6 +28,15 @@ struct Header {
     materials: Vec<String>,
     drawn_uv: String,
     attributes: Vec<AttributeHeader>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relief: Option<ReliefHeader>,
+}
+
+/// What the numbers of the details over the faces are. They come after the attributes.
+#[derive(Serialize, Deserialize)]
+struct ReliefHeader {
+    levels: u32,
+    painted: Vec<AttributeHeader>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -51,7 +63,11 @@ impl EditMesh {
         let header = serde_json::to_vec(&self.header());
         let header = header.expect("it only has texts and numbers");
         let mut bytes = MAGIC.to_vec();
-        bytes.extend(VERSION.to_le_bytes());
+        let version = match self.relief {
+            Some(_) => VERSION,
+            None => FLAT_VERSION,
+        };
+        bytes.extend(version.to_le_bytes());
         bytes.extend((header.len() as u32).to_le_bytes());
         bytes.extend(header);
         let mut numbers = Writer(bytes);
@@ -68,6 +84,14 @@ impl EditMesh {
         }
         for attribute in &self.attributes {
             numbers.values(&attribute.values);
+        }
+        if let Some(relief) = &self.relief {
+            for level in 1..=relief.level_count() {
+                let offsets = relief.offsets(level).iter();
+                numbers.floats(offsets.flat_map(|it| it.to_array()));
+            }
+            let painted = relief.all_painted();
+            painted.for_each(|(_, _, values)| numbers.values(values));
         }
         numbers.0
     }
@@ -110,6 +134,7 @@ impl EditMesh {
             materials: self.materials.clone(),
             drawn_uv: self.drawn_uv.clone(),
             attributes: attributes.collect(),
+            relief: self.relief.as_ref().map(ReliefHeader::of),
         }
     }
 
@@ -131,6 +156,57 @@ fn kind(values: &Values) -> Kind {
         Values::Vec2(_) => Kind::Vec2,
         Values::Vec3(_) => Kind::Vec3,
         Values::Vec4(_) => Kind::Vec4,
+    }
+}
+
+impl ReliefHeader {
+    /// Describes details.
+    ///
+    /// # Arguments
+    ///
+    /// * `relief` - The details.
+    fn of(relief: &Relief) -> Self {
+        let painted = relief.all_painted();
+        let painted = painted.map(|(name, domain, values)| AttributeHeader {
+            name: name.to_owned(),
+            domain,
+            values: kind(values),
+        });
+        Self {
+            levels: relief.level_count(),
+            painted: painted.collect(),
+        }
+    }
+
+    /// Reads the numbers that it describes.
+    ///
+    /// # Arguments
+    ///
+    /// * `numbers` - What follows the attributes.
+    /// * `corners` - How many corners the mesh has.
+    fn read(self, numbers: &mut Reader, corners: usize) -> Result<Relief, EditMeshError> {
+        if !(1..=Relief::MOST_LEVELS).contains(&self.levels) {
+            return Err(damaged("the details have a wrong number of levels"));
+        }
+        let mut relief = Relief::default();
+        for level in 1..=self.levels {
+            let offsets = numbers.vectors(corners.saturating_mul(Relief::points(level)))?;
+            let offsets: Vec<_> = offsets.into_iter().map(Vec3::from_array).collect();
+            if !offsets.iter().all(|offset| offset.is_finite()) {
+                return Err(damaged("a detail is nowhere"));
+            }
+            relief.add_level(offsets);
+        }
+        for painted in self.painted {
+            let AttributeHeader {
+                name,
+                domain,
+                values,
+            } = painted;
+            let read = |count| numbers.values(values, count);
+            relief.read_painted(name, domain, corners, read)?;
+        }
+        Ok(relief)
     }
 }
 
@@ -171,6 +247,9 @@ impl Header {
                 domain: attribute.domain,
                 values: Arc::new(values),
             });
+        }
+        if let Some(relief) = self.relief {
+            mesh.relief = Some(relief.read(&mut numbers, mesh.count(Domain::Corner))?);
         }
         mesh.materials = self.materials;
         mesh.drawn_uv = self.drawn_uv;
