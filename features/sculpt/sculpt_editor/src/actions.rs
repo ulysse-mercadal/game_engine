@@ -40,7 +40,11 @@ pub fn register(registrar: &mut EditorRegistrar) {
 pub struct Sculpt {
     /// The mesh, or the last selected object. It must be one that can be edited.
     pub object: Option<Entity>,
-    /// What to sculpt with: `sculpt.draw`, `sculpt.smooth` or `sculpt.grab`, or a brush of another plugin.
+    /// What to sculpt with. These add volume: `sculpt.draw`, `draw_sharp`, `clay`, `clay_strips`, `clay_thumb`, `layer`,
+    /// `inflate`, `blob`, `crease`, `soft_crease`. These flatten: `smooth`, `sharpen`, `flatten`, `scrape`, `fill`,
+    /// `two_planes`, `plateau`, `trim`. These pull: `grab`, `grab_flat`, `grab_silhouette`, `grab_elastic`, `snake`,
+    /// `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pinch`. They all start with `sculpt.`. Other plugins can add
+    /// more.
     pub brush: String,
     /// Where the brush goes, in the world, in order. A brush that takes the surface along holds what is around the
     /// first one, and leaves it at the last one.
@@ -73,7 +77,10 @@ pub struct Sculpt {
     /// The plane that the brush pushes the surface to, and along which it does everything else. Without it, what the
     /// user chose.
     pub plane: Option<SculptPlane>,
-    /// The numbers that only some brushes have, in the order of their panel. Without them, what the user chose.
+    /// The numbers that only some brushes have, in this order. `layer`: its height in meters. `blob`: its roundness.
+    /// `crease`, `soft_crease` and `snake`: how much they tighten. `two_planes`: their angle in degrees. `plateau`: how
+    /// far above, then below it reaches, in radiuses. `trim`: how deep it cuts, in radiuses. `grab_elastic` and
+    /// `soft_snake`: how much volume they keep. Without them, what the user chose.
     pub own: Vec<f32>,
     /// How far the brush turned around the first point, in radians, counterclockwise from outside. Only for a brush
     /// that twists.
@@ -184,8 +191,8 @@ impl Sculpt {
         settings.is_circle = self.is_circle.unwrap_or(settings.is_circle);
         settings.is_front_only = self.is_front_only.unwrap_or(settings.is_front_only);
         settings.plane = self.plane.unwrap_or(settings.plane);
-        if !self.own.is_empty() {
-            settings.own = self.own.clone();
+        for (own, given) in settings.own.iter_mut().zip(&self.own) {
+            *own = *given;
         }
         let symmetry = [self.mirror_x, self.mirror_y, self.mirror_z];
         settings.held(kind, ctx.extensions, space, symmetry)
@@ -226,6 +233,11 @@ impl Sculpt {
             return Err(ActionError::new(tr(
                 "A size or a strength cannot be below zero",
             )));
+        }
+        let limits = kind.own.iter().map(|setting| setting.limits);
+        let is_out = |(own, [lowest, highest]): (&f32, [f32; 2])| !(lowest..=highest).contains(own);
+        if self.own.len() > kind.own.len() || self.own.iter().zip(limits).any(is_out) {
+            return Err(wrong_own(kind));
         }
         let shapes = falloffs(ctx.extensions);
         let shapes: Vec<_> = shapes.iter().map(|shape| shape.id).collect();
@@ -330,6 +342,23 @@ impl Sculpted {
         known.0.retain(|it| it.action != *action);
         session.insert(known);
     }
+}
+
+/// Says which numbers a brush can have in [`Sculpt::own`].
+///
+/// # Arguments
+///
+/// * `kind` - The brush.
+fn wrong_own(kind: &SculptBrushKind) -> ActionError {
+    let each = kind.own.iter().map(|setting| {
+        let [lowest, highest] = setting.limits;
+        format!("{} ({lowest} - {highest})", tr(setting.label))
+    });
+    let each = each.collect::<Vec<_>>().join(", ");
+    ActionError::new(tr_with(
+        "What only this brush has, in order: {each}",
+        &[("each", &each)],
+    ))
 }
 
 /// Says that something does not exist, with what does.

@@ -10,7 +10,7 @@ use editor_api::{GameState, Panel, PanelContext};
 use engine_api::Extensions;
 use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{FalloffShape, RADIUS, falloffs};
-use sculpt_editor_types::{OwnUnit, SculptBrushKind};
+use sculpt_editor_types::{OwnUnit, PlaneUse, SculptBrushKind};
 use sculpt_types::{Footprint, Reach};
 
 /// The settings of the current brush.
@@ -42,7 +42,9 @@ impl Panel for BrushPanel {
             });
             Block::new(id.with("falloff"), Icon::Curve, tr("Falloff")).show(ui, |ui| {
                 let own = settings.of_mut(&kind);
-                falloff_fields(ui, ctx.extensions, own);
+                if !matches!(kind.footprint, Footprint::Wide(_)) {
+                    falloff_fields(ui, ctx.extensions, own);
+                }
                 border_fields(ui, &kind, own);
             });
             if !kind.own.is_empty() {
@@ -50,11 +52,13 @@ impl Panel for BrushPanel {
                     own_fields(ui, &kind, settings.of_mut(&kind));
                 });
             }
-            let title = tr("Plane and normal");
-            let block = Block::new(id.with("plane"), Icon::AlongNormals, title);
-            block.closed("").show(ui, |ui| {
-                plane::fields(ui, &mut settings.of_mut(&kind).plane);
-            });
+            if kind.plane_use != PlaneUse::Nothing {
+                let title = tr("Plane and normal");
+                let block = Block::new(id.with("plane"), Icon::AlongNormals, title);
+                block.closed("").show(ui, |ui| {
+                    plane::fields(ui, &kind, &mut settings.of_mut(&kind).plane);
+                });
+            }
             Block::new(id.with("symmetry"), Icon::Symmetry, tr("Symmetry")).show(ui, |ui| {
                 symmetry_field(ui, &mut settings.symmetry);
             });
@@ -165,7 +169,9 @@ fn border_fields(ui: &mut Ui, kind: &SculptBrushKind, own: &mut BrushSettings) {
             own.is_circle = chosen == 1;
         }
     }
-    number_field(ui, tr("Hardness"), &mut own.hardness, &level());
+    if !matches!(kind.footprint, Footprint::Wide(_)) {
+        number_field(ui, tr("Hardness"), &mut own.hardness, &level());
+    }
     let label = tr("Front only");
     own.is_front_only ^= switch(ui, label, own.is_front_only);
 }
