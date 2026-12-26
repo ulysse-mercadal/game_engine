@@ -2,7 +2,7 @@ use editor_api::egui::{Color32, Pos2, Ui};
 use editor_api::ui_kit::view;
 use glam::Vec3;
 use modeling_editor_types::{HeldAxis, MeshToolContext, Sketch, StartMotion, ToolStep};
-use scene_editor_types::{Projection, ToolContext};
+use scene_editor_types::{Projection, ToolContext, distance_to_line};
 use std::f32::consts::TAU;
 
 /// Something that the user can press to start an operation. Places are in the world.
@@ -114,6 +114,21 @@ fn under(handles: &[Handle], projection: &Projection, pointer: Pos2) -> Option<u
 }
 
 impl Handle {
+    /// Whether the user can tell the handle from the point that does not move: a size compares how far
+    /// the mouse is from both.
+    ///
+    /// # Arguments
+    ///
+    /// * `projection` - How the view shows the world.
+    pub fn is_apart(&self, projection: &Projection) -> bool {
+        const CLOSEST: f32 = 16.0;
+        let center = self
+            .motion
+            .center
+            .and_then(|center| projection.point(center));
+        center.is_some_and(|center| self.distance(projection, center) >= CLOSEST)
+    }
+
     /// Draws it.
     ///
     /// # Arguments
@@ -137,7 +152,7 @@ impl Handle {
     fn distance(&self, projection: &Projection, pointer: Pos2) -> f32 {
         let to_line = |ends: &[Vec3]| {
             let ends = projection.line([ends[0], ends[1]]);
-            ends.map_or(f32::INFINITY, |ends| distance(ends, pointer))
+            ends.map_or(f32::INFINITY, |ends| distance_to_line(pointer, ends))
         };
         let to_path =
             |points: &[Vec3]| points.windows(2).map(to_line).fold(f32::INFINITY, f32::min);
@@ -151,19 +166,6 @@ impl Handle {
             Shape::Dot(place) => to_line(&[*place, *place]),
         }
     }
-}
-
-/// How far a point is from a line.
-///
-/// # Arguments
-///
-/// * `line` - The ends of the line.
-/// * `point` - The point.
-fn distance(line: [Pos2; 2], point: Pos2) -> f32 {
-    let [a, b] = line;
-    let way = b - a;
-    let along = (point - a).dot(way) / way.length_sq().max(f32::MIN_POSITIVE);
-    point.distance(a + way * along.clamp(0.0, 1.0))
 }
 
 /// The length in the world of a length on the screen, where something is. `None` behind the user.

@@ -38,6 +38,7 @@ impl MeshTool for GizmoTool {
             eye: -ctx.tool.projection.forward(),
             unit,
             is_local,
+            grows_local: is_local || ctx.edited.is_none(),
         };
         use_handles(ui, ctx, &gizmo.handles())
     }
@@ -53,6 +54,8 @@ struct Gizmo {
     /// The length in the world of a point of the screen.
     unit: f32,
     is_local: bool,
+    /// Whether sizes are along the local axes. An object has no others.
+    grows_local: bool,
 }
 
 impl Gizmo {
@@ -112,15 +115,21 @@ impl Gizmo {
         const POINT: f32 = 56.0;
         const ARROW: [f32; 2] = [82.0, 112.0];
         const SHORTEST: f32 = 0.1;
-        let limit = along(axis, self.is_local);
-        let way = limit.direction(axis, &self.place);
-        if way.cross(self.eye).length() < SHORTEST {
-            return Vec::new();
-        }
-        let at = |far: f32| self.center + way * far * self.unit;
-        let moves = self.handle("mesh.move", Shape::Arrow(ARROW.map(at)), Some(limit));
-        let grows = self.handle("mesh.resize", Shape::Dot(at(POINT)), Some(limit));
-        vec![moves, grows]
+        let [moves, grows] = [self.is_local, self.grows_local].map(|is_local| {
+            let limit = along(axis, is_local);
+            let way = limit.direction(axis, &self.place);
+            (way.cross(self.eye).length() >= SHORTEST).then_some((limit, way))
+        });
+        let at = |way: Vec3, far: f32| self.center + way * far * self.unit;
+        let moves = moves.map(|(limit, way)| {
+            let arrow = Shape::Arrow(ARROW.map(|far| at(way, far)));
+            self.handle("mesh.move", arrow, Some(limit))
+        });
+        let grows = grows.map(|(limit, way)| {
+            let point = Shape::Dot(at(way, POINT));
+            self.handle("mesh.resize", point, Some(limit))
+        });
+        moves.into_iter().chain(grows).collect()
     }
 
     /// The square that moves everything except along an axis. `None` if it is seen from its side.
@@ -162,6 +171,7 @@ mod tests {
             eye: Vec3::ONE.normalize(),
             unit: 0.01,
             is_local: false,
+            grows_local: false,
         };
         assert_eq!(gizmo.handles().len(), 14);
         gizmo.eye = Vec3::Z;

@@ -4,7 +4,7 @@ use editor_api::PanelContext;
 use editor_api::egui::{Color32, Pos2, Rgba, Shape, Ui};
 use editor_api::ui_kit::{Theme, view};
 use engine_api::ecs::Entity;
-use scene_editor_types::{Projection, ViewMarks};
+use scene_editor_types::{Projection, ViewMarks, distance_to_line};
 
 /// How far from a line the mouse can be, in points.
 const REACH: f32 = 6.0;
@@ -53,7 +53,10 @@ impl Marks {
     /// * `pointer` - Where the mouse is.
     pub fn at(&self, pointer: Pos2) -> Option<Entity> {
         let distances = self.0.iter().map(|mark| {
-            let distances = mark.lines.iter().map(|ends| distance(pointer, *ends));
+            let distances = mark
+                .lines
+                .iter()
+                .map(|ends| distance_to_line(pointer, *ends));
             (mark.entity, distances.fold(f32::INFINITY, f32::min))
         });
         let closest = distances.min_by(|(_, a), (_, b)| a.total_cmp(b));
@@ -81,33 +84,5 @@ impl Marks {
                 .map(|ends| Shape::line_segment(*ends, stroke));
             ui.painter().extend(shapes);
         }
-    }
-}
-
-/// How far a point is from a segment.
-///
-/// # Arguments
-///
-/// * `point` - The point.
-/// * `start` - An end of the segment.
-/// * `end` - The other one.
-fn distance(point: Pos2, [start, end]: [Pos2; 2]) -> f32 {
-    let along = end - start;
-    let length = along.length_sq().max(f32::EPSILON);
-    let ratio = (point - start).dot(along) / length;
-    point.distance(start + along * ratio.clamp(0.0, 1.0))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use editor_api::egui::pos2;
-
-    #[test]
-    fn the_distance_stops_at_the_ends_of_a_line() {
-        let line = [pos2(0.0, 0.0), pos2(10.0, 0.0)];
-        assert_eq!(distance(pos2(5.0, 3.0), line), 3.0);
-        assert_eq!(distance(pos2(13.0, 4.0), line), 5.0);
-        assert_eq!(distance(pos2(3.0, 4.0), [line[0]; 2]), 5.0);
     }
 }
