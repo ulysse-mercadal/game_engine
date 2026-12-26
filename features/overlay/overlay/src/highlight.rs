@@ -28,10 +28,15 @@ impl Extractor for ExtractHighlight {
     fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
         let nothing = Highlight::default();
         let highlight = ctx.settings.get::<Highlight>().unwrap_or(&nothing);
-        ctx.inputs.insert(Highlighted {
+        let mut found = Highlighted {
             selected: with_children(ctx.world, highlight.selected.iter().copied()),
             hovered: with_children(ctx.world, highlight.hovered),
-        });
+        };
+        if let Some(without) = highlight.without {
+            found.selected.remove(&without);
+            found.hovered.remove(&without);
+        }
+        ctx.inputs.insert(found);
         Ok(())
     }
 }

@@ -25,7 +25,7 @@ struct Start(Pos2);
 impl MeshTool for BisectTool {
     fn look(&self) -> MeshToolLook {
         let look = MeshToolLook::new(ID, "Cut in two", Icon::Bisect, &sections::CUT, 40);
-        look.does(OPERATION, &["point", "normal"])
+        look.does(OPERATION, &["point", "normal", "seen_from"])
             .only_on(WorkOn::Mesh)
             .taught_by(lessons::BISECT)
     }
@@ -96,6 +96,15 @@ fn plane(place: &Affine3A, projection: &Projection, line: [Pos2; 2]) -> Option<V
     let to = projection.level_with(end, depth)?;
     let normal = (to - from).cross(projection.ray(start).direction);
     let normal = (Mat3::from(place.matrix3).transpose() * normal).try_normalize()?;
-    let point = place.inverse().transform_point3(from);
-    Some(json!({ "point": point, "normal": normal }))
+    let to_mesh = place.inverse();
+    let eye = projection.eye_place();
+    let seen_from = json!({
+        "eye": eye.map(|eye| to_mesh.transform_point3(eye)),
+        "direction": to_mesh.transform_vector3(projection.forward()),
+    });
+    Some(json!({
+        "point": to_mesh.transform_point3(from),
+        "normal": normal,
+        "seen_from": seen_from,
+    }))
 }

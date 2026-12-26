@@ -61,6 +61,8 @@ pub fn visible_layers(ctx: &ExtractContext, layers: &Layers) -> u32 {
 pub struct Highlight {
     pub selected: Vec<Entity>,
     pub hovered: Option<Entity>,
+    /// Does not stand out, even as a child of another one: its own elements do, for instance.
+    pub without: Option<Entity>,
 }
 
 /// Point of view. Absent if the scene has no camera.
