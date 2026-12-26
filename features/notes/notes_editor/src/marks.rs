@@ -10,24 +10,23 @@ pub struct NoteMarks;
 
 impl ViewMark for NoteMarks {
     fn marks(&self, world: WorldView, _: &[Entity]) -> Vec<Mark> {
-        let marks = visible(world).into_iter().map(|note| Mark {
-            entity: note.entity,
-            color: Some(note.notes.color),
-            lines: note.lines().collect(),
-        });
-        marks.collect()
+        visible(world, |seen| Mark {
+            entity: seen.entity,
+            color: Some(seen.notes.color),
+            lines: seen.lines().collect(),
+        })
     }
 }
 
 /// Notes that the user sees.
-pub struct Seen {
+pub struct Seen<'a> {
     pub entity: Entity,
-    pub notes: Notes,
+    pub notes: &'a Notes,
     /// From the object to the world.
     pub place: Affine3A,
 }
 
-impl Seen {
+impl Seen<'_> {
     /// The parts of the lines, in the world.
     fn lines(&self) -> impl Iterator<Item = [Vec3; 2]> {
         let parts = self
@@ -39,18 +38,23 @@ impl Seen {
     }
 }
 
-/// The notes of the scene that are not hidden.
+/// What is read in each of the notes of the scene that are not hidden.
 ///
 /// # Arguments
 ///
 /// * `world` - The scene.
-pub fn visible(world: WorldView) -> Vec<Seen> {
+/// * `read` - Reads notes.
+pub fn visible<T>(world: WorldView, mut read: impl FnMut(Seen) -> T) -> Vec<T> {
     let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
     let all = world.query::<(Entity, &Notes, &GlobalTransform)>();
-    let all = all.iter().map(|(entity, notes, place)| Seen {
-        entity,
-        notes: notes.clone(),
-        place: place.affine,
+    let seen = all.iter().filter(|(entity, ..)| !hidden.contains(entity));
+    let read = seen.map(|(entity, notes, place)| {
+        let place = place.affine;
+        read(Seen {
+            entity,
+            notes,
+            place,
+        })
     });
-    all.filter(|seen| !hidden.contains(&seen.entity)).collect()
+    read.collect()
 }
