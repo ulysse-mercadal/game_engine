@@ -322,6 +322,17 @@ fn faces_are_put_in_groups_by_what_separates_them() {
 }
 
 #[test]
+fn the_highest_group_can_be_hidden() {
+    let cube = cube();
+    let mut state = State::new(&cube);
+    state.groups[0] = i32::MAX;
+    state.hidden[0] = true;
+    let groups = grouped("group_normals", &cube, &state);
+    assert_eq!(groups[0], i32::MAX);
+    assert_eq!(count(&groups), 6);
+}
+
+#[test]
 fn other_colors_leave_the_same_groups() {
     let (mesh, mut state) = halves();
     state.groups[0] = 0;
