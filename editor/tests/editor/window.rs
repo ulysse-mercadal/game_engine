@@ -169,6 +169,8 @@ pub fn editor(project: &Project) -> Editor {
         &rig_editor::EDITOR_PLUGIN,
         &material_editor::EDITOR_PLUGIN,
         &brushes_editor::EDITOR_PLUGIN,
+        &sculpt_brushes_editor::EDITOR_PLUGIN,
+        &sculpt_editor::EDITOR_PLUGIN,
         &paint_editor::EDITOR_PLUGIN,
     ];
     let mut editor = Editor::new(project);

@@ -18,6 +18,7 @@ mod object_tools;
 mod painting;
 mod properties;
 mod scenes;
+mod sculpting;
 mod selection;
 mod texture_coordinates;
 mod tools;

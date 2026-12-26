@@ -1953,6 +1953,8 @@ dependencies = [
  "scene_types",
  "screw_modifier",
  "screw_modifier_editor",
+ "sculpt_brushes_editor",
+ "sculpt_editor",
  "serde",
  "serde_json",
  "sha2",
@@ -5727,6 +5729,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "sculpt_brushes_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "glam",
+ "sculpt_editor_types",
+ "sculpt_types",
+]
+
+[[package]]
+name = "sculpt_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy_reflect",
+ "edit_mesh_types",
+ "editor_api",
+ "engine_api",
+ "glam",
+ "mesh_tools_types",
+ "modeling_editor_types",
+ "modeling_types",
+ "paint_editor_types",
+ "paint_types",
+ "scene_editor_types",
+ "scene_types",
+ "sculpt_editor_types",
+ "sculpt_types",
+]
+
+[[package]]
+name = "sculpt_editor_types"
+version = "0.1.0"
+dependencies = [
+ "editor_api",
+ "engine_api",
+ "sculpt_types",
+]
+
+[[package]]
 name = "sculpt_types"
 version = "0.1.0"
 dependencies = [
@@ -5734,6 +5776,7 @@ dependencies = [
  "glam",
  "mesh_testing",
  "mesh_tools_types",
+ "paint_types",
  "scene_types",
 ]
 

@@ -1,0 +1,298 @@
+//! Meshes that are sculpted in their workspace.
+
+use crate::assistant::{Session, run};
+use crate::painting::draw_in_a_frame;
+use crate::scenes::Copy;
+use crate::weights::mesh;
+use crate::window::*;
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
+use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
+use egui_kittest::kittest::Queryable;
+use engine_api::Assets;
+use engine_api::ecs::Entity;
+use glam::Vec3;
+use modeling_types::MeshInSculpt;
+use scene_types::{DrawnMeshes, Mesh, Transform};
+use serde_json::json;
+use std::sync::Arc;
+
+const SCULPTURE: &str = "Espace de travail Sculpture";
+const PATH: &str = "models/ball.mesh";
+/// The middle of the view, where the ball is.
+const CENTER: Pos2 = pos2(700.0, 450.0);
+
+/// Adds a smooth ball of 1 meter far from the rest of the scene, and selects it.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+fn add_ball(window: &mut Window) -> Entity {
+    let mut ball = mesh_testing::ball(48);
+    ball.values_mut::<bool>(Domain::Face, names::SMOOTH)
+        .fill(true);
+    let world = window.state_mut().world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert(PATH, StoredMesh(Arc::new(ball)));
+    drop(assets);
+    let path = PATH.to_owned();
+    let place = Transform::at(Vec3::new(0.0, 40.0, 0.0));
+    let object = world.spawn((EditableMesh { path }, place)).unwrap();
+    window.state_mut().selection().select(object);
+    window.run_steps(2);
+    object
+}
+
+/// A ball in the middle of the view, that can be sculpted.
+fn open_ball() -> (Window, Entity) {
+    let mut window = open();
+    let object = add_ball(&mut window);
+    window.hover_at(CENTER);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::F);
+    open_tab(&mut window, SCULPTURE);
+    ready(&mut window);
+    (window, object)
+}
+
+/// Waits until the mesh can be sculpted.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+fn ready(window: &mut Window) {
+    for _ in 0..4 {
+        finish_tasks(window);
+        window.run_steps(2);
+    }
+}
+
+/// Holds the button while the mouse goes to the right.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `modifiers` - The keys that are held.
+/// * `by` - How far the mouse goes.
+fn stroke(window: &mut Window, modifiers: Modifiers, by: Vec2) {
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers,
+    };
+    window.hover_at(CENTER);
+    window.run_steps(1);
+    window.input_mut().events.push(button(CENTER, true));
+    window.run_steps(1);
+    for step in 1..=4 {
+        window.hover_at(CENTER + by * step as f32 / 4.0);
+        window.run_steps(1);
+    }
+    window.input_mut().events.push(button(CENTER + by, false));
+    window.run_steps(3);
+}
+
+/// Chooses what the brush does.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `way` - What the user clicks.
+fn choose_way(window: &mut Window, way: &str) {
+    window.get_by_role_and_label(Role::RadioButton, way).click();
+    window.run_steps(2);
+}
+
+/// The volume that a mesh closes.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn volume(mesh: &EditMesh) -> f32 {
+    let faces = 0..mesh.count(Domain::Face) as u32;
+    let parts = faces.map(|face| mesh.face_center(face).dot(mesh.face_area_normal(face)));
+    parts.sum::<f32>() / 6.0
+}
+
+/// Checks that the renderer has the mesh as it is now.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `object` - What has the mesh.
+fn assert_drawn(window: &Window, object: Entity) {
+    let expected = mesh(window, object).parts_to_move(|_| true).remove(0);
+    let world = window.state().world();
+    let drawn = world.get::<DrawnMeshes>(object).unwrap();
+    let assets = world.resource::<Assets>().unwrap();
+    let drawn = assets.get::<Mesh>(&drawn.0[0].mesh).unwrap();
+    assert_eq!(drawn.vertices().len(), expected.mesh.vertices().len());
+    for (drawn, expected) in drawn.vertices().iter().zip(expected.mesh.vertices()) {
+        assert_eq!(drawn.position, expected.position);
+        let normals = [drawn.normal, expected.normal].map(Vec3::from);
+        assert!(normals[0].distance(normals[1]) < 1e-3, "{normals:?}");
+    }
+}
+
+#[test]
+fn a_stroke_raises_the_surface_and_is_undone_at_once() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    assert_drawn(&window, object);
+    stroke(&mut window, Modifiers::NONE, vec2(80.0, 0.0));
+    let after = mesh(&window, object);
+    assert!(volume(&after) > volume(&before) * 1.0001);
+    assert_drawn(&window, object);
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *before);
+    assert_drawn(&window, object);
+    redo(&mut window);
+    assert_eq!(*mesh(&window, object), *after);
+    window.run_steps(2);
+    assert_drawn(&window, object);
+    no_message(&window);
+}
+
+#[test]
+fn control_digs_and_shift_smooths() {
+    let (mut window, object) = open_ball();
+    let before = volume(&mesh(&window, object));
+    stroke(&mut window, Modifiers::COMMAND, vec2(80.0, 0.0));
+    let dug = volume(&mesh(&window, object));
+    assert!(dug < before * 0.9999, "{dug} is not below {before}");
+    undo(&mut window);
+    choose_way(&mut window, "Creuser");
+    stroke(&mut window, Modifiers::NONE, vec2(80.0, 0.0));
+    assert_eq!(volume(&mesh(&window, object)), dug);
+    choose_way(&mut window, "Ajouter");
+    let bumpy = mesh(&window, object);
+    stroke(&mut window, Modifiers::SHIFT, vec2(80.0, 0.0));
+    let smooth = mesh(&window, object);
+    let rest = |mesh: &EditMesh| {
+        let distances = mesh.positions().iter().map(|it| it.length());
+        distances.fold(f32::INFINITY, f32::min)
+    };
+    assert!(rest(&smooth) > rest(&bumpy));
+}
+
+#[test]
+fn a_brush_takes_the_surface_along() {
+    let (mut window, object) = open_ball();
+    click(&mut window, "Saisir");
+    let before = mesh(&window, object);
+    stroke(&mut window, Modifiers::NONE, vec2(0.0, -60.0));
+    let after = mesh(&window, object);
+    let moves = before.positions().iter().zip(after.positions());
+    let moves: Vec<_> = moves.map(|(from, to)| *to - *from).collect();
+    let largest = moves
+        .iter()
+        .max_by(|a, b| a.length().total_cmp(&b.length()));
+    let largest = largest.unwrap();
+    assert!(largest.y > 0.05, "{largest}");
+    assert!(moves.iter().any(|it| *it == Vec3::ZERO));
+    assert_drawn(&window, object);
+}
+
+#[test]
+fn escape_takes_back_a_stroke_of_a_sculpture() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    window.hover_at(CENTER);
+    window.run_steps(1);
+    window.drag_at(CENTER);
+    window.run_steps(1);
+    window.hover_at(CENTER + vec2(40.0, 0.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.drop_at(CENTER);
+    window.run_steps(3);
+    assert!(Arc::ptr_eq(&mesh(&window, object), &before));
+    assert_drawn(&window, object);
+    stroke(&mut window, Modifiers::NONE, vec2(40.0, 0.0));
+    assert_ne!(*mesh(&window, object), *before);
+}
+
+#[test]
+fn two_strokes_of_a_sculpture_in_a_frame_are_undone_one_after_the_other() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    let first: &[Pos2] = &[CENTER, CENTER + vec2(60.0, 0.0)];
+    draw_in_a_frame(&mut window, &[first]);
+    let once = mesh(&window, object);
+    assert_ne!(*once, *before);
+    undo(&mut window);
+    draw_in_a_frame(&mut window, &[first, &[CENTER]]);
+    assert_drawn(&window, object);
+    assert_ne!(*mesh(&window, object), *once);
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *once);
+    undo(&mut window);
+    assert_eq!(*mesh(&window, object), *before);
+    no_message(&window);
+}
+
+#[test]
+fn the_surface_follows_a_change_from_elsewhere() {
+    let (mut window, object) = open_ball();
+    stroke(&mut window, Modifiers::NONE, vec2(40.0, 0.0));
+    let cube = Arc::new(mesh_testing::cube());
+    let world = window.state_mut().world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert(PATH, StoredMesh(cube.clone()));
+    drop(assets);
+    ready(&mut window);
+    assert_drawn(&window, object);
+    click(&mut window, "Saisir");
+    write_number(&mut window, "Rayon", "400");
+    stroke(&mut window, Modifiers::NONE, vec2(0.0, -40.0));
+    assert_ne!(*mesh(&window, object), *cube);
+    assert_drawn(&window, object);
+}
+
+#[test]
+fn nothing_is_sculpted_out_of_the_workspace() {
+    let (mut window, object) = open_ball();
+    let sculpted = |window: &Window| {
+        let world = window.state().world();
+        world.resource::<MeshInSculpt>().unwrap().object
+    };
+    assert_eq!(sculpted(&window), Some(object));
+    open_tab(&mut window, "Espace de travail Scène");
+    ready(&mut window);
+    assert_eq!(sculpted(&window), None);
+}
+
+#[test]
+fn an_ai_sculpts() {
+    let mut session = Session::of(Copy::new(), open());
+    let object = add_ball(&mut session.window);
+    let before = mesh(&session.window, object);
+    let stroke = |brush: &str| {
+        let points = [[0.0, 41.0, 0.0], [0.1, 41.0, 0.0], [0.2, 41.0, 0.0]];
+        json!([{
+            "action": "sculpt.sculpt",
+            "settings": { "brush": brush, "points": points, "radius": 0.3 },
+        }])
+    };
+    run(&mut session, stroke("sculpt.draw"));
+    let raised = mesh(&session.window, object);
+    assert!(volume(&raised) > volume(&before));
+    let refused = json!({ "label": "Non", "actions": stroke("sculpt.nothing") });
+    let error = session.refused("run_actions", refused);
+    assert!(error.contains("sculpt.grab"), "{error}");
+}
+
+#[test]
+fn the_panel_says_why_nothing_can_be_sculpted() {
+    let mut window = open();
+    window.state_mut().selection().clear();
+    open_tab(&mut window, SCULPTURE);
+    let help = "Sélectionnez un objet qui a un maillage";
+    assert!(window.query_all_by_label(help).next().is_some());
+    window.get_by_label("Rechercher un pinceau").click();
+    window.run_steps(1);
+    type_text(&mut window, "liss");
+    window.run_steps(2);
+    assert!(is_shown(&window, "Lisser") && !is_shown(&window, "Saisir"));
+}
