@@ -18,14 +18,90 @@ struct Light {
 }
 
 struct Lights {
-    count: u32,
-    all: array<Light, 64>,
+    /// The distance where the first slice of cells starts, or its logarithm in perspective.
+    start: f32,
+    /// How many slices there are for each unit of the same.
+    scale: f32,
+    /// How many lights reach everything. They are the first ones.
+    suns: u32,
     shadows: array<Shadow, 40>,
 }
 
 @group(0) @binding(1) var<uniform> lights: Lights;
 @group(0) @binding(5) var light_masks: texture_2d_array<f32>;
 @group(0) @binding(6) var mask_sampler: sampler;
+@group(0) @binding(7) var light_table: texture_2d<u32>;
+@group(0) @binding(8) var cell_table: texture_2d<u32>;
+
+/// Columns, rows and slices of the cells in front of the eye.
+const GRID = vec3u(16u, 9u, 24u);
+/// Of the textures above, in pixels.
+const TABLE_WIDTH = 2048u;
+/// How many pixels a light takes.
+const LIGHT_PIXELS = 4u;
+
+/// The lights that may reach a point.
+struct Around {
+    /// The first of them in the cells.
+    first: u32,
+    /// How many there are, with those that reach everything.
+    count: u32,
+}
+
+/// Reads a number of the cells.
+///
+/// # Arguments
+///
+/// * `index` - Its place.
+fn cell_number(index: u32) -> u32 {
+    return textureLoad(cell_table, vec2u(index % TABLE_WIDTH, index / TABLE_WIDTH), 0).r;
+}
+
+/// Finds the lights that may reach a point.
+///
+/// # Arguments
+///
+/// * `position` - The point, in the world.
+fn lights_around(position: vec3f) -> Around {
+    let ahead = dot(position - view.position, view.forward);
+    let depth = select(ahead, log(max(ahead, 1e-20)), view.is_perspective > 0.0);
+    let slice = max((depth - lights.start) * lights.scale, 0.0);
+    if slice >= f32(GRID.z) {
+        return Around(0u, lights.suns);
+    }
+    let clip = view.projection * vec4f(position, 1.0);
+    let place = saturate(clip.xy / clip.w * 0.5 + 0.5) * vec2f(GRID.xy);
+    let tile = min(vec2u(place), GRID.xy - 1u);
+    let cell = (u32(slice) * GRID.y + tile.y) * GRID.x + tile.x;
+    let first = cell_number(2u * cell);
+    return Around(first, lights.suns + cell_number(2u * cell + 1u) - first);
+}
+
+/// Reads one of the lights that may reach a point.
+///
+/// # Arguments
+///
+/// * `around` - All of them.
+/// * `index` - Which one, from 0.
+fn light_around(around: Around, index: u32) -> Light {
+    var number = index;
+    if index >= lights.suns {
+        let cells = 2u * GRID.x * GRID.y * GRID.z;
+        number = cell_number(cells + around.first + index - lights.suns);
+    }
+    let first = number * LIGHT_PIXELS;
+    let corner = vec2u(first % TABLE_WIDTH, first / TABLE_WIDTH);
+    let place = bitcast<vec4f>(textureLoad(light_table, corner, 0));
+    let color = bitcast<vec4f>(textureLoad(light_table, corner + vec2u(1u, 0u), 0));
+    let numbers = textureLoad(light_table, corner + vec2u(2u, 0u), 0);
+    var turn = vec4f(0.0);
+    if numbers.w > 0u {
+        turn = bitcast<vec4f>(textureLoad(light_table, corner + vec2u(3u, 0u), 0));
+    }
+    return Light(
+        place.xyz, place.w, color.xyz, color.w, numbers.x, numbers.y, numbers.z, numbers.w, turn,
+    );
+}
 
 struct Incoming {
     /// Towards the light.
