@@ -1,7 +1,7 @@
 //! Cuts faces along lines that the user draws in a view.
 
 mod finder;
-mod sight;
+pub(crate) mod sight;
 
 use crate::common::DrawnLine;
 use crate::common::with_selection;
@@ -327,10 +327,6 @@ impl Cutter<'_> {
         let Some(rays) = &self.rays else {
             return true;
         };
-        let [from, to] = ends;
-        let mut places = [0.5, 0.1, 0.9, 0.3, 0.7]
-            .map(|part| from.lerp(to, part))
-            .into_iter();
-        places.any(|place| self.sight.sees(rays, face, place))
+        self.sight.sees_line(rays, face, ends)
     }
 }
