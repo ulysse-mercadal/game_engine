@@ -2290,3 +2290,59 @@ fn the_window_of_what_is_seen_keeps_the_choices() {
     assert!(Arc::ptr_eq(&mesh(&mut window), &before));
     no_message(&window);
 }
+
+/// Chooses what to look for in the mesh, in the window "Analyse" that stays open.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What to look for.
+fn look_for(window: &mut Window, name: &str) {
+    let list = window.get_by_role_and_label(Role::ComboBox, "Chercher");
+    list.click();
+    window.run_steps(3);
+    click_last(window, name);
+    wait(window);
+}
+
+/// Clicks on what has a name and was drawn last, such as a line of the menu that is open.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - The name.
+fn click_last(window: &mut Window, name: &str) {
+    let named = window.query_all_by_label(name);
+    named.last().expect("it is in the window").click();
+    window.run_steps(2);
+}
+
+#[test]
+fn what_is_wrong_in_a_mesh_is_found_again_when_it_changes() {
+    let mut window = edit_cube();
+    window
+        .get_by_role_and_label(Role::ComboBox, "Analyse")
+        .click();
+    window.run_steps(3);
+    look_for(&mut window, "Surplombs");
+    assert!(window.query_by_label("Faces : 1").is_some());
+    look_for(&mut window, "Intersections");
+    assert!(window.query_by_label("Rien n'a été trouvé.").is_some());
+    look_for(&mut window, "Plis serrés");
+    assert!(window.query_by_label("Rien n'a été trouvé.").is_some());
+    look_for(&mut window, "Surplombs");
+    window.key_press(Key::Escape);
+    window.run_steps(3);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::X);
+    click_last(&mut window, "Faces");
+    wait(&mut window);
+    window
+        .get_by_role_and_label(Role::ComboBox, "Analyse")
+        .click();
+    window.run_steps(3);
+    assert!(window.query_by_label("Rien n'a été trouvé.").is_some());
+    look_for(&mut window, "Aucune analyse");
+    assert!(window.query_by_label("Rien n'a été trouvé.").is_none());
+}
