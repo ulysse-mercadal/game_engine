@@ -4,8 +4,7 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
-use glam::Vec3;
-use mesh_tools_types::{group_weights, smooth, surface_turns};
+use mesh_tools_types::{group_weights, smooth, smooth_turns};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
 
 #[derive(Default)]
@@ -69,14 +68,16 @@ impl Modifier for CorrectiveSmooth {
                 self.factor.clamp(0.0, 1.0)
             }
         };
-        let smoothed = |positions: &[Vec3]| {
+        let smoothed = |mesh: &EditMesh| {
             let mut smoothed = mesh.clone();
-            smoothed.positions_mut().copy_from_slice(positions);
             smooth(&mut smoothed, amount, self.repeat.min(MOST_STEPS));
             smoothed
         };
-        let [rest, now] = [details, mesh.positions()].map(smoothed);
-        let turns = surface_turns(&rest, &now, &topology);
+        let mut edited = mesh.clone();
+        edited.positions_mut().copy_from_slice(details);
+        let rough = [&edited, mesh];
+        let [rest, now] = rough.map(smoothed);
+        let turns = smooth_turns([&rest, &now], rough, &topology);
         let weights = group_weights(mesh, &self.group);
         let mut corrected = mesh.clone();
         let vertices = (0..mesh.count(Domain::Vertex) as u32).zip(corrected.positions_mut());

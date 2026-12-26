@@ -1,6 +1,6 @@
 use edit_mesh_types::EditMesh;
 use glam::Vec3;
-use mesh_testing::{ball, grid, volume};
+use mesh_testing::{ball, cube, grid, volume};
 use modeling_types::{Modifier, Places};
 use surface_smooth_modifier::SurfaceSmooth;
 
@@ -82,4 +82,33 @@ fn a_mesh_far_from_its_origin_keeps_its_volume_too() {
     at(&mut round, -far);
     let [near, far] = [volume(&apply(&smooth, &ball(16))), volume(&round)];
     assert!((near - far).abs() < near * 0.01, "{near} {far}");
+}
+
+#[test]
+fn a_mesh_that_is_smoothed_many_times_keeps_its_size() {
+    let mut long = ball(12);
+    let places = long.positions_mut().iter_mut();
+    places.for_each(|place| *place *= Vec3::new(1.0, 3.0, 1.0));
+    let mut thin = ball(24);
+    for place in thin.positions_mut() {
+        let radius = 0.3 + place.y * place.y;
+        *place *= Vec3::new(radius, 3.0, radius);
+    }
+    let farthest = |mesh: &EditMesh| {
+        let places = mesh.positions().iter();
+        places.fold(0.0_f32, |far, it| far.max(it.length()))
+    };
+    for shape in [cube(), ball(6), long, thin] {
+        for repeat in [5, 50, 100] {
+            let smooth = SurfaceSmooth {
+                repeat,
+                ..SurfaceSmooth::default()
+            };
+            let round = apply(&smooth, &shape);
+            let [before, after] = [&shape, &round].map(volume);
+            assert!((after - before).abs() < before * 0.02, "{before} {after}");
+            let [before, after] = [&shape, &round].map(farthest);
+            assert!(after < before * 1.1, "{before} {after}");
+        }
+    }
 }

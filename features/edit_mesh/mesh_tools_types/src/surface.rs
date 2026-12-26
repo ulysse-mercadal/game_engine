@@ -196,6 +196,23 @@ impl Surface {
     }
 }
 
+/// The part of the surface of a mesh that belongs to each vertex. The corners of a face have the same part,
+/// however it is cut in triangles.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+pub fn vertex_areas(mesh: &EditMesh) -> Vec<f64> {
+    let mut areas = vec![0.0; mesh.count(Domain::Vertex)];
+    for (index, face) in (0..).zip(mesh.faces()) {
+        let area = mesh.face_area_normal(index).as_dvec3().length() / 2.0;
+        let part = area / face.len() as f64;
+        face.vertices()
+            .for_each(|vertex| areas[vertex as usize] += part);
+    }
+    areas
+}
+
 /// Adds what a triangle brings to its three vertices.
 ///
 /// # Arguments
