@@ -1,5 +1,7 @@
 use crate::handle::{Handle, Shape};
 use edit_mesh_types::{Domain, EditMesh};
+use editor_api::egui::Key;
+use editor_api::ui_kit::{KeyHelp, KeyPart};
 use engine_api::ecs::Value;
 use glam::Vec3;
 use mesh_tools_types::Selection;
@@ -28,8 +30,10 @@ pub struct Lesson {
     pub grab: Grab,
     /// How far it goes on the screen, to the right then down, in points.
     pub pull: [f32; 2],
-    /// What to know, in English and in the order to read it. Each one fits on a line.
-    pub lines: &'static [&'static str],
+    /// What the tool does, in a few words, in English.
+    pub purpose: &'static str,
+    /// The keys that count while the user holds the tool, but not how to click or drag. The last one ends what goes on.
+    pub keys: &'static [KeyHelp],
 }
 
 /// What the line of an example gives to its tool.
@@ -74,8 +78,53 @@ impl Lesson {
         room: 0.3,
         grab: Grab::Free,
         pull: [0.0; 2],
-        lines: &[],
+        purpose: "",
+        keys: &[],
     };
+    /// Holds what the mouse does to an axis.
+    pub const AXES: KeyHelp = KeyHelp {
+        keys: &[
+            KeyPart::Key(Key::X),
+            KeyPart::Key(Key::Y),
+            KeyPart::Key(Key::Z),
+        ],
+        effect: "Locks to an axis",
+    };
+    pub const SLOW: KeyHelp = KeyHelp {
+        keys: &[KeyPart::Shift],
+        effect: "Goes slowly",
+    };
+    pub const LENGTH: KeyHelp = Self::number("Exact length");
+    pub const ANGLE: KeyHelp = Self::number("Exact angle");
+    pub const CANCEL: KeyHelp = KeyHelp {
+        keys: &[KeyPart::Key(Key::Escape), KeyPart::RightButton],
+        effect: "Cancels",
+    };
+
+    /// The row for a number that the user types.
+    ///
+    /// # Arguments
+    ///
+    /// * `effect` - What the number is, in English.
+    pub const fn number(effect: &'static str) -> KeyHelp {
+        KeyHelp {
+            keys: &[KeyPart::Digits],
+            effect,
+        }
+    }
+
+    /// The row for the wheel of the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `effect` - What it changes, in English.
+    pub const fn wheel(effect: &'static str) -> KeyHelp {
+        KeyHelp {
+            keys: &[KeyPart::Wheel],
+            effect,
+        }
+    }
+
     /// A place where the cube is not.
     pub const NOTHING: [[f32; 3]; 2] = [[1.0; 3]; 2];
 

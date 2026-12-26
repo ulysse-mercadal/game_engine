@@ -1,7 +1,7 @@
 use crate::lessons;
 use crate::selected::{Known, Selected};
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use glam::Vec3;
 use modeling_editor_types::{
@@ -28,20 +28,6 @@ impl GizmoTool {
             Self::Rotate => Some("mesh.rotate"),
             Self::Resize => Some("mesh.resize"),
             Self::All => None,
-        }
-    }
-
-    /// How to use it, in English.
-    fn help(self) -> &'static str {
-        match self {
-            Self::Move => "Drag an arrow to move along an axis, or the center to go anywhere.",
-            Self::Rotate => {
-                "Drag a circle to turn around an axis, or the large one to turn in the view."
-            }
-            Self::Resize => {
-                "Drag a point to resize along an axis, or the circle to resize everything."
-            }
-            Self::All => "Arrows move, circles turn, points resize along an axis.",
         }
     }
 }
@@ -81,7 +67,6 @@ impl MeshTool for GizmoTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        ctx.hint(ui, tr(self.look().label), tr(self.help()));
         let is_local = ctx.tool.session.get_or_default::<ToolSettings>().is_local;
         let Some(selected) = Selected::of(ctx) else {
             return ToolStep::Waits;

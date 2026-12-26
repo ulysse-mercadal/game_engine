@@ -1,7 +1,7 @@
 use crate::lessons;
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{Key, Pos2, Ui};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Affine3A, Mat3, Vec3};
@@ -43,8 +43,6 @@ impl MeshTool for BisectTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let help = tr("Drag a line over the selection. Escape cancels.");
-        ctx.hint(ui, tr("Cut in two"), help);
         let start = ctx.tool.session.remove::<Start>();
         let Some(Start(start)) = start else {
             let Some(start) = ctx.press(ui, false) else {
