@@ -3,7 +3,7 @@
 use crate::aimed::Aimed;
 use crate::keys;
 use crate::operation_handles::{KnownAnchor, use_operation};
-use crate::operations::{Choice, choices, look};
+use crate::operations::{Choice, choices};
 use crate::own_tool::OwnTool;
 use crate::pick::Picker;
 use crate::state::{Edited, Modeling};
@@ -15,7 +15,7 @@ use engine_api::{Extensions, ResourceMap};
 use modeling_editor_types::menus::ADD;
 use modeling_editor_types::{
     HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, MotionHandle, ShapeToDraw,
-    ToolChoices, ToolStep, WorkOn,
+    ToolChoices, ToolStep, WorkOn, operation_look,
 };
 use scene_editor_types::{ToolContext, view_hint};
 
@@ -159,7 +159,7 @@ impl Tool {
                 None => ((**usual).clone(), self.look.id),
             },
             (_, Some(shape)) => {
-                let look = look(extensions, shape.kind)?;
+                let look = operation_look(extensions, shape.kind)?;
                 let mut entries = look.entries.iter();
                 let entry = entries.find(|entry| entry.menu == Some(&ADD))?.clone();
                 (Choice { look, entry }, shape.kind)

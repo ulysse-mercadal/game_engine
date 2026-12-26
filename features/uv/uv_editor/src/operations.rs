@@ -65,7 +65,7 @@ pub fn start(
         kind: look.id().to_owned(),
         settings: ActionSettings(settings.ok_or_else(missing)?),
         faces: Some(shown_faces(&edited.mesh)),
-        version: None,
+        ..Operate::default()
     };
     let base = base_of(&edited.mesh, action.faces.as_deref());
     let operation = LastOperation {

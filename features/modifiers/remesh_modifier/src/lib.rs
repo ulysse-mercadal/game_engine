@@ -1,16 +1,13 @@
 //! Makes the surface of a mesh again from small cubes.
 
-mod cells;
-mod samples;
-
 use bevy_reflect::Reflect;
-use cells::Cells;
 use edit_mesh_types::{Domain, EditMesh, names};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use mesh_tools_types::{CrossedLines, Kept, flatten, parts};
+pub use mesh_voxels_types::Shape;
+use mesh_voxels_types::{Voxels, remeshed};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
-use samples::Samples;
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -49,18 +46,6 @@ pub struct Remesh {
     pub is_smooth: bool,
 }
 
-/// How a surface is made from cubes.
-#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Shape {
-    /// The sides of the cubes.
-    Blocks,
-    /// Goes through the middle of the cubes, without corners.
-    #[default]
-    Smooth,
-    /// Looks for the corners and the edges of the mesh.
-    Sharp,
-}
-
 impl Default for Remesh {
     fn default() -> Self {
         Self {
@@ -79,8 +64,13 @@ impl Modifier for Remesh {
         if mesh.count(Domain::Face) == 0 {
             return Ok(mesh.clone());
         }
-        let samples = Samples::new(mesh, self.size)?;
-        let mut made = Cells::new(mesh, &samples, self).surface()?;
+        let voxels = Voxels {
+            shape: self.shape,
+            size: self.size,
+            sharpness: self.sharpness,
+        };
+        let made = remeshed(mesh, &voxels);
+        let mut made = made.map_err(|error| ModifierError::new(error.to_string()))?;
         if let Some(smallest) = self.smallest_part {
             made = large_parts(&made, smallest);
         }

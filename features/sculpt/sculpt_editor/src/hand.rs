@@ -4,6 +4,7 @@ use crate::cursor::{Cursor, draw, draw_others};
 use crate::gesture::Gesture;
 use crate::guards::guards_of;
 use crate::pivot::KnownPivot;
+use crate::remake::Remake;
 use crate::sculptor::Sculptor;
 use crate::settings::{ALL_AT_ONCE, Held, SculptSettings};
 use crate::size::BrushSize;
@@ -15,13 +16,14 @@ use editor_api::egui::{Color32, Event, Key, KeyboardShortcut, Modifiers, Pos2, S
 use editor_api::ui_kit::is_pressed_on;
 use engine_api::ecs::Resource;
 use glam::{Vec2, Vec3};
+use modeling_editor_types::ToolChoices;
 use modeling_types::{SculptLook, SculptObject};
 use paint_editor_types::{
     Adjusted, Adjusting, Move, draw_circles, is_pressed, pen_moves, resizing,
 };
 use scene_editor_types::ToolContext;
 use sculpt_editor_types::{
-    SculptBrushKind, area_tools, sculpt_brushes, sculpt_commands, sculpt_guards,
+    SculptBrushKind, area_tools, sculpt_brushes, sculpt_commands, sculpt_guards, sculpt_remakes,
 };
 use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
 use std::sync::Arc;
@@ -761,6 +763,24 @@ impl Hand<'_, '_> {
             let face = cursor.map(|cursor| cursor.face).or(last);
             let change = ChangeSculpture::new(&command, face);
             self.ctx.commands.act_late(&change);
+        }
+        self.run_remakes(ui);
+    }
+
+    /// Makes the faces again if the shortcut of what does it was just pressed.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - What has the keyboard.
+    fn run_remakes(&mut self, ui: &Ui) {
+        let choices = self.ctx.session.get_or_default::<ToolChoices>();
+        for shown in sculpt_remakes(self.ctx.extensions) {
+            let is_asked = shown.shortcut.is_some_and(|shortcut| starts(ui, shortcut));
+            let remake =
+                is_asked.then(|| Remake::new(shown, self.ctx.world, self.ctx.extensions, choices));
+            if let Some(remake) = remake.flatten() {
+                self.ctx.commands.act_late(&remake.action());
+            }
         }
     }
 

@@ -32,6 +32,7 @@ mod other_side;
 mod patchwork;
 mod plane;
 mod pull;
+mod remesh;
 mod ring;
 mod rip;
 mod select;
@@ -90,6 +91,7 @@ pub use normals::{
 pub use offset_loops::OffsetLoops;
 pub use other_side::Symmetry;
 pub use pull::{ExtrudeAlongNormals, ExtrudeManifold, ExtrudeTo};
+pub use remesh::RemeshVoxels;
 pub use ring::SubdivideRing;
 pub use rip::{Rip, RipExtend};
 pub use select::{
@@ -210,6 +212,7 @@ impl LogicPlugin for MeshOperations {
             PushPull,
             Randomize,
             RelaxLoops,
+            RemeshVoxels,
             RemoveElement,
             ResetNormals,
             Resize,

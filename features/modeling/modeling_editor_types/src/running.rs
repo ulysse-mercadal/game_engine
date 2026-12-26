@@ -1,5 +1,5 @@
 use crate::LastOperation;
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::EditMesh;
 use editor_api::WorldView;
 use editor_api::ui_kit::tr;
 use engine_api::ecs::Value;
@@ -74,7 +74,8 @@ pub fn find_operation(world: WorldView, id: &str) -> Option<SharedExtension<dyn 
 /// * `kind` - The operation.
 /// * `settings` - Its settings.
 /// * `base` - The mesh to start from.
-/// * `before` - The mesh whose selection stays, see [`LastOperation::before`].
+/// * `before` - The mesh whose selection stays, see [`LastOperation::before`]. If the operation worked on everything and
+///   made other elements, nothing is selected.
 ///
 /// # Errors
 ///
@@ -92,8 +93,8 @@ pub fn apply_operation(
     if !mesh.positions().iter().all(|place| place.is_finite()) {
         return Err(tr("The mesh would be too large").to_owned());
     }
-    if let Some(before) = before.filter(|before| has_same_elements(before, &mesh)) {
-        Selection::of(before).write(&mut mesh);
+    if let Some(before) = before {
+        keep_selection(&mut mesh, before, base);
     }
     Ok(Arc::new(mesh))
 }
@@ -103,14 +104,19 @@ pub fn missing() -> String {
     tr("The operation is not there anymore").to_owned()
 }
 
-/// Whether the selection of a mesh makes sense in the other. An operation that cuts the mesh
-/// says itself what is selected.
+/// Gives to a mesh the selection that it had before an operation. One that makes other elements says itself what is
+/// selected, unless it worked on everything: then nothing is.
 ///
 /// # Arguments
 ///
-/// * `a` - A mesh.
-/// * `b` - The other one.
-fn has_same_elements(a: &EditMesh, b: &EditMesh) -> bool {
-    let domains = [Domain::Vertex, Domain::Edge, Domain::Face];
-    domains.iter().all(|it| a.count(*it) == b.count(*it))
+/// * `mesh` - The mesh after the operation.
+/// * `before` - The one that has the selection.
+/// * `base` - The one that the operation started from.
+fn keep_selection(mesh: &mut EditMesh, before: &EditMesh, base: &EditMesh) {
+    if before.has_same_faces(mesh) {
+        return Selection::of(before).write(mesh);
+    }
+    if Selection::of(base).vertices.iter().all(|is_on| *is_on) {
+        Selection::of_vertices(mesh, |_| false).write(mesh);
+    }
 }
