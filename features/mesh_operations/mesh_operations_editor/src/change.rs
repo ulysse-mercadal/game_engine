@@ -330,8 +330,10 @@ fn loop_cut() -> OperationLook {
 }
 
 fn subdivide() -> OperationLook {
+    let smoothness = FieldLook::new("smoothness", "Smoothness").limits(0.0, 1.0);
     OperationLook::new("mesh.subdivide")
         .field(FieldLook::new("cuts", "Cuts").limits(1.0, 500.0))
+        .field(smoothness.decimals(3))
         .entry(edge("Subdivide"))
 }
 
