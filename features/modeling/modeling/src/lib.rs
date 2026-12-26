@@ -10,8 +10,8 @@ use engine_api::ecs::{Access, ChildOf, FnSystem, Phase};
 use engine_api::{Assets, Extensions, LogicPlugin, LogicRegistrar, Manifest, Tasks, export_plugin};
 use files::Reading;
 use modeling_types::{
-    MeshChecks, MeshFiles, MeshInEdit, ModifiedMeshes, ModifierFiles, Modifiers, Operations,
-    StackedModifier, WeightSources,
+    MeshChecks, MeshFiles, MeshInEdit, MeshInSculpt, ModifiedMeshes, ModifierFiles, Modifiers,
+    Operations, StackedModifier, WeightSources,
 };
 use scene_types::{DrawnMeshes, GlobalTransform};
 use shapes::Shapes;
@@ -42,6 +42,7 @@ impl LogicPlugin for ModelingPlugin {
         registrar.resource(ModifiedMeshes::default());
         registrar.resource(ModifierFiles::default());
         registrar.resource(MeshInEdit::default());
+        registrar.resource(MeshInSculpt::default());
         registrar.resource(Reading::default());
         registrar.resource(Shapes::default());
         registrar.shared_resource::<Assets>();

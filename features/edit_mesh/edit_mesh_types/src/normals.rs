@@ -44,7 +44,7 @@ impl EditMesh {
     /// # Arguments
     ///
     /// * `topology` - The topology of this mesh.
-    fn shape(&self, topology: &Topology) -> (Vec<u32>, Vec<Vec3>) {
+    pub(crate) fn shape(&self, topology: &Topology) -> (Vec<u32>, Vec<Vec3>) {
         let faces = 0..self.count(Domain::Face) as u32;
         let faces: Vec<_> = faces.map(|face| self.face_normal(face)).collect();
         let parts = self.smooth_parts(topology);

@@ -53,7 +53,7 @@ pub use nearest::Nearest;
 pub use offset::{inset_point, thickness_directions};
 pub use picks::{active, pick, picks};
 pub use random::random;
-pub use rays::{MeshRays, RayHit, SurfacePoint};
+pub use rays::{MeshRays, Ray, RayHit, SurfacePoint};
 pub use rebuild::{keep_faces, rebuild};
 pub use selection::Selection;
 pub use shell::{Bars, Shell, bars, shell};

@@ -3,8 +3,9 @@ use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh, names};
 use engine_api::ecs::{Changed, ChildOf, Component, Entity, Moment, Resource, World, catch_panic};
 use engine_api::{Assets, Extensions, Task, Tasks};
 use modeling_types::{
-    Description, MeshInEdit, Modified, ModifiedMeshes, ModifierStep, Modifiers, ReadyFile,
-    ReadyKey, ReadyMesh, Recipe, StackedModifier, StepResult, describe, ready_path, steps_of,
+    Description, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes, ModifierStep, Modifiers,
+    ReadyFile, ReadyKey, ReadyMesh, Recipe, StackedModifier, StepResult, describe, ready_path,
+    steps_of,
 };
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -42,8 +43,19 @@ struct Ready {
 #[derive(Clone, Default)]
 struct Stack {
     recipe: Recipe,
-    /// What the user hid is not drawn while they edit the mesh.
-    is_edited: bool,
+    purpose: Purpose,
+}
+
+/// What a mesh is shown for.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Purpose {
+    /// To look at the object.
+    #[default]
+    Look,
+    /// To edit it. What the user hid is not drawn.
+    Edit,
+    /// The same, and its vertices are about to move.
+    Sculpt,
 }
 
 #[derive(Default)]
@@ -162,13 +174,22 @@ impl Shapes {
         };
         let edited = world.resource::<MeshInEdit>();
         let edited = edited.and_then(|edited| edited.0.clone());
+        let sculpted = world.resource::<MeshInSculpt>().and_then(|it| it.object);
+        let sculpted_path = sculpted.and_then(|object| world.get::<EditableMesh>(object));
+        let sculpted_path = sculpted_path.map(|mesh| mesh.path.clone());
+        let purpose = |path: &String| match path {
+            path if sculpted_path.as_ref() == Some(path) => Purpose::Sculpt,
+            path if edited.as_ref() == Some(path) => Purpose::Edit,
+            _ => Purpose::Look,
+        };
         let mut before = std::mem::take(&mut self.shapes);
         let mut objects = Vec::new();
         for (object, mesh) in world.query::<(Entity, &EditableMesh)>().iter() {
             let Some(source) = assets.get::<StoredMesh>(&mesh.path) else {
                 continue;
             };
-            let steps = self.steps.get(&object).cloned();
+            let steps = self.steps.get(&object);
+            let steps = steps.filter(|_| sculpted != Some(object)).cloned();
             let name = match steps {
                 None => mesh.path.clone(),
                 Some(_) => format!("{}@{object:?}", mesh.path),
@@ -180,7 +201,7 @@ impl Shapes {
                     source: source.0.clone(),
                     steps: steps.unwrap_or_default(),
                 },
-                is_edited: edited.as_ref() == Some(&mesh.path),
+                purpose: purpose(&mesh.path),
             };
             objects.push((object, name));
         }
@@ -225,7 +246,12 @@ impl Shapes {
         let (Some(mut assets), Some(tasks)) = resources else {
             return;
         };
+        let sculpted = world.resource::<MeshInSculpt>();
+        let drawn = sculpted.and_then(|it| it.drawn.clone());
         for (name, shape) in &mut self.shapes {
+            if let Some(drawn) = drawn.as_ref().filter(|it| shape.is_moved_to(it)) {
+                shape.follow_moves(drawn);
+            }
             if let Some(result) = shape.running.as_ref().and_then(Task::take) {
                 shape.running = None;
                 if let Ok(done) = result {
@@ -236,7 +262,9 @@ impl Shapes {
             if shape.running.is_none() && !waits && !shape.is_up_to_date() {
                 let (name, wanted) = (name.clone(), shape.wanted.clone());
                 let before = shape.done.clone();
-                let ready = self.ready.as_ref().map(|ready| ready.file.clone());
+                let ready = self.ready.as_ref();
+                let ready = ready.filter(|_| wanted.purpose == Purpose::Look);
+                let ready = ready.map(|ready| ready.file.clone());
                 let ready = ready.and_then(|file| Some((file, describe(world, &wanted.recipe)?)));
                 let compute = move || match read_ready(ready, &wanted.recipe) {
                     Some(ready) => Done::from_ready(&name, wanted, ready),
@@ -301,6 +329,44 @@ impl Shape {
         done.is_some_and(|done| done.stack.looks_like(&self.wanted))
     }
 
+    /// Whether what is drawn became the mesh that it should show, without being computed again.
+    ///
+    /// # Arguments
+    ///
+    /// * `drawn` - See [`MeshInSculpt::drawn`].
+    fn is_moved_to(&self, drawn: &Arc<EditMesh>) -> bool {
+        let is_sculpted =
+            |stack: &Stack| stack.purpose == Purpose::Sculpt && stack.recipe.steps.is_empty();
+        let done = self.done.as_ref();
+        done.is_some_and(|done| {
+            is_sculpted(&done.stack) && !Arc::ptr_eq(&done.modified.mesh, drawn)
+        }) && is_sculpted(&self.wanted)
+            && Arc::ptr_eq(&self.wanted.recipe.source, drawn)
+    }
+
+    /// Keeps what is drawn, that was moved to look like another mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `drawn` - The mesh that it looks like.
+    fn follow_moves(&mut self, drawn: &Arc<EditMesh>) {
+        self.running = None;
+        self.done = self.done.take().map(|done| {
+            let modified = Modified {
+                recipe: self.wanted.recipe.clone(),
+                mesh: drawn.clone(),
+                ..Modified::clone(&done.modified)
+            };
+            Arc::new(Done {
+                stack: self.wanted.clone(),
+                results: Vec::new(),
+                meshes: Vec::new(),
+                instances: done.instances.clone(),
+                modified: Arc::new(modified),
+            })
+        });
+    }
+
     /// Gives the new meshes to the renderer, and takes back those that are not used anymore.
     ///
     /// # Arguments
@@ -326,7 +392,10 @@ impl Stack {
     /// * `other` - The one to compare with.
     fn looks_like(&self, other: &Self) -> bool {
         let has_same_source = Arc::ptr_eq(&self.recipe.source, &other.recipe.source);
-        self.recipe.looks_like(&other.recipe) && self.has_same_hidden(other, has_same_source)
+        let is_sculpted = [self, other].map(|it| it.purpose == Purpose::Sculpt);
+        is_sculpted[0] == is_sculpted[1]
+            && self.recipe.looks_like(&other.recipe)
+            && self.has_same_hidden(other, has_same_source)
     }
 
     /// Whether the same faces are hidden.
@@ -336,9 +405,9 @@ impl Stack {
     /// * `other` - The one to compare with.
     /// * `has_same_source` - Whether both edit the same mesh.
     fn has_same_hidden(&self, other: &Self, has_same_source: bool) -> bool {
-        self.is_edited == other.is_edited && (has_same_source || !self.is_edited)
-            || hidden_faces(&self.recipe.source, self.is_edited)
-                == hidden_faces(&other.recipe.source, other.is_edited)
+        self.purpose == other.purpose && (has_same_source || self.purpose == Purpose::Look)
+            || hidden_faces(&self.recipe.source, self.purpose)
+                == hidden_faces(&other.recipe.source, other.purpose)
     }
 }
 
@@ -347,10 +416,10 @@ impl Stack {
 /// # Arguments
 ///
 /// * `mesh` - The one to draw.
-/// * `is_edited` - Whether the user edits it.
-fn hidden_faces(mesh: &EditMesh, is_edited: bool) -> Option<&[bool]> {
+/// * `purpose` - What it is shown for.
+fn hidden_faces(mesh: &EditMesh, purpose: Purpose) -> Option<&[bool]> {
     let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
-    hidden.filter(|hidden| is_edited && hidden.contains(&true))
+    hidden.filter(|hidden| purpose != Purpose::Look && hidden.contains(&true))
 }
 
 /// Looks for a mesh that was computed ahead of time.
@@ -377,9 +446,13 @@ impl Done {
         let before = before.map(|before| (&before.stack.recipe, &before.results[..]));
         let results = stack.recipe.run(before);
         let mesh = stack.recipe.last(&results).clone();
-        let hidden = hidden_faces(&mesh, stack.is_edited);
+        let hidden = hidden_faces(&mesh, stack.purpose);
         let is_drawn = |face: u32| hidden.is_none_or(|hidden| !hidden[face as usize]);
-        let parts = catch_panic(|| mesh.parts_of(is_drawn)).unwrap_or_default();
+        let parts = catch_panic(|| match stack.purpose {
+            Purpose::Sculpt => mesh.parts_to_move(is_drawn),
+            _ => mesh.parts_of(is_drawn),
+        });
+        let parts = parts.unwrap_or_default();
         Self::finish(name, stack, results, ReadyMesh { mesh, parts })
     }
 
@@ -414,13 +487,15 @@ impl Done {
             errors: errors.collect(),
             mesh: ready.mesh,
             sources: BTreeMap::new(),
+            faces: BTreeMap::new(),
         };
         let mut instances = Vec::with_capacity(ready.parts.len());
         let mut meshes = Vec::with_capacity(ready.parts.len());
         for part in ready.parts {
             let name = format!("{name}#{}", part.material);
             let material = modified.mesh.materials().get(part.material);
-            modified.sources.insert(name.clone(), part.vertices);
+            modified.sources.insert(name.clone(), part.vertices.into());
+            modified.faces.insert(name.clone(), part.faces.into());
             meshes.push(part.mesh);
             instances.push(MeshInstance {
                 mesh: name,
