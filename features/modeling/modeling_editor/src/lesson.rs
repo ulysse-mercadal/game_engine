@@ -28,7 +28,7 @@ use std::sync::Arc;
 /// The name of the cube in the world of the example.
 const CUBE: &str = "lesson";
 
-/// Plays the [`Lesson`] of the tool that the user holds, until they close it.
+/// Plays the [`Lesson`](modeling_editor_types::Lesson) of the tool that the user holds, until they close it.
 pub struct LessonBox {
     picture: Arc<Pipeline>,
     cage: Arc<Pipeline>,
