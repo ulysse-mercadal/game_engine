@@ -11,6 +11,7 @@ mod mesh_tool;
 mod modifier;
 mod operate;
 mod operation;
+mod pivot;
 mod quiet;
 mod running;
 mod shape_to_draw;
@@ -36,6 +37,7 @@ pub use operate::{AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts,
 pub use operation::{
     Given, OperationEntry, OperationLook, OperationLooks, OperationMenu, Target, menus,
 };
+pub use pivot::{Pivot, active_place};
 pub use quiet::Quiet;
 pub use running::{RunningOperation, apply_operation, find_operation, missing};
 pub use shape_to_draw::ShapeToDraw;
