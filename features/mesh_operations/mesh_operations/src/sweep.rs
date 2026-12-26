@@ -86,6 +86,16 @@ impl Default for Spin {
 }
 
 impl Operation for Spin {
+    fn follow(&self, _: &EditMesh, gesture: &Gesture) -> Self {
+        let (axis, angle) = gesture.turn();
+        Self {
+            angle,
+            axis,
+            center: gesture.center,
+            ..self.clone()
+        }
+    }
+
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axis = self.axis.normalize_or(Vec3::Y);
         let steps = self.steps.clamp(1, MOST_STEPS);

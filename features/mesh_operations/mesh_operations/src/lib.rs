@@ -4,6 +4,7 @@ mod add;
 mod align;
 mod bevel;
 mod bisect;
+mod build;
 mod clean;
 mod common;
 mod connect_path;
@@ -43,11 +44,12 @@ mod vertex_groups;
 
 pub use add::{
     AddCircle, AddCone, AddCube, AddCylinder, AddGrid, AddIcosphere, AddKnot, AddPlane,
-    AddRoundCube, AddSphere, AddTorus,
+    AddRoundCube, AddSphere, AddTorus, Placement,
 };
 pub use align::{SnapPoint, SnapTo, SnapToGrid, Warp};
 pub use bevel::{BevelEdges, BevelVertices};
 pub use bisect::Bisect;
+pub use build::{BuildFace, PlaceVertex, RemoveElement};
 pub use clean::{
     DecimateSelected, DeleteLoose, DissolveDegenerate, DissolveFlat, FillHoles, MakePlanar,
     SplitConcave, SplitNonPlanar,
@@ -143,6 +145,7 @@ impl LogicPlugin for MeshOperations {
             BevelWeight,
             Bisect,
             Bridge,
+            BuildFace,
             ChangeDiagonal,
             CombineVolumes,
             ConnectPairs,
@@ -189,12 +192,14 @@ impl LogicPlugin for MeshOperations {
             Move,
             NormalsFromFaces,
             OffsetLoops,
+            PlaceVertex,
             PointNormals,
             Poke,
             PushAlongNormals,
             PushPull,
             Randomize,
             RelaxLoops,
+            RemoveElement,
             ResetNormals,
             Resize,
             ReverseUvs,

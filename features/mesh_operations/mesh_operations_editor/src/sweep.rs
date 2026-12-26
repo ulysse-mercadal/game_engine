@@ -36,4 +36,5 @@ fn spin() -> OperationLook {
             let entry = entry.with("angle", TAU).with("height", 1.0);
             entry.given("center", Given::Cursor)
         })
+        .entry(OperationEntry::hidden("Spin").follows_mouse())
 }
