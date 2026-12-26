@@ -1656,6 +1656,8 @@ dependencies = [
  "edit_mesh_types",
  "engine_api",
  "glam",
+ "image",
+ "import_types",
  "mesh_testing",
  "mesh_tools_types",
  "modeling_types",
