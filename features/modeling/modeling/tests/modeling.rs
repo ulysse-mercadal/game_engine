@@ -5,9 +5,9 @@ use engine_api::ecs::{ChildOf, Component, Entity, World};
 use engine_api::{Assets, Command, Despawn, LogicPlugin, LogicRegistrar, Manifest, Tasks};
 use glam::Vec3;
 use modeling_types::{
-    ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, Modified, ModifiedMeshes, Modifier,
-    ModifierError, MoveDrawn, Places, ReadyKey, ReadyMeshes, Recipe, SculptLook, SculptObject,
-    StackedModifier, describe, provide_modifier, ready_path,
+    ApplyModifier, Memory, MeshFile, MeshFiles, MeshInEdit, MeshInSculpt, Modified, ModifiedMeshes,
+    Modifier, ModifierError, MoveDrawn, OwnMeshes, Places, ReadyKey, ReadyMeshes, Recipe,
+    SculptLook, SculptObject, StackedModifier, describe, provide_modifier, ready_path,
 };
 use scene_types::{DrawnMeshes, Mesh, Transform};
 use std::path::Path;
@@ -665,6 +665,24 @@ fn a_move_that_cannot_be_done_makes_the_mesh_again() {
     it.name = it.it.drawn(it.object).remove(0);
     assert_eq!(it.seen().1, 3.0);
     assert!(Arc::ptr_eq(&it.it.modified(it.object).mesh, &result));
+}
+
+/// The new file has the very same mesh, but it is drawn with another mesh of the renderer.
+#[test]
+fn what_is_drawn_is_unknown_until_another_file_is_drawn() {
+    let mut it = Sculpture::new();
+    let object = it.object;
+    let undo = Box::new(OwnMeshes(vec![object])).apply(it.it.world());
+    undo.unwrap();
+    it.frame();
+    let look = |it: &Sculpture| {
+        let world = it.it.engine.world();
+        world.resource::<MeshInSculpt>().unwrap().look.clone()
+    };
+    assert!(matches!(look(&it), SculptLook::Unknown));
+    it.it.update();
+    assert_ne!(it.it.drawn(object), [it.name.clone()]);
+    assert!(matches!(look(&it), SculptLook::Mesh(_)));
 }
 
 /// Both objects have the same file, and the modifier of the other one does not reach what is sculpted.
