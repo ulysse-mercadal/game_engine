@@ -1,17 +1,30 @@
 use crate::sculptor::Sculptor;
 use crate::target::Target;
-use edit_mesh_types::{AttributeValue, Domain, EditMesh, ReplaceMesh, Topology, names};
+use edit_mesh_types::{
+    AttributeValue, Domain, EditMesh, EditableMesh, ReplaceMesh, Topology, names,
+};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, Prepared};
-use engine_api::Task;
-use engine_api::ecs::Resource;
+use engine_api::ecs::{Entity, Resource};
+use engine_api::{Assets, SetComponent, Task};
+use modeling_editor_types::{InSteps, Steps};
+use modeling_types::free_path;
+use scene_types::Name;
 use sculpt_types::{SculptEdit, SculptInput, groups_of, is_same_sculpture, is_same_view, mask_of};
 use std::any::Any;
 use std::sync::Arc;
 
-/// Makes the new mesh from the old one, and from what is around each of its elements. Or says why it cannot, with a
-/// sentence to translate.
-pub type Work = Box<dyn FnOnce(&EditMesh, &Topology) -> Result<EditMesh, &'static str> + Send>;
+/// Makes the new sculpture from the old mesh, and from what is around each of its elements. Or says why it cannot, with
+/// a sentence to translate.
+pub type Work = Box<dyn FnOnce(&EditMesh, &Topology) -> Result<Changed, &'static str> + Send>;
+
+/// What a sculpture becomes.
+#[derive(Clone)]
+pub struct Changed {
+    pub mesh: EditMesh,
+    /// What goes in another object.
+    pub object: Option<EditMesh>,
+}
 
 /// A change of a whole sculpture, that can take a while.
 pub struct Job {
@@ -27,8 +40,9 @@ pub struct Job {
 struct Ready {
     /// What the action was.
     action: Box<dyn Any + Send + Sync>,
+    object: Entity,
     before: Arc<EditMesh>,
-    after: Result<Arc<EditMesh>, &'static str>,
+    after: Result<Changed, &'static str>,
 }
 
 impl Job {
@@ -47,8 +61,9 @@ impl Job {
             let after = (self.work)(&before, &topology);
             let ready = Ready {
                 action: Box::new(action),
+                object: self.target.object,
                 before,
-                after: after.map(Arc::new),
+                after,
             };
             Box::new(move |session| session.insert(ready))
         })
@@ -76,26 +91,62 @@ impl Job {
         } = self;
         let ready = ctx.session.remove::<Ready>();
         let is_it = |it: &Ready| {
-            it.action.downcast_ref() == Some(action) && Arc::ptr_eq(&it.before, &target.mesh)
+            it.action.downcast_ref() == Some(action)
+                && it.object == target.object
+                && Arc::ptr_eq(&it.before, &target.mesh)
         };
-        let mesh = match ready.filter(is_it) {
+        let changed = match ready.filter(is_it) {
             Some(ready) => ready.after,
-            None => work(&target.mesh, &Topology::new(&target.mesh)).map(Arc::new),
+            None => work(&target.mesh, &Topology::new(&target.mesh)),
         };
-        let mesh = mesh.map_err(|reason| ActionError::new(tr(reason)))?;
+        let Changed { mesh, object } = changed.map_err(|reason| ActionError::new(tr(reason)))?;
+        if let Some(piece) = object {
+            divide(ctx, label, &target, mesh, piece);
+            return Ok(());
+        }
         if is_same_sculpture(&mesh, &target.mesh) && is_same_view(&mesh, &target.mesh) {
             return Err(ActionError::new(tr("Nothing would change")));
         }
         let change = ReplaceMesh {
             path: target.path,
-            mesh: Some(mesh),
+            mesh: Some(Arc::new(mesh)),
         };
         ctx.commands.run(tr(label), change);
         Ok(())
     }
 }
 
-/// Changes a sculpture once.
+/// Changes the mesh of an object, and puts a piece in a copy of this object.
+///
+/// # Arguments
+///
+/// * `ctx` - What runs the action.
+/// * `label` - What the user reads when they undo it.
+/// * `target` - The object.
+/// * `rest` - What its mesh becomes, without the other objects that use it.
+/// * `piece` - The mesh of the copy.
+fn divide(ctx: &mut ActionContext, label: &str, target: &Target, rest: EditMesh, piece: EditMesh) {
+    let object = target.object;
+    let rest = (rest != *target.mesh).then_some(rest);
+    let change = move |steps: &mut Steps| {
+        if let Some(rest) = rest {
+            let own = steps.own_mesh(object)?;
+            steps.replace(&own.path, rest)?;
+        }
+        let name = steps.world.get::<Name>(object).map(|name| name.0.clone());
+        let assets = steps.world.resource::<Assets>();
+        let path = free_path(assets.as_deref(), &name.unwrap_or_default(), &[]);
+        drop(assets);
+        let copy = steps.copy_alone(object)?;
+        steps.replace(&path, piece)?;
+        steps.run(SetComponent::new(copy, &EditableMesh { path }))?;
+        Ok(())
+    };
+    let objects = vec![object];
+    ctx.commands.run(tr(label), InSteps { objects, change });
+}
+
+/// Changes a sculpture once. Returns what goes in another object, if something does.
 ///
 /// # Arguments
 ///
@@ -111,7 +162,7 @@ pub fn edited(
     mesh: &mut EditMesh,
     topology: &Topology,
     edit: impl FnOnce(SculptInput) -> Result<SculptEdit, &'static str>,
-) -> Result<(), &'static str> {
+) -> Result<Option<EditMesh>, &'static str> {
     let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
     let hidden = hidden.map_or_else(|| vec![false; mesh.count(Domain::Face)], <[bool]>::to_vec);
     let edit = edit(SculptInput {
@@ -122,19 +173,19 @@ pub fn edited(
         hidden: &hidden,
         face: None,
         seed: 0,
+        thickness: 0.0,
     })?;
-    apply(mesh, topology, edit);
-    Ok(())
+    Ok(apply(mesh, topology, edit))
 }
 
-/// Changes a mesh. What is put away keeps its mask.
+/// Changes a mesh. What is put away keeps its mask. Returns what goes in another object, if something does.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
 /// * `topology` - What is around each element of the mesh.
 /// * `edit` - What it becomes.
-fn apply(mesh: &mut EditMesh, topology: &Topology, edit: SculptEdit) {
+fn apply(mesh: &mut EditMesh, topology: &Topology, edit: SculptEdit) -> Option<EditMesh> {
     match edit {
         SculptEdit::Mask(mut mask) => {
             if let Some(hidden) = mesh.values::<bool>(Domain::Vertex, names::HIDDEN) {
@@ -150,14 +201,29 @@ fn apply(mesh: &mut EditMesh, topology: &Topology, edit: SculptEdit) {
         }
         SculptEdit::Groups(groups) => store(mesh, Domain::Face, names::GROUP, groups),
         SculptEdit::Hidden(hidden) => hide(mesh, topology, &hidden),
-        SculptEdit::Mesh(new) => {
-            *mesh = *new;
-            let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
-            if let Some(hidden) = hidden.map(<[bool]>::to_vec) {
-                hide(mesh, &Topology::new(mesh), &hidden);
+        SculptEdit::Mesh(new) => replace(mesh, *new),
+        SculptEdit::Split { rest, object } => {
+            if let Some(rest) = rest {
+                replace(mesh, *rest);
             }
+            return Some(*object);
         }
         SculptEdit::Places(places) => mesh.positions_mut().copy_from_slice(&places),
+    }
+    None
+}
+
+/// Changes a whole mesh. What only the faces that are put away use is put away too.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `new` - What it becomes.
+fn replace(mesh: &mut EditMesh, new: EditMesh) {
+    *mesh = new;
+    let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
+    if let Some(hidden) = hidden.map(<[bool]>::to_vec) {
+        hide(mesh, &Topology::new(mesh), &hidden);
     }
 }
 

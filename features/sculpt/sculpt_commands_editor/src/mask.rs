@@ -6,7 +6,7 @@ use mesh_tools_types::{in_parallel, parts};
 use sculpt_editor_types::{CommandChange, CommandKind, CommandMenu, SculptCommand};
 use sculpt_types::{SculptEdit, SculptInput, depth};
 
-const MENU: CommandMenu = CommandMenu {
+pub const MENU: CommandMenu = CommandMenu {
     id: "sculpt.mask",
     label: "Mask",
     icon: Icon::Mask,

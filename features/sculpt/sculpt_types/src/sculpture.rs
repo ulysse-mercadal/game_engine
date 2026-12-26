@@ -15,6 +15,8 @@ pub struct SculptInput<'a> {
     pub face: Option<u32>,
     /// Another one gives another chance.
     pub seed: u32,
+    /// How thick what is copied into another object is.
+    pub thickness: f32,
 }
 
 /// What a sculpture becomes.
@@ -30,6 +32,12 @@ pub enum SculptEdit {
     Places(Vec<Vec3>),
     /// Another mesh.
     Mesh(Box<EditMesh>),
+    /// Another object at the same place.
+    Split {
+        /// What stays in the mesh. `None` if it does not change.
+        rest: Option<Box<EditMesh>>,
+        object: Box<EditMesh>,
+    },
 }
 
 impl SculptInput<'_> {

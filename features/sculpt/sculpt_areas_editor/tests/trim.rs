@@ -61,6 +61,7 @@ impl Cut {
                 hidden: &vec![false; faces],
                 face: None,
                 seed: 0,
+                thickness: 0.0,
             },
             area: &area,
             is_opposite: self.is_opposite,

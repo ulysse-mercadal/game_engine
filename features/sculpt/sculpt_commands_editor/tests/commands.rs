@@ -1,7 +1,8 @@
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use glam::{Affine3A, Vec3};
-use mesh_testing::{cube, grid};
+use mesh_testing::{assert_closed, ball, cube, grid, volume};
 use sculpt_commands_editor::commands;
+use sculpt_editor_types::CommandKind;
 use sculpt_types::{SculptEdit, SculptInput};
 
 /// How many squares are on each side of the ground.
@@ -39,6 +40,7 @@ fn done(id: &str, mesh: &EditMesh, state: &State) -> Result<SculptEdit, &'static
         hidden: &state.hidden,
         face: state.face,
         seed: state.seed,
+        thickness: 0.2,
     })
 }
 
@@ -142,7 +144,8 @@ fn dot() -> (EditMesh, Vec<f32>, usize) {
 fn every_mask_stays_between_nothing_and_all() {
     let (mesh, mask, _) = dot();
     let mask = changed("mask_smooth", &mesh, &mask, 0);
-    let ids = commands().filter_map(|command| command.id.strip_prefix("sculpt."));
+    let ids = commands().filter(|command| command.kind != CommandKind::Take);
+    let ids = ids.filter_map(|command| command.id.strip_prefix("sculpt."));
     let by_group = ["mask_group_borders", "mask_random_groups"];
     let ids = ids.filter(|id| id.starts_with("mask_") && !by_group.contains(id));
     for id in ids {
@@ -360,4 +363,226 @@ fn what_is_put_away_never_joins_a_new_group() {
     assert!(state.hidden.iter().enumerate().all(is_kept));
     state.groups.fill(1);
     assert_eq!(count(&grouped("group_colors", &mesh, &state)), 1);
+}
+
+/// What a command leaves in the mesh, if it changes it, and what it puts in another object.
+///
+/// # Arguments
+///
+/// * `id` - The command, without the name of the feature.
+/// * `mesh` - The mesh.
+/// * `state` - What it has before.
+fn split(id: &str, mesh: &EditMesh, state: &State) -> (Option<EditMesh>, EditMesh) {
+    match done(id, mesh, state) {
+        Ok(SculptEdit::Split { rest, object }) => (rest.map(|rest| *rest), *object),
+        other => panic!("{id} gives {other:?}"),
+    }
+}
+
+/// A ball whose top is protected.
+fn half_ball() -> (EditMesh, State) {
+    let mesh = ball(16);
+    let state = State {
+        mask: mask_of(&mesh, |place| place.y > -0.01),
+        ..State::new(&mesh)
+    };
+    (mesh, state)
+}
+
+/// Protects vertices fully.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `is_protected` - Whether to protect the one at each place.
+fn mask_of(mesh: &EditMesh, is_protected: impl Fn(Vec3) -> bool) -> Vec<f32> {
+    let places = mesh.positions().iter();
+    places
+        .map(|place| f32::from(u8::from(is_protected(*place))))
+        .collect()
+}
+
+#[test]
+fn what_is_protected_is_copied_with_a_thickness() {
+    let (mesh, state) = half_ball();
+    let (rest, copy) = split("mask_extract", &mesh, &state);
+    assert_eq!(rest, None);
+    assert_closed(&copy);
+    let height = copy.positions().iter().map(|place| place.y);
+    assert!((height.fold(0.0, f32::max) - 1.2).abs() < 0.01);
+    assert!(volume(&copy) > 0.0);
+    assert!(copy.values::<f32>(Domain::Vertex, names::MASK).is_none());
+}
+
+#[test]
+fn what_is_protected_is_sliced_off() {
+    let (mesh, state) = half_ball();
+    let (rest, piece) = split("mask_split", &mesh, &state);
+    let rest = rest.unwrap();
+    let faces = [&rest, &piece].map(|part| part.count(Domain::Face));
+    assert_eq!(faces[0] + faces[1], mesh.count(Domain::Face));
+    assert!(rest.positions().iter().all(|place| place.y < 0.01));
+    assert!(piece.positions().iter().all(|place| place.y > -0.01));
+    match done("mask_slice", &mesh, &state) {
+        Ok(SculptEdit::Mesh(open)) => assert_eq!(*open, rest),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_slice_is_closed_by_a_group() {
+    let mut mesh = ball(16);
+    let edges = mesh.count(Domain::Edge);
+    let seams = mesh.values_mut::<bool>(Domain::Edge, names::SEAM);
+    seams.fill(true);
+    let two = mesh.joined(&mesh, Affine3A::from_translation(Vec3::X * 5.0));
+    let state = State {
+        mask: mask_of(&two, |place| place.y > 0.5 || place.y < -0.5),
+        ..State::new(&two)
+    };
+    let Ok(SculptEdit::Mesh(closed)) = done("mask_slice_closed", &two, &state) else {
+        panic!("it is not closed")
+    };
+    assert_closed(&closed);
+    let groups = closed.values::<i32>(Domain::Face, names::GROUP).unwrap();
+    assert_eq!(groups.iter().filter(|group| **group == 1).count(), 4);
+    let seams = closed.values::<bool>(Domain::Edge, names::SEAM).unwrap();
+    assert!(seams.iter().all(|is_seam| *is_seam) && seams.len() < edges * 2);
+}
+
+#[test]
+fn a_part_can_only_be_taken_if_there_is_one() {
+    let mesh = cube();
+    let nothing = State::new(&mesh);
+    let all = State {
+        mask: vec![1.0; 8],
+        ..nothing.clone()
+    };
+    for id in [
+        "mask_extract",
+        "mask_slice",
+        "mask_slice_closed",
+        "mask_split",
+    ] {
+        assert!(done(id, &mesh, &nothing).is_err());
+        assert_eq!(done(id, &mesh, &all).is_ok(), id == "mask_extract");
+    }
+}
+
+#[test]
+fn the_group_below_the_mouse_is_copied() {
+    let (mesh, mut state) = halves();
+    assert!(done("group_extract", &mesh, &state).is_err());
+    state.face = Some(0);
+    let expected = state.groups.iter().filter(|it| **it == state.groups[0]);
+    let expected = expected.count();
+    let (rest, copy) = split("group_extract", &mesh, &state);
+    assert_eq!(rest, None);
+    assert_closed(&copy);
+    assert!(copy.count(Domain::Face) > expected * 2);
+}
+
+/// The ground with some faces in the group 1, that the user points at.
+///
+/// # Arguments
+///
+/// * `size` - How many squares it has on each side.
+/// * `is_in` - Whether to put in it the one at a row and a column.
+fn with_group(size: u32, is_in: impl Fn(u32, u32) -> bool) -> (EditMesh, State) {
+    let mesh = grid(size);
+    let cells = (0..mesh.count(Domain::Face) as u32).map(|face| {
+        let center = mesh.face_center(face);
+        i32::from(is_in(center.x as u32, center.z as u32))
+    });
+    let mut state = State::new(&mesh);
+    state.groups = cells.collect();
+    state.face = state
+        .groups
+        .iter()
+        .position(|group| *group == 1)
+        .map(|it| it as u32);
+    (mesh, state)
+}
+
+#[test]
+fn a_copy_of_faces_that_touch_at_a_vertex_is_closed() {
+    let (mesh, state) = with_group(4, |x, z| (x + z) % 2 == 0);
+    let (_, copy) = split("group_extract", &mesh, &state);
+    assert_closed(&copy);
+    assert_eq!(copy.count(Domain::Vertex), 8 * 8);
+}
+
+/// Slices a part of a mesh off and closes it.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `is_protected` - What to slice off.
+fn slice(mesh: &EditMesh, is_protected: impl Fn(Vec3) -> bool) -> Result<EditMesh, &'static str> {
+    let state = State {
+        mask: mask_of(mesh, is_protected),
+        ..State::new(mesh)
+    };
+    match done("mask_slice_closed", mesh, &state)? {
+        SculptEdit::Mesh(closed) => Ok(*closed),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn holes_that_touch_are_closed_one_by_one() {
+    let mesh = ball(16);
+    let middle = mesh.count(Domain::Face) as u32 / 2;
+    let topology = Topology::new(&mesh);
+    let sides: Vec<_> = mesh
+        .face(middle)
+        .edges()
+        .flat_map(|edge| topology.edge_faces(edge))
+        .collect();
+    let mut selected = mesh.clone();
+    let hidden =
+        (0..mesh.count(Domain::Face) as u32).map(|face| !sides.contains(&face) || face == middle);
+    let state = State {
+        mask: vec![1.0; mesh.count(Domain::Vertex)],
+        hidden: hidden.collect(),
+        ..State::new(&mesh)
+    };
+    selected
+        .values_mut::<bool>(Domain::Face, names::HIDDEN)
+        .copy_from_slice(&state.hidden);
+    let Ok(SculptEdit::Mesh(closed)) = done("mask_slice_closed", &selected, &state) else {
+        panic!("it is not closed")
+    };
+    assert_closed(&closed);
+    assert_eq!(closed.count(Domain::Face), mesh.count(Domain::Face));
+    let hidden = closed.values::<bool>(Domain::Face, names::HIDDEN).unwrap();
+    assert_eq!(hidden.iter().filter(|hidden| !**hidden).count(), 4);
+}
+
+#[test]
+fn a_cut_through_a_hole_is_not_closed() {
+    let ball = ball(16);
+    let is_side = |face: u32| ball.face_center(face).x > 0.9;
+    let open = mesh_tools_types::keep_faces(&ball, |face| !is_side(face));
+    assert!(slice(&open, |place| place.y > -0.01).is_err());
+    let closed = slice(&open, |place| place.x < -0.5).unwrap();
+    assert!(closed.count(Domain::Face) < open.count(Domain::Face));
+}
+
+#[test]
+fn a_slice_leaves_what_has_no_face() {
+    let ball = ball(16);
+    let mut places = ball.positions().to_vec();
+    places.push(Vec3::Y * 3.0);
+    let far = places.len() as u32 - 1;
+    let faces: Vec<Vec<u32>> = ball.faces().map(|face| face.vertices().collect()).collect();
+    let mesh = EditMesh::new(places, &faces, &[[0, far]]).unwrap();
+    let closed = slice(&mesh, |place| place.y > 0.5).unwrap();
+    let ends = closed
+        .edges()
+        .iter()
+        .map(|ends| ends.map(|end| closed.position(end).y));
+    let mut wires = ends.filter(|ends| ends.contains(&3.0));
+    let [a, b] = wires.next().unwrap();
+    assert_eq!(a.min(b), 1.0);
 }
