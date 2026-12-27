@@ -16,7 +16,8 @@ use modeling_types::SculptObject;
 use paint_editor_types::BRUSH_KEYS;
 use scene_editor_types::{ToolContext, ToolKey, ToolView, ViewTool, view_hint};
 use sculpt_editor_types::{
-    DetailUse, SculptBrushKind, area_tools, sculpt_commands, sculpt_remakes, section_keys,
+    DetailUse, SculptBrushKind, area_tools, sculpt_commands, sculpt_remakes, sculpt_spreads,
+    section_keys,
 };
 
 /// Sculpts the selected mesh.
@@ -53,6 +54,8 @@ impl ViewTool for SculptTool {
         keys.extend(commands.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
         let areas = area_tools(view.extensions).into_iter();
         keys.extend(areas.filter_map(|it| Some(ToolKey::new(Modifiers::NONE, it.key?, it.label))));
+        let spreads = sculpt_spreads(view.extensions).into_iter();
+        keys.extend(spreads.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
         let remakes = sculpt_remakes(view.extensions).into_iter();
         keys.extend(remakes.filter_map(|it| Some(tool_key(it.shortcut?, it.label))));
         let sections = section_keys(view.extensions).into_iter();
@@ -105,6 +108,9 @@ impl ViewTool for SculptTool {
                 let help = match sculptor.is_waiting() {
                     true => tr("The mesh is being prepared."),
                     false if is_useless(&settings, &target, ctx.extensions) => kept_faces(),
+                    false if sculpting.whole.as_ref().is_some_and(|it| it.is_free) => {
+                        tr("Click as far as wanted, Escape cancels")
+                    }
                     false => help(&settings, ctx.extensions),
                 };
                 view_hint(ui, ctx.view.rect, &faces, help, muted);
@@ -159,6 +165,9 @@ fn help(settings: &SculptSettings, extensions: &Extensions) -> &'static str {
     }
     if let Some(filter) = settings.held_filter(extensions) {
         return filter_view::help(&filter);
+    }
+    if settings.held == Held::Spread {
+        return tr("Drag as far as wanted");
     }
     if matches!(settings.held, Held::Transform(_)) {
         return tr("Ctrl goes step by step, Shift + right click places the pivot");

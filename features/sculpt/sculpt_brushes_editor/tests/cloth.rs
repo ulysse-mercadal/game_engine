@@ -353,3 +353,28 @@ fn a_brush_for_borders_leaves_cloth_that_has_none_below() {
         assert_eq!(longest(&moves(held(id, |_| {}))), 0.0, "{id}");
     }
 }
+
+/// How long the longest edge of a mesh is.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn longest_edge(mesh: &EditMesh) -> f32 {
+    let edges = mesh.edges().iter().map(|edge| {
+        let [a, b] = edge.map(|vertex| mesh.position(vertex));
+        a.distance(b)
+    });
+    edges.fold(0.0, f32::max)
+}
+
+#[test]
+fn cloth_does_not_grow_without_end() {
+    let mesh = cloth();
+    let mut stroke = SculptStroke::new(held("grow", |_| {}));
+    let mut surface = SculptSurface::new(&mesh);
+    for _ in 0..20 {
+        go(&mut stroke, &mut surface, Vec3::ZERO, Vec3::ZERO);
+    }
+    let edges = [&mesh, surface.mesh()].map(longest_edge);
+    assert!(edges[1] < edges[0] * 6.0, "{edges:?}");
+}

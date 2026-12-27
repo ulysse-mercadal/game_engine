@@ -77,6 +77,8 @@ pub struct FilterInput<'a> {
     pub amount: f32,
     /// Where things fall, with a length of 1.
     pub down: Vec3,
+    /// Where each vertex should be. Empty for a filter that does not ask for it.
+    pub goals: &'a [Vec3],
     /// Another one gives another chance.
     pub seed: u32,
     /// See [`smoothed`](Self::smoothed).
@@ -107,6 +109,8 @@ pub struct SculptFilter {
     pub cloth: ClothFeel,
     /// Where things fall, with a length of 1.
     pub down: Vec3,
+    /// See [`FilterInput::goals`].
+    pub goals: Vec<Vec3>,
     pub seed: u32,
     /// The directions that a vertex can go along.
     pub axes: [bool; 3],
@@ -406,6 +410,7 @@ impl Ground {
             size: self.size,
             amount,
             down: self.filter.down,
+            goals: &self.filter.goals,
             seed: self.filter.seed,
             smooth: &self.smooth,
         }

@@ -3,10 +3,12 @@
 mod area_tool;
 mod command;
 mod filter;
+mod goal;
 mod guard;
 mod pivot;
 mod remake;
 mod section;
+mod spread;
 
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
@@ -18,11 +20,13 @@ pub use area_tool::{AreaChange, AreaOption, AreaShape, AreaTool, SculptAreaTools
 pub use command::{
     CommandChange, CommandKind, CommandMenu, SculptCommand, SculptCommands, sculpt_commands,
 };
-pub use filter::{SculptFilterKind, SculptFilters, sculpt_filters};
+pub use filter::{FilterGoals, SculptFilterKind, SculptFilters, sculpt_filters};
+pub use goal::{GoalMaker, GoalScene};
 pub use guard::{GuardFamily, GuardValue, SculptGuardKind, SculptGuards, sculpt_guards};
 pub use pivot::{SculptPivotKind, SculptPivots, sculpt_pivots};
 pub use remake::{SculptRemake, SculptRemakes, sculpt_remakes};
 pub use section::{SculptSection, SculptSections, SectionKey, section_keys};
+pub use spread::{SculptSpread, SculptSpreads, sculpt_spreads};
 
 engine_api::extension_point! {
     /// What the user can sculpt with.
@@ -50,6 +54,8 @@ pub struct SculptBrushKind {
     pub grip: Option<GripEffect>,
     /// See [`cloth`](sculpt_types::SculptBrush::cloth). The user can change what the cloth is made of.
     pub cloth: Option<Cloth>,
+    /// Finds where the vertices [should be](SculptSample::goal) before each stroke, for an effect that brings them there.
+    pub goal: Option<GoalMaker>,
     /// See [`passes`](sculpt_types::SculptBrush::passes).
     pub passes: u32,
     /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
@@ -184,6 +190,7 @@ impl SculptBrushKind {
             footprint: Footprint::Ball,
             grip: None,
             cloth: None,
+            goal: None,
             passes: 1,
             reads_start: false,
             reads_groups: false,

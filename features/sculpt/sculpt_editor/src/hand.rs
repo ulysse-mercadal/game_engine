@@ -26,7 +26,7 @@ use sculpt_editor_types::{
     DetailUse, SculptBrushKind, SculptSections, area_tools, sculpt_brushes, sculpt_commands,
     sculpt_guards, sculpt_remakes,
 };
-use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
+use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptGoal, SculptStroke};
 use std::sync::Arc;
 
 /// How far the eye is without perspective, for each place of the surface to be seen the same way.
@@ -56,6 +56,8 @@ pub struct Sculpting {
     pub pivot: Option<KnownPivot>,
     /// Whether the user places the pivot.
     pub is_placing: bool,
+    /// What a brush went toward the last time, with its id.
+    goal: Option<(&'static str, Arc<dyn SculptGoal>)>,
     /// How many strokes and filters were started.
     pub count: u32,
 }
@@ -140,6 +142,9 @@ impl Hand<'_, '_> {
         if is_given_up || self.settings.held != Held::Brush {
             self.sculpting.late = LateSteps::default();
         }
+        if self.follow_free(ui) {
+            return true;
+        }
         if let Some(tool) = self.settings.held_area(self.ctx.extensions) {
             if !is_ready {
                 ui.ctx().request_repaint();
@@ -154,6 +159,10 @@ impl Hand<'_, '_> {
             && is_ready
         {
             return self.draw_transform(ui, tool);
+        }
+        let spread = self.settings.held_spread(self.ctx.extensions);
+        if let Some(spread) = spread.filter(|_| is_ready) {
+            return self.draw_spread(ui, &spread);
         }
         let filter = self.settings.held_filter(self.ctx.extensions);
         if let Some(filter) = filter.filter(|_| is_ready) {
@@ -473,6 +482,19 @@ impl Hand<'_, '_> {
         }));
         action.view = Some(self.view());
         action.detail = detail;
+        let last = self.sculpting.goal.take();
+        let last = last.filter(|(brush, _)| *brush == kind.id).map(|it| it.1);
+        let goal = self
+            .target
+            .goal(&kind, self.ctx.world, extensions, last.as_ref());
+        let goal = match goal {
+            Ok(goal) => goal,
+            Err(_) => {
+                self.sculpting.waiting = None;
+                return self.ctx.commands.act(&action);
+            }
+        };
+        self.sculpting.goal = goal.clone().map(|goal| (kind.id, goal));
         if action.detail.is_some() && !self.refine() {
             return;
         }
@@ -490,7 +512,10 @@ impl Hand<'_, '_> {
         self.sculpting.is_held = true;
         self.sculpting.waiting = None;
         self.sculpting.stroke = Some(Active {
-            stroke: stroke.with_texture(texture).with_guards(guards),
+            stroke: stroke
+                .with_texture(texture)
+                .with_guards(guards)
+                .with_goal(goal),
             reach: kind.reach,
             action,
             trail,
@@ -865,6 +890,9 @@ impl Hand<'_, '_> {
             let face = cursor.map(|cursor| cursor.face).or(last);
             let change = ChangeSculpture::new(&command, face);
             self.ctx.commands.act_late(&change);
+        }
+        if let Some(place) = pointer {
+            self.run_spreads(ui, place);
         }
         self.run_remakes(ui);
         run_sections(ui, self.ctx, self.target.object);

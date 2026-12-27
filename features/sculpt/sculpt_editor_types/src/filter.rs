@@ -1,11 +1,17 @@
 use editor_api::ui_kit::Icon;
 use engine_api::Extensions;
+use glam::Vec3;
+use modeling_types::Sculpture;
 use sculpt_types::{FilterEffect, FilterWay};
 
 engine_api::extension_point! {
     /// What changes the shape or the colors of a whole sculpture, as much as the user moves the mouse.
     pub SculptFilters("sculpt.filters"): SculptFilterKind
 }
+
+/// Finds where a filter brings each vertex. If that needs something that is not there, such as a modifier, it is a sentence
+/// that says so, to translate.
+pub type FilterGoals = fn(&Sculpture) -> Result<Vec<Vec3>, &'static str>;
 
 /// A change of a whole surface that is more or less strong, such as smoothing it.
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +27,8 @@ pub struct SculptFilterKind {
     /// Whether it is done around the pivot.
     pub uses_pivot: bool,
     pub way: FilterWay,
+    /// Finds where the vertices [should be](sculpt_types::FilterInput::goals), for an effect that brings them there.
+    pub goals: Option<FilterGoals>,
     pub effect: FilterEffect,
 }
 

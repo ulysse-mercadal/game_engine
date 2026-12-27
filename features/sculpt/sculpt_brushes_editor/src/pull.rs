@@ -1,5 +1,5 @@
-use crate::shared::{across, rate};
-use crate::{border, pose};
+use crate::shared::{across, rate, to_goal};
+use crate::{border, pose, project};
 use editor_api::ui_kit::Icon;
 use glam::{Quat, Vec3};
 use sculpt_editor_types::{
@@ -33,7 +33,7 @@ const VOLUME: OwnSetting = OwnSetting {
 };
 
 /// The brushes that take the surface along.
-pub const ALL: [SculptBrushKind; 13] = [
+pub const ALL: [SculptBrushKind; 14] = [
     SculptBrushKind {
         id: "sculpt.grab",
         label: "Grab",
@@ -189,6 +189,17 @@ pub const ALL: [SculptBrushKind; 13] = [
         effect: |sample, dab| -across(sample, dab) * rate(dab),
         ways: Some(["Bring closer", "Spread"]),
         defaults: SculptDefaults::USUAL,
+        ..BASE
+    },
+    SculptBrushKind {
+        id: "sculpt.project",
+        label: "Project on the objects",
+        help: "Lays the surface on the other objects",
+        plane_use: PlaneUse::Normal,
+        icon: Icon::Project,
+        effect: to_goal,
+        goal: Some(project::others),
+        own: &project::OWN,
         ..BASE
     },
 ];

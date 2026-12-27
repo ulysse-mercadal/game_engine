@@ -14,6 +14,7 @@ const BASE: SculptFilterKind = SculptFilterKind {
     order: 0,
     uses_pivot: false,
     way: FilterWay::ByPassesBothWays,
+    goals: None,
     effect: FilterEffect::Cloth(ClothFilter::Grow),
 };
 

@@ -22,7 +22,7 @@ use engine_api::Extensions;
 use modeling_editor_types::MakeMeshEditable;
 use paint_editor_types::{FalloffShape, falloffs};
 use sculpt_editor_types::{AreaTool, DetailUse, OwnSetting, OwnUnit, PlaneUse, SculptBrushKind};
-use sculpt_types::{Footprint, Mark, Reach, SculptSymmetry};
+use sculpt_types::{Footprint, Mark, Reach, SculptSymmetry, SpreadMade};
 
 /// The settings of the current brush.
 pub struct BrushPanel;
@@ -58,6 +58,17 @@ impl Panel for BrushPanel {
                 }
                 if filter.uses_pivot {
                     settings.pivot.field(ui, ctx.extensions, object);
+                }
+            });
+            return;
+        }
+        if let Some(spread) = settings.held_spread(ctx.extensions) {
+            let id = ui.scope_id().with("spread");
+            Block::new(id, Icon::Spread, tr("Extend from a place")).show(ui, |ui| {
+                caption(ui, tr(spread.help));
+                settings.spread.fields(ui, ctx.extensions, &spread);
+                if spread.made != SpreadMade::SameGroup {
+                    symmetry_panel::axes(ui, tr("Mirror"), &mut settings.symmetry.mirror);
                 }
             });
             return;

@@ -90,7 +90,7 @@ impl Hand<'_, '_> {
     fn grip(&self) -> Option<Grip> {
         match &self.sculpting.whole.as_ref()?.change {
             WholeChange::Transform(it) => Some(it.grip),
-            WholeChange::Filter(_) => None,
+            WholeChange::Filter(_) | WholeChange::Spread(_) => None,
         }
     }
 

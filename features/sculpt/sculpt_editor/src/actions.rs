@@ -27,8 +27,9 @@ use sculpt_editor_types::{
     DetailUse, OwnSetting, OwnUnit, SculptBrushKind, sculpt_brushes, sculpt_guards,
 };
 use sculpt_types::{
-    ClothFeel, DabPlace, FineSurface, Footprint, Guard, Pattern, PenUse, SculptBrush, SculptPlane,
-    SculptStroke, SculptSurface, SculptSymmetry, SculptTexture, TextureLook, is_same_sculpture,
+    ClothFeel, DabPlace, FineSurface, Footprint, Guard, Pattern, PenUse, SculptBrush, SculptGoal,
+    SculptPlane, SculptStroke, SculptSurface, SculptSymmetry, SculptTexture, TextureLook,
+    is_same_sculpture,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,12 +63,13 @@ pub struct Sculpt {
     /// What to sculpt with. These add volume: `sculpt.draw`, `draw_sharp`, `clay`, `clay_strips`, `clay_thumb`,
     /// `layer`, `inflate`, `blob`, `crease`, `soft_crease`. These flatten: `smooth`, `sharpen`, `flatten`, `scrape`,
     /// `fill`, `two_planes`, `plateau`, `trim`. These pull: `grab`, `grab_flat`, `grab_silhouette`, `grab_elastic`,
-    /// `snake`, `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pose`, `border`, `pinch`. These move the surface as
+    /// `snake`, `soft_snake`, `pull`, `nudge`, `thumb`, `twist`, `pose`, `border`, `pinch`, and
+    /// `project` lays the surface on the other visible objects. These move the surface as
     /// cloth, that follows and folds: `cloth_drag`, `cloth_push`, `cloth_grab`, `cloth_grab_flat`, `cloth_grab_random`,
     /// `cloth_gather`, `cloth_fold`, `cloth_inflate`, `cloth_grow`, `cloth_stretch`, `cloth_bend`, `cloth_bend_border`,
     /// `cloth_twist_border`. These protect from the others: `mask`, `smooth_mask`. These put faces together: `group`,
     /// `relax_groups`. These leave the shape as it is: `density` changes how fine the faces are, `slide` and `gather`
-    /// move them. These change the colors over the material: `paint_soft`, `paint_hard`, `paint_square`, `airbrush`,
+    /// move them. These only change the details that a mesh has on several levels: `erase_relief`, `smear_relief`. These change the colors over the material: `paint_soft`, `paint_hard`, `paint_square`, `airbrush`,
     /// `blend_soft`, `blend_hard`, `blend_square`, `blur`, `smear`. They all start with `sculpt.`. Other plugins can
     /// add more.
     pub brush: String,
@@ -127,7 +129,8 @@ pub struct Sculpt {
     /// far above, then below it reaches, in radiuses. `trim`: how deep it cuts, in radiuses. `grab_elastic` and
     /// `soft_snake`: how much volume they keep. `pose`: how soft the joint is, then how far it goes from the brush, in
     /// radiuses. `border`: 0 bends it, 1 twists it, 2 makes it larger, 3 inflates it and 4 moves it.
-    /// `cloth_grab_random`: the size of the folds, in radiuses. Without them, what the user chose.
+    /// `cloth_grab_random`: the size of the folds, in radiuses. `project`: 0 goes along the view, 1 along the brush and 2
+    /// to the closest place. Without them, what the user chose.
     pub own: Vec<f32>,
     /// How far the brush turned around the first point, in radians, counterclockwise from outside. Only for a brush
     /// that twists.
@@ -150,6 +153,8 @@ struct InHand {
     /// The image. `None` without one.
     file: Option<PathBuf>,
     guards: Vec<Guard>,
+    /// Where the brush brings the vertices, if it needs to know.
+    goal: Option<Arc<dyn SculptGoal>>,
 }
 
 impl Default for Sculpt {
@@ -360,7 +365,31 @@ impl Sculpt {
             file: texture.file(ctx.world)?,
             look: texture.look(kind),
             guards: guards_of(&sculpt_guards(ctx.extensions), &self.guards),
+            goal: None,
             brush,
+        })
+    }
+
+    /// The same, with where the brush brings the vertices.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What runs the action.
+    /// * `kind` - The brush.
+    /// * `target` - What to sculpt.
+    ///
+    /// # Errors
+    ///
+    /// The same, or if what the brush goes toward is not there.
+    fn held_with_goal(
+        &self,
+        ctx: &ActionContext,
+        kind: &SculptBrushKind,
+        target: &Target,
+    ) -> Result<InHand, ActionError> {
+        Ok(InHand {
+            goal: target.goal(kind, ctx.world, ctx.extensions, None)?,
+            ..self.held(ctx, kind, &target.space)?
         })
     }
 
@@ -378,7 +407,7 @@ impl Sculpt {
         let pattern = hand.file.map(texture::read).transpose()?;
         let texture = pattern.map(|pattern| self.laid(pattern, hand.look, &target.space));
         let mut stroke = SculptStroke::new(hand.brush).with_texture(texture);
-        stroke = stroke.with_guards(hand.guards);
+        stroke = stroke.with_guards(hand.guards).with_goal(hand.goal);
         let mut surface = SculptSurface::new(&target.mesh);
         let places = (0..self.points.len()).map(|index| target.space.dab(self.dab(index)));
         if self.detail.is_some() {
@@ -480,7 +509,7 @@ impl Action for Sculpt {
         if Sculpted::find(ctx.session, self, &target.mesh).is_some() {
             return None;
         }
-        let hand = self.held(ctx, &kind, &target.space).ok()?;
+        let hand = self.held_with_goal(ctx, &kind, &target).ok()?;
         let action = self.clone();
         Some(ctx.tasks.start(move || -> Prepared {
             let after = action.sculpted(&target, hand);
@@ -511,7 +540,7 @@ impl Action for Sculpt {
                 sculpture,
             },
             None => {
-                let hand = self.held(ctx, &kind, &target.space)?;
+                let hand = self.held_with_goal(ctx, &kind, &target)?;
                 let mesh = self.sculpted(&target, hand)?;
                 target.replace(mesh)?
             }

@@ -31,6 +31,7 @@ fn held(kind: &SculptFilterKind, mesh: &EditMesh) -> SculptFilter {
         color: Vec4::ZERO,
         cloth: ClothFeel::USUAL,
         down: Vec3::NEG_Y,
+        goals: mesh.positions().iter().map(|place| *place * 0.8).collect(),
         seed: 3,
         axes: [true; 3],
         to_axes: Mat3::IDENTITY,

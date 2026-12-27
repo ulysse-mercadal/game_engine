@@ -22,6 +22,7 @@ fn work(id: &str, mesh: &EditMesh, free: impl Fn(Vec3) -> f32) -> FilterWork {
         color: Vec4::ZERO,
         cloth: ClothFeel::USUAL,
         down: Vec3::NEG_Y,
+        goals: Vec::new(),
         seed: 0,
         axes: [true; 3],
         to_axes: Mat3::IDENTITY,

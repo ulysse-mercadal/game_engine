@@ -39,6 +39,7 @@ fn work(id: &str, mesh: &EditMesh, free: Vec<f32>) -> FilterWork {
         color: RED,
         cloth: ClothFeel::USUAL,
         down: Vec3::NEG_Y,
+        goals: Vec::new(),
         seed: 0,
         axes: [true; 3],
         to_axes: Mat3::IDENTITY,
