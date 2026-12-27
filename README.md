@@ -209,8 +209,9 @@ without its modifiers, except the one that has levels of details, and without th
 | X, Shift+X | Swap the two colors, or take the one under the mouse |
 | Alt and the left button, middle or right button | Turn around the model, or slide the image |
 
-There are 47 brushes, in six families: those that add volume, those that smooth and flatten, those that pull, those
-that protect or group, those that move or change the faces and keep the shape, and those that paint colors.
+There are 63 brushes, in seven families: those that add volume, those that smooth and flatten, those that pull, those
+that protect or group, those that move or change the faces and keep the shape, those that paint colors, and those that
+move the surface as cloth.
 Each one remembers its own settings, but they share their size unless the user wants another one for each. A size is
 in points of the screen or in meters of the scene.
 
@@ -242,9 +243,16 @@ The menus over the view and the tab `Mask` change the whole mesh at once:
 | H, Shift+H | Hide the group below the mouse, or the others |
 | Alt+H | Show everything |
 | Page Up, Page Down | Show more, or less |
+| Shift+A, Shift+Alt+A | Grow a mask from the mouse, along the surface or up to the ridges |
+| Shift+W, Shift+Alt+W | Grow a new group from the mouse, or the group below it |
 
 What is protected can also be sliced off, with or without a face over the holes, or go in another object: moved there, or
-copied with a thickness. A group can be copied the same way.
+copied with a thickness. A group can be copied or sliced off the same way. It can also become fair: its surface gets as
+smooth as its border allows, or keeps the slopes of this border too.
+
+What grows follows the mouse along the surface until a click, and Escape gives it up. The tool `Spread over` does the same
+while the button is down, and has the settings: the opposite, or together with the mask that is there. A plugin adds a
+way to grow with the extension point `SculptSpreads`.
 
 A mask can also be made from the color under the mouse, with a tolerance. The menu `Color` covers what the mask leaves
 free with the first color, or uncovers it.
@@ -265,10 +273,11 @@ Alt+1 and Alt+2 go to the level below or above, and Ctrl+0 to Ctrl+5 to a given 
 The menu of the block deletes the higher levels, applies them to the mesh, or finds back the large faces of a mesh that
 was cut before. What is painted stays on the levels. It is a modifier, so the scene can show another level than the one
 that is sculpted. The faces cannot change until it is applied, and it comes before the modifiers that
-add faces.
+add faces. Two brushes and a filter erase the details of the levels, or drag them along.
 
 A plugin adds a block to this tab with the extension point `SculptSections`. Any modifier can let the user sculpt what it
-makes: it gives the mesh in `Modifier::to_sculpt`, and keeps what they did in `Modifier::sculpted`.
+makes: it gives the mesh in `Modifier::to_sculpt`, and keeps what they did in `Modifier::sculpted`. With
+`Modifier::without_details`, it says what is left once these details are erased.
 
 The tools of the toolbar work on a part of the view, all through the mesh: they protect it, hide it, put it in a group,
 cut it off, or flatten what is beside a line. The user draws a box, a lasso, a line or a polygon:
@@ -312,7 +321,8 @@ the ones that come with the editor are in `sculpt_commands_editor`.
 A plugin adds a brush with the extension point `SculptBrushes` of `sculpt_editor_types`: a function that says how far a
 vertex goes. The ones that come with the editor are in `sculpt_brushes_editor`. A brush with a `Cloth` moves the surface
 as cloth: what it touches takes the rest along, which folds in place of stretching. The user chooses the mass, the
-damping, how much it remembers its shape, and how far from the brush it moves.
+damping, how much it remembers its shape, and how far from the brush it moves. A brush with a `GoalMaker` finds where
+each vertex should be before the stroke: `Project on the objects` lays the surface on the visible objects around it.
 
 A dense mesh is cut in pieces of `SculptSurface`, so a stroke takes a time that depends on the size of the brush.
 Only what moved goes to the graphics card, and the mesh is written once, at the end of the stroke. A stroke that changes

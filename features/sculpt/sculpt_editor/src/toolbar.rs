@@ -16,6 +16,9 @@ const AROUND_NAME: f32 = 38.0;
 /// The room of a button without a name, with what is between two of them.
 const ICON_WIDTH: f32 = 38.0;
 
+/// The name of the tool that grows from a place.
+const SPREAD: &str = "Spread over";
+
 /// The brush, the tools that work on a part of the view, and the filters.
 pub struct SculptButtons;
 
@@ -39,6 +42,8 @@ impl ToolbarPart for SculptButtons {
         let filters: Vec<_> = filters.collect();
         let names = tools.iter().map(|tool| tool.label);
         let names = names.chain(filters.iter().map(|(filtered, _)| filtered.label()));
+        let spread = settings.spread.kind(ctx.extensions);
+        let names = names.chain(spread.map(|_| SPREAD));
         let has_names = has_room(ui, names.map(tr));
         let brush = tr("Brush");
         let button = tool_toggle(ui, Icon::Brush, brush, settings.held == Held::Brush);
@@ -61,6 +66,14 @@ impl ToolbarPart for SculptButtons {
             let button = tool_button(ui, filtered.icon(), name, is_held, has_names);
             if button.on_hover_text(tr(kind.help)).clicked() {
                 settings.held = if is_held { Held::Brush } else { this };
+            }
+        }
+        if let Some(spread) = spread {
+            let is_held = settings.held == Held::Spread;
+            let name = tr(SPREAD);
+            let button = tool_button(ui, Icon::Spread, name, is_held, has_names);
+            if button.on_hover_text(tr(spread.help)).clicked() {
+                settings.held = if is_held { Held::Brush } else { Held::Spread };
             }
         }
         for tool in TransformTool::ALL {

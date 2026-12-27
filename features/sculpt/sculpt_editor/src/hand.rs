@@ -142,6 +142,9 @@ impl Hand<'_, '_> {
         if is_given_up || self.settings.held != Held::Brush {
             self.sculpting.late = LateSteps::default();
         }
+        if self.follow_free(ui) {
+            return true;
+        }
         if let Some(tool) = self.settings.held_area(self.ctx.extensions) {
             if !is_ready {
                 ui.ctx().request_repaint();
@@ -156,6 +159,10 @@ impl Hand<'_, '_> {
             && is_ready
         {
             return self.draw_transform(ui, tool);
+        }
+        let spread = self.settings.held_spread(self.ctx.extensions);
+        if let Some(spread) = spread.filter(|_| is_ready) {
+            return self.draw_spread(ui, &spread);
         }
         let filter = self.settings.held_filter(self.ctx.extensions);
         if let Some(filter) = filter.filter(|_| is_ready) {
@@ -475,13 +482,6 @@ impl Hand<'_, '_> {
         }));
         action.view = Some(self.view());
         action.detail = detail;
-        if action.detail.is_some() && !self.refine() {
-            return;
-        }
-        self.sculpting.count = self.sculpting.count.wrapping_add(1);
-        action.seed = self.sculpting.count;
-        let known = sculpt_guards(extensions);
-        let look = settings.texture.look(&kind);
         let last = self.sculpting.goal.take();
         let last = last.filter(|(brush, _)| *brush == kind.id).map(|it| it.1);
         let goal = self
@@ -495,6 +495,13 @@ impl Hand<'_, '_> {
             }
         };
         self.sculpting.goal = goal.clone().map(|goal| (kind.id, goal));
+        if action.detail.is_some() && !self.refine() {
+            return;
+        }
+        self.sculpting.count = self.sculpting.count.wrapping_add(1);
+        action.seed = self.sculpting.count;
+        let known = sculpt_guards(extensions);
+        let look = settings.texture.look(&kind);
         let texture = pattern.map(|pattern| action.laid(pattern, look, &self.target.space));
         let stroke = match method.is_single() {
             true => SculptStroke::new_with_return(brush),
@@ -883,6 +890,9 @@ impl Hand<'_, '_> {
             let face = cursor.map(|cursor| cursor.face).or(last);
             let change = ChangeSculpture::new(&command, face);
             self.ctx.commands.act_late(&change);
+        }
+        if let Some(place) = pointer {
+            self.run_spreads(ui, place);
         }
         self.run_remakes(ui);
         run_sections(ui, self.ctx, self.target.object);
