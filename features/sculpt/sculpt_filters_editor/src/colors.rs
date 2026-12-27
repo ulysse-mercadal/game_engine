@@ -52,6 +52,7 @@ pub const ALL: [SculptFilterKind; 10] = [
     ),
     SculptFilterKind {
         way: FilterWay::ByPasses,
+        goals: None,
         ..at_once(
             "sculpt.color_smooth",
             "Smooth the colors",
@@ -104,6 +105,7 @@ const fn at_once(
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
+        goals: None,
         effect: FilterEffect::Color(effect),
     }
 }

@@ -1,12 +1,14 @@
 use edit_mesh_types::{EditMesh, EditableMesh};
 use editor_api::ui_kit::tr;
 use editor_api::{ActionError, WorldView};
+use engine_api::Extensions;
 use engine_api::ecs::Entity;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Ray;
 use modeling_types::{MeshInSculpt, ModifiedMeshes, Recipe, ReplaceSculpture, Sculpture};
 use scene_types::{DrawnMeshes, GlobalTransform, MeshInstance};
-use sculpt_types::{DabPlace, SculptSymmetry};
+use sculpt_editor_types::{GoalScene, SculptBrushKind};
+use sculpt_types::{DabPlace, SculptGoal, SculptSymmetry};
 use std::sync::Arc;
 
 /// The mesh that the user sculpts.
@@ -151,6 +153,39 @@ impl Target {
             sculpture,
             space: Space::new(place).ok_or(Missing::Flat)?,
         })
+    }
+
+    /// Where a brush brings the vertices. `None` if it does not go toward something.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - The brush.
+    /// * `world` - The scene.
+    /// * `extensions` - What the plugins provide.
+    /// * `last` - See [`GoalScene::last`].
+    ///
+    /// # Errors
+    ///
+    /// If it needs something that is not there.
+    pub fn goal(
+        &self,
+        kind: &SculptBrushKind,
+        world: WorldView,
+        extensions: &Extensions,
+        last: Option<&Arc<dyn SculptGoal>>,
+    ) -> Result<Option<Arc<dyn SculptGoal>>, ActionError> {
+        let goal = kind.goal.map(|goal| {
+            goal(&GoalScene {
+                world,
+                extensions,
+                object: self.object,
+                sculpture: &self.sculpture,
+                to_mesh: self.space.to_mesh,
+                last,
+            })
+        });
+        goal.transpose()
+            .map_err(|reason| ActionError::new(tr(reason)))
     }
 
     /// Checks that the faces can change.

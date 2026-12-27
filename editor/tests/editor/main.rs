@@ -22,6 +22,7 @@ mod sculpt_areas;
 mod sculpt_cloth;
 mod sculpt_detail;
 mod sculpt_filters;
+mod sculpt_goals;
 mod sculpt_levels;
 mod sculpt_paint;
 mod sculpt_remakes;

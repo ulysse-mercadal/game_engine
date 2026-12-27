@@ -26,7 +26,7 @@ use sculpt_editor_types::{
     DetailUse, SculptBrushKind, SculptSections, area_tools, sculpt_brushes, sculpt_commands,
     sculpt_guards, sculpt_remakes,
 };
-use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptStroke};
+use sculpt_types::{DabPlace, PenUse, Reach, SculptChange, SculptGoal, SculptStroke};
 use std::sync::Arc;
 
 /// How far the eye is without perspective, for each place of the surface to be seen the same way.
@@ -56,6 +56,8 @@ pub struct Sculpting {
     pub pivot: Option<KnownPivot>,
     /// Whether the user places the pivot.
     pub is_placing: bool,
+    /// What a brush went toward the last time, with its id.
+    goal: Option<(&'static str, Arc<dyn SculptGoal>)>,
     /// How many strokes and filters were started.
     pub count: u32,
 }
@@ -480,6 +482,19 @@ impl Hand<'_, '_> {
         action.seed = self.sculpting.count;
         let known = sculpt_guards(extensions);
         let look = settings.texture.look(&kind);
+        let last = self.sculpting.goal.take();
+        let last = last.filter(|(brush, _)| *brush == kind.id).map(|it| it.1);
+        let goal = self
+            .target
+            .goal(&kind, self.ctx.world, extensions, last.as_ref());
+        let goal = match goal {
+            Ok(goal) => goal,
+            Err(_) => {
+                self.sculpting.waiting = None;
+                return self.ctx.commands.act(&action);
+            }
+        };
+        self.sculpting.goal = goal.clone().map(|goal| (kind.id, goal));
         let texture = pattern.map(|pattern| action.laid(pattern, look, &self.target.space));
         let stroke = match method.is_single() {
             true => SculptStroke::new_with_return(brush),
@@ -490,7 +505,10 @@ impl Hand<'_, '_> {
         self.sculpting.is_held = true;
         self.sculpting.waiting = None;
         self.sculpting.stroke = Some(Active {
-            stroke: stroke.with_texture(texture).with_guards(guards),
+            stroke: stroke
+                .with_texture(texture)
+                .with_guards(guards)
+                .with_goal(goal),
             reach: kind.reach,
             action,
             trail,

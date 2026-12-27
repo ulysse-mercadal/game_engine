@@ -12,6 +12,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Prep
 use engine_api::Task;
 use engine_api::ecs::{Component, Entity};
 use glam::{Vec3, Vec4};
+use modeling_types::Sculpture;
 use sculpt_editor_types::{SculptFilterKind, sculpt_filters};
 use sculpt_types::{ClothFeel, FilterEffect, FilterWork, SculptFilter, SculptInput};
 use std::sync::Arc;
@@ -28,7 +29,8 @@ pub struct FilterSculpture {
     pub object: Option<Entity>,
     /// What to do. `filter_smooth`, `filter_smooth_surface` that keeps the volume, `filter_relax` that evens the faces,
     /// and `filter_relax_groups` for the borders of the groups of faces only go one way. `filter_sharpen`,
-    /// `filter_details`, `filter_inflate`, `filter_scale`, `filter_sphere` and `filter_random` do the opposite below 0.
+    /// `filter_details`, `filter_inflate`, `filter_scale`, `filter_sphere` and `filter_random` do the opposite below 0, as
+    /// `filter_erase_relief` that removes the details that a mesh has on several levels.
     /// They all start with `sculpt.`. Other plugins can add more. These move the mesh as cloth, and do the opposite
     /// below 0: `cloth_gravity`, `cloth_inflate`, `cloth_grow`, `cloth_pinch` and `cloth_scale`. These change the
     /// colors: `color_fill` lays `color` and removes the colors below 0, `color_smooth` only goes one way, and
@@ -123,7 +125,7 @@ impl FilterSculpture {
         Ok((target, *kind))
     }
 
-    /// The filter for a sculpture.
+    /// The filter for a sculpture, without [goals](sculpt_types::FilterInput::goals).
     ///
     /// # Arguments
     ///
@@ -154,6 +156,7 @@ impl FilterSculpture {
                 .to_mesh
                 .transform_vector3(Vec3::NEG_Y)
                 .normalize_or_zero(),
+            goals: Vec::new(),
             seed: self.seed,
             axes: self.axes,
             to_axes: self.axes_of.of_mesh(space, &self.view),
@@ -176,10 +179,14 @@ impl FilterSculpture {
         let (action, space) = (self.clone(), target.space);
         let color = cover(self.color, ctx.session);
         let cloth = cloth_panel::chosen(self.cloth, ctx.session);
+        let sculpture = target.sculpture.clone();
         let work = move |mesh: &Arc<EditMesh>, topology: &Arc<Topology>| {
             let mut new = EditMesh::clone(mesh);
             let object = edited(&mut new, topology, |input| {
-                let filter = action.held(&kind, &space, color, cloth, &input);
+                let filter = SculptFilter {
+                    goals: goals(&kind, &sculpture)?,
+                    ..action.held(&kind, &space, color, cloth, &input)
+                };
                 let mut work = FilterWork::new(filter, mesh.clone(), topology.clone());
                 Ok(work.go_to(action.amount))
             })?;
@@ -209,4 +216,18 @@ impl Action for FilterSculpture {
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.job(ctx)?.finish(ctx, &self)
     }
+}
+
+/// Where a filter brings each vertex. Empty if it does not ask for it.
+///
+/// # Arguments
+///
+/// * `kind` - The filter.
+/// * `sculpture` - What it changes.
+///
+/// # Errors
+///
+/// If it needs something that is not there, with a sentence to translate.
+pub fn goals(kind: &SculptFilterKind, sculpture: &Sculpture) -> Result<Vec<Vec3>, &'static str> {
+    kind.goals.map_or(Ok(Vec::new()), |goals| goals(sculpture))
 }

@@ -135,6 +135,23 @@ impl ModifierStep {
         })
     }
 
+    /// What the user sculpts, without the details that they made. `None` if there cannot be any.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that is edited.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the modifier cannot change this mesh, or if it panics.
+    pub(crate) fn without_details(
+        &self,
+        mesh: &EditMesh,
+    ) -> Result<Option<EditMesh>, ModifierError> {
+        let result = self.kind.call(|_| self.settings.without_details(mesh));
+        result.unwrap_or_else(|| Err(ModifierError::stopped()))
+    }
+
     /// The mesh to edit once the user sculpted what this gave.
     ///
     /// # Arguments

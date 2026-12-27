@@ -17,18 +17,19 @@ use serde_json::json;
 use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 
-/// Holds the filter that inflates. A brush has the same name, so this takes the one of the list in front.
+/// Holds a filter of the shape. A brush can have the same name, so this takes the one of the list in front.
 ///
 /// # Arguments
 ///
 /// * `window` - The window.
-fn inflate(window: &mut Window) {
+/// * `filter` - What the user reads.
+pub fn take_filter(window: &mut Window, filter: &str) {
     click_tool(window, "Filtre");
     window
         .get_by_role_and_label(Role::ComboBox, "Effet")
         .click();
     window.run_steps(3);
-    let entries = window.get_all_by_role_and_label(Role::Button, "Gonfler");
+    let entries = window.get_all_by_role_and_label(Role::Button, filter);
     entries.last().unwrap().click();
     window.run_steps(3);
 }
@@ -36,7 +37,7 @@ fn inflate(window: &mut Window) {
 #[test]
 fn a_filter_is_as_strong_as_the_mouse_goes_far() {
     let (mut window, object) = open_ball();
-    inflate(&mut window);
+    take_filter(&mut window, "Gonfler");
     let before = mesh(&window, object);
     let mut volumes = [40.0, 80.0, -40.0].map(|width| {
         stroke(&mut window, Modifiers::NONE, vec2(width, 0.0));
@@ -57,7 +58,7 @@ fn a_filter_is_as_strong_as_the_mouse_goes_far() {
 fn escape_gives_a_filter_up_and_the_brush_comes_back() {
     let (mut window, object) = open_ball();
     let before = mesh(&window, object);
-    inflate(&mut window);
+    take_filter(&mut window, "Gonfler");
     let middle = vec2(0.0, 0.0);
     move_to(&mut window, Modifiers::NONE, middle, Some(true));
     move_to(&mut window, Modifiers::NONE, vec2(60.0, 0.0), None);
@@ -78,7 +79,7 @@ fn escape_gives_a_filter_up_and_the_brush_comes_back() {
 fn a_filter_ends_when_the_button_goes_down_again() {
     let (mut window, object) = open_ball();
     let before = mesh(&window, object);
-    inflate(&mut window);
+    take_filter(&mut window, "Gonfler");
     let place = vec2(60.0, 0.0);
     move_to(&mut window, Modifiers::NONE, vec2(0.0, 0.0), Some(true));
     move_to(&mut window, Modifiers::NONE, place, None);
@@ -96,7 +97,7 @@ fn a_filter_ends_when_the_button_goes_down_again() {
 fn the_action_does_what_the_mouse_did() {
     let mut session = Session::of(Copy::new(), open());
     let object = show_ball(&mut session.window);
-    inflate(&mut session.window);
+    take_filter(&mut session.window, "Gonfler");
     stroke(&mut session.window, Modifiers::NONE, vec2(100.0, 0.0));
     ready(&mut session.window);
     let drawn = mesh(&session.window, object);

@@ -5,6 +5,7 @@ use crate::cloth_stroke::{ClothSide, ClothStroke};
 use crate::cloth_work::ClothPull;
 use crate::dab::{Dab, DabPlace, MaskSample, SculptSample, VertexShape, plane_of, way_along};
 use crate::footprint::Footprint;
+use crate::goal::{GoalInput, SculptGoal};
 use crate::grip::{GripEffect, GripInput, Gripped};
 use crate::groups::new_group;
 use crate::guard::{Guard, Guards};
@@ -22,6 +23,7 @@ use paint_types::Falloff;
 use std::collections::HashMap;
 use std::iter::Sum;
 use std::ops::Mul;
+use std::sync::Arc;
 
 /// Where a brush that does not move yet goes. No axis of a mesh is that way, for it to be along few surfaces.
 const ANY_WAY: Vec3 = Vec3::new(0.8, 0.36, 0.48);
@@ -187,6 +189,7 @@ pub struct SculptStroke {
     /// `None` until the brush touches cloth.
     cloth: Option<ClothStroke>,
     pub(crate) guards: Guards,
+    goal: Option<Arc<dyn SculptGoal>>,
     /// The box around all that the user sculpts, if the stroke only gets a part of it.
     pub(crate) limits: Option<[Vec3; 2]>,
     /// The first place of the brush, until the image that follows it knows where to go.
@@ -217,6 +220,7 @@ impl SculptStroke {
             texture: None,
             cloth: None,
             guards: Guards::default(),
+            goal: None,
             limits: None,
             waiting: None,
             before: None,
@@ -254,6 +258,15 @@ impl SculptStroke {
             guards: Guards::new(guards),
             ..self
         }
+    }
+
+    /// The same, with where the vertices should be.
+    ///
+    /// # Arguments
+    ///
+    /// * `goal` - What knows it. `None` for a brush that does not ask for it.
+    pub fn with_goal(self, goal: Option<Arc<dyn SculptGoal>>) -> Self {
+        Self { goal, ..self }
     }
 
     /// Makes the surface what it was at the start, for the brush to touch another place instead. Returns what is drawn in
@@ -451,7 +464,7 @@ impl SculptStroke {
         }
         let mut changed = self.apply(surface, &moves);
         for _ in 1..brush.passes {
-            look_again(surface, &mut held);
+            look_again(surface, &mut held, self.goal.as_deref());
             changed.extend(self.apply(surface, &brush.moves(&held, effect)));
         }
         if brush.smoothing > 0.0 {
@@ -776,7 +789,7 @@ impl SculptStroke {
         strength: f32,
         mut held: Vec<Held>,
     ) -> Vec<u32> {
-        look_again(surface, &mut held);
+        look_again(surface, &mut held, self.goal.as_deref());
         for held in &mut held {
             held.dab.strength = strength;
             held.force = 1.0;
@@ -846,6 +859,7 @@ impl SculptStroke {
         let held_at = brush.held_at(place);
         let sides = self.sides(surface, brush, held_at, trace);
         let (start, texture) = (self.start.as_ref(), self.texture.as_ref());
+        let goal = self.goal.as_deref();
         let guards = &mut self.guards;
         let held = sides.into_iter().map(|Placed { key, side, dab }| {
             let old = start.filter(|_| !brush.builds_up);
@@ -900,6 +914,7 @@ impl SculptStroke {
                         true => surface.along_groups(vertex),
                         false => None,
                     },
+                    goal: goal_of(goal, surface, vertex, &dab),
                     hinge,
                 };
                 (vertex, sample)
@@ -973,18 +988,46 @@ where
     changes.collect()
 }
 
+/// Where a vertex should be. `None` if it is right, or if nothing knows it.
+///
+/// # Arguments
+///
+/// * `goal` - What knows it.
+/// * `surface` - What the user sculpts.
+/// * `vertex` - The vertex.
+/// * `dab` - Where the brush is.
+fn goal_of(
+    goal: Option<&dyn SculptGoal>,
+    surface: &SculptSurface,
+    vertex: u32,
+    dab: &Dab,
+) -> Option<Vec3> {
+    goal?.place(&GoalInput {
+        surface,
+        vertex,
+        dab,
+    })
+}
+
 /// Looks at the surface once it moved, without changing how strong the brush is on each vertex.
 ///
 /// # Arguments
 ///
 /// * `surface` - What the user sculpts.
 /// * `held` - What is below the brush.
-fn look_again(surface: &SculptSurface, held: &mut [Held]) {
+/// * `goal` - Where the vertices should be.
+fn look_again(surface: &SculptSurface, held: &mut [Held], goal: Option<&dyn SculptGoal>) {
     for held in held {
         let vertices: Vec<_> = held.vertices.iter().map(|(vertex, _)| *vertex).collect();
-        let shapes = compute(&vertices, |vertex| surface.shape(vertex));
-        for ((vertex, sample), now) in held.vertices.iter_mut().zip(shapes) {
+        let shapes = compute(&vertices, |vertex| {
+            (
+                surface.shape(vertex),
+                goal_of(goal, surface, vertex, &held.dab),
+            )
+        });
+        for ((vertex, sample), (now, goal)) in held.vertices.iter_mut().zip(shapes) {
             sample.now = now;
+            sample.goal = goal;
             if sample.along_groups.is_some() {
                 sample.along_groups = surface.along_groups(*vertex);
             }

@@ -1,6 +1,7 @@
-use crate::shared::rate;
+use crate::relief;
+use crate::shared::{rate, to_goal};
 use editor_api::ui_kit::Icon;
-use sculpt_editor_types::{BrushFamily, DetailUse, PlaneUse, SculptBrushKind};
+use sculpt_editor_types::{BrushFamily, DetailUse, PlaneUse, SculptBrushKind, SculptDefaults};
 
 const BASE: SculptBrushKind = SculptBrushKind {
     plane_use: PlaneUse::Nothing,
@@ -18,8 +19,8 @@ const SLIDES: SculptBrushKind = SculptBrushKind {
     ..BASE
 };
 
-/// The brushes that change the faces and leave the shape as it is.
-pub const ALL: [SculptBrushKind; 3] = [
+/// The brushes that change the faces, or only the details over them.
+pub const ALL: [SculptBrushKind; 5] = [
     SculptBrushKind {
         id: "sculpt.density",
         label: "Density",
@@ -51,5 +52,34 @@ pub const ALL: [SculptBrushKind; 3] = [
         },
         ways: Some(["Bring closer", "Spread"]),
         ..SLIDES
+    },
+    SculptBrushKind {
+        id: "sculpt.erase_relief",
+        label: "Erase the relief",
+        help: "Removes the details of the levels",
+        icon: Icon::EraseRelief,
+        detail: DetailUse::Never,
+        effect: to_goal,
+        goal: Some(relief::erase),
+        ..BASE
+    },
+    SculptBrushKind {
+        id: "sculpt.smear_relief",
+        label: "Smear the relief",
+        help: "Drags the details of the levels along",
+        icon: Icon::SmearRelief,
+        detail: DetailUse::Never,
+        needs_motion: true,
+        effect: |sample, dab| {
+            let motion = sample.goal.map(|goal| goal - sample.now.position);
+            motion.unwrap_or_default() * dab.strength.min(1.0)
+        },
+        goal: Some(relief::smear),
+        passes: relief::PASSES,
+        defaults: SculptDefaults {
+            strength: 1.0,
+            ..SculptDefaults::USUAL
+        },
+        ..BASE
     },
 ];
