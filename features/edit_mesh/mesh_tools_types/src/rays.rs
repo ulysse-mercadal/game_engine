@@ -132,6 +132,22 @@ impl MeshRays {
         Self::of_triangles(lines.collect())
     }
 
+    /// The same for triangles that are not in a mesh. What is found has the number of a triangle instead of the one of a
+    /// face.
+    ///
+    /// # Arguments
+    ///
+    /// * `places` - Where the vertices are.
+    /// * `triangles` - The vertices of each triangle.
+    pub fn of(places: &[Vec3], triangles: impl IntoIterator<Item = [u32; 3]>) -> Self {
+        let triangles = (0..).zip(triangles).map(|(face, vertices)| Triangle {
+            corners: vertices.map(|vertex| places[vertex as usize]),
+            vertices,
+            face,
+        });
+        Self::of_triangles(triangles.collect())
+    }
+
     /// Sorts the triangles of some faces in boxes.
     ///
     /// # Arguments

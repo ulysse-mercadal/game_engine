@@ -37,17 +37,22 @@ pub const OF_MASK: [SculptCommand; 4] = [
 ];
 
 /// What takes the group that the user points at.
-pub const OF_GROUP: SculptCommand = SculptCommand {
-    menu: groups::MENU,
-    ..take("sculpt.group_extract", "Copy into an object", |input| {
-        let group = pointed(input)?;
-        let faces = input.groups.iter().zip(input.hidden);
-        let taken: Vec<_> = faces
-            .map(|(own, hidden)| *own == group && !hidden)
-            .collect();
-        copy(input, &taken)
-    })
-};
+pub const OF_GROUP: [SculptCommand; 2] = [
+    SculptCommand {
+        menu: groups::MENU,
+        ..take("sculpt.group_extract", "Copy into an object", |input| {
+            copy(input, &pointed_faces(input)?)
+        })
+    },
+    SculptCommand {
+        menu: groups::MENU,
+        ..take("sculpt.group_slice", "Slice off", |input| {
+            let taken = not_all(pointed_faces(input)?)?;
+            let rest = keep_faces(input.mesh, |face| !taken[face as usize]);
+            Ok(SculptEdit::Mesh(Box::new(rest)))
+        })
+    },
+];
 
 /// A command of the menu of the mask.
 ///
@@ -89,7 +94,35 @@ fn protected(input: &SculptInput) -> Result<Vec<bool>, &'static str> {
 ///
 /// Fails if no face is protected, or if all of them are.
 fn part(input: &SculptInput) -> Result<Vec<bool>, &'static str> {
-    let taken = protected(input)?;
+    not_all(protected(input)?)
+}
+
+/// Whether each visible face is in the group that the user points at.
+///
+/// # Arguments
+///
+/// * `input` - The sculpture.
+///
+/// # Errors
+///
+/// Fails if they point at nothing.
+fn pointed_faces(input: &SculptInput) -> Result<Vec<bool>, &'static str> {
+    let group = pointed(input)?;
+    let faces = input.groups.iter().zip(input.hidden);
+    let taken = faces.map(|(own, hidden)| *own == group && !hidden);
+    Ok(taken.collect())
+}
+
+/// The same faces, if something would be left without them.
+///
+/// # Arguments
+///
+/// * `taken` - Whether each face is taken.
+///
+/// # Errors
+///
+/// Fails if all of them are.
+fn not_all(taken: Vec<bool>) -> Result<Vec<bool>, &'static str> {
     match taken.contains(&false) {
         true => Ok(taken),
         false => Err("Nothing would be left"),

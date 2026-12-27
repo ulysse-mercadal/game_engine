@@ -152,6 +152,8 @@ pub struct SculptSample {
     /// The middle of the neighbors along the border between two groups of faces. `None` if the vertex is not on it, or for
     /// a brush that does not ask for it.
     pub along_groups: Option<Vec3>,
+    /// Where the vertex should be. `None` if it is right, or for a stroke without a [goal](crate::SculptGoal).
+    pub goal: Option<Vec3>,
     /// What the vertex turns around. Only for a brush with a [grip](crate::GripEffect).
     pub hinge: Hinge,
 }

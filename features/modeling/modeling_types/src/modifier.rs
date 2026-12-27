@@ -89,6 +89,21 @@ pub trait Modifier: Component + Clone + PartialEq + Default {
         Ok(mesh.clone())
     }
 
+    /// The same as [`Modifier::to_sculpt`], without the details that the user sculpted over the mesh. `None` if there cannot be
+    /// any.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that is edited.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot change this mesh.
+    fn without_details(&self, mesh: &EditMesh) -> Result<Option<EditMesh>, ModifierError> {
+        _ = mesh;
+        Ok(None)
+    }
+
     /// The mesh to edit once what [`Modifier::to_sculpt`] gave was sculpted. It gives the same thing when it is asked again.
     ///
     /// # Arguments
@@ -484,6 +499,17 @@ pub trait ModifierSettings: Any + Send + Sync {
     /// Fails if it cannot change this mesh.
     fn to_sculpt(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError>;
 
+    /// See [`Modifier::without_details`].
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The one that is edited.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot change this mesh.
+    fn without_details(&self, mesh: &EditMesh) -> Result<Option<EditMesh>, ModifierError>;
+
     /// See [`Modifier::sculpted`].
     ///
     /// # Arguments
@@ -532,6 +558,10 @@ impl<T: Modifier> ModifierSettings for T {
 
     fn to_sculpt(&self, mesh: &EditMesh) -> Result<EditMesh, ModifierError> {
         Modifier::to_sculpt(self, mesh)
+    }
+
+    fn without_details(&self, mesh: &EditMesh) -> Result<Option<EditMesh>, ModifierError> {
+        Modifier::without_details(self, mesh)
     }
 
     fn sculpted(&self, mesh: &EditMesh, sculpted: &EditMesh) -> Result<EditMesh, ModifierError> {

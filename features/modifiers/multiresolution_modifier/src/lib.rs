@@ -113,6 +113,11 @@ impl Modifier for Multiresolution {
         self.raised(mesh, self.sculpt_levels)
     }
 
+    fn without_details(&self, mesh: &EditMesh) -> Result<Option<EditMesh>, ModifierError> {
+        let found = self.found(mesh, self.sculpt_levels)?;
+        Ok(found.map(|(levels, level)| levels.raised(&mesh.without_relief(), level)))
+    }
+
     fn sculpted(&self, mesh: &EditMesh, sculpted: &EditMesh) -> Result<EditMesh, ModifierError> {
         let found = self.found(mesh, self.sculpt_levels)?;
         let is_same = match &found {

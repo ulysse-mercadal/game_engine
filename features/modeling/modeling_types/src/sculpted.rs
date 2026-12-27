@@ -2,6 +2,7 @@ use crate::{ModifiedMeshes, ModifierError, Recipe};
 use edit_mesh_types::{EditMesh, ReplaceMesh};
 use engine_api::ecs::{Entity, Resource, World};
 use engine_api::{Assets, Command, CommandError};
+use glam::Vec3;
 use scene_types::{Mesh, MeshChange};
 use std::ops::DerefMut;
 use std::sync::Arc;
@@ -112,6 +113,14 @@ impl Sculpture {
             known.remember(&sculpture);
         }
         Ok(sculpture)
+    }
+
+    /// Where each vertex would be without the details that the user sculpted over the mesh. This takes a while. `None` if there
+    /// cannot be any, or if the modifier fails.
+    pub fn without_details(&self) -> Option<Vec<Vec3>> {
+        let step = self.recipe.steps.first()?;
+        let mesh = step.without_details(&self.recipe.source).ok()??;
+        Some(mesh.positions().to_vec())
     }
 
     /// Whether the user sculpts through a modifier, that only keeps the same faces.

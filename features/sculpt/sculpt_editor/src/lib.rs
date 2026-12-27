@@ -26,6 +26,8 @@ mod remake;
 mod sculptor;
 mod settings;
 mod size;
+mod spread;
+mod spread_view;
 mod steps;
 mod stroke_panel;
 mod symmetry_panel;
@@ -118,6 +120,7 @@ impl EditorPlugin for SculptEditor {
         registrar.action(area::look());
         registrar.action(filter::look());
         registrar.action(transform::look());
+        registrar.action(spread::look());
     }
 }
 

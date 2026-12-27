@@ -10,6 +10,17 @@ pub fn rate(dab: &Dab) -> f32 {
     dab.strength * dab.share
 }
 
+/// Goes to where the vertex [should be](SculptSample::goal).
+///
+/// # Arguments
+///
+/// * `sample` - The vertex.
+/// * `dab` - Where the brush is.
+pub fn to_goal(sample: &SculptSample, dab: &Dab) -> Vec3 {
+    let motion = sample.goal.map(|goal| goal - sample.now.position);
+    motion.map_or(Vec3::ZERO, |motion| motion * rate(dab).min(1.0))
+}
+
 /// How far a brush that adds volume goes this time. Weak strengths are the ones that need the most care, so they are
 /// further apart.
 ///
