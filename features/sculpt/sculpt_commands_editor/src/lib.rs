@@ -1,6 +1,7 @@
 //! What changes a whole sculpture at once: its mask, its groups of faces, its colors, and what is put away.
 
 mod colors;
+mod fair;
 mod groups;
 mod mask;
 mod pivot;
@@ -9,6 +10,7 @@ mod shared;
 mod take;
 mod visible;
 
+mod web;
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
@@ -52,7 +54,7 @@ pub fn commands() -> impl Iterator<Item = SculptCommand> {
         .chain(mask::ALL)
         .chain(take::OF_MASK)
         .chain(groups::ALL)
-        .chain([take::OF_GROUP])
+        .chain(take::OF_GROUP)
         .chain(colors::ALL);
     (0..)
         .zip(all)

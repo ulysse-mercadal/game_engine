@@ -27,11 +27,12 @@ pub struct ChangeSculpture {
     /// `mask_shrink`, `mask_more_contrast`, `mask_less_contrast`, or a new one from `mask_hollows`, `mask_borders`,
     /// `mask_group_borders`, `mask_random`, `mask_random_groups`, `mask_random_parts`, and `mask_color` that protects
     /// what has the color of `face`. A new group of faces from `group_mask`, `group_visible`, `group_selected`. The
-    /// group of `face`: `group_grow`, `group_shrink`. All the groups again: `group_parts`, `group_borders`,
+    /// group of `face`: `group_grow`, `group_shrink`, and `group_fair` that makes the surface inside it as smooth as its
+    /// border allows, or `group_fair_slopes` that also keeps where the surface goes at this border. All the groups again: `group_parts`, `group_borders`,
     /// `group_materials`, `group_normals`, `group_seams`, `group_creases`, `group_bevels`, `group_sharp`,
     /// `group_colors`. What is visible: `show_all`, `show_group`, `hide_group`, `show_others`, `hide_masked`,
     /// `show_more`, `show_less`. What takes a part of the mesh: `mask_extract` and `group_extract` copy it into another
-    /// object, `mask_split` moves it there, `mask_slice` removes it, and `mask_slice_closed` also closes the holes. For
+    /// object, `mask_split` moves it there, `mask_slice` and `group_slice` remove it, and `mask_slice_closed` also closes the holes. For
     /// the colors: `colors_fill` covers what the mask leaves free with `color`, and `colors_none` uncovers it. They all
     /// start with `sculpt.`. Other plugins can add more.
     pub command: String,

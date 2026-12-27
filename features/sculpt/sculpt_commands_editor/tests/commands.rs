@@ -506,6 +506,21 @@ fn the_group_below_the_mouse_is_copied() {
     assert!(copy.count(Domain::Face) > expected * 2);
 }
 
+#[test]
+fn a_group_is_sliced_off_and_the_mask_stays() {
+    let (mut mesh, mut state) = halves();
+    let mask = mesh.values_mut::<f32>(Domain::Vertex, names::MASK);
+    mask.fill(0.5);
+    state.mask.fill(0.5);
+    state.face = Some(0);
+    let Ok(SculptEdit::Mesh(rest)) = done("group_slice", &mesh, &state) else {
+        panic!("it is not sliced")
+    };
+    assert_eq!(rest.count(Domain::Face), mesh.count(Domain::Face) / 2);
+    let mask = rest.values::<f32>(Domain::Vertex, names::MASK).unwrap();
+    assert!(mask.iter().all(|value| *value == 0.5));
+}
+
 /// The ground with some faces in the group 1, that the user points at.
 ///
 /// # Arguments
@@ -765,5 +780,112 @@ fn faces_can_have_different_colors_at_the_same_vertex() {
     let mask = mask_below(&mesh, &state);
     for (mask, place) in mask.iter().zip(mesh.positions()) {
         assert_eq!(*mask, f32::from(u8::from(place.x >= 4.0)));
+    }
+}
+
+/// The ground with a bump, its middle in the group 1, and what is around in no group.
+fn bump() -> (EditMesh, State) {
+    let mut mesh = grid(12);
+    let middle = Vec3::new(6.0, 0.0, 6.0);
+    for place in mesh.positions_mut() {
+        place.y = (3.0 - place.distance(middle)).max(0.0) + place.x * place.x * 0.05;
+    }
+    let mut state = State::new(&mesh);
+    for (face, group) in (0..).zip(&mut state.groups) {
+        let center = mesh.face_center(face).with_y(0.0);
+        *group = i32::from((center - middle).abs().max_element() < 4.0);
+    }
+    state.face = state
+        .groups
+        .iter()
+        .position(|group| *group == 1)
+        .map(|it| it as u32);
+    (mesh, state)
+}
+
+/// Where a command puts the vertices.
+///
+/// # Arguments
+///
+/// * `id` - The command.
+/// * `mesh` - The mesh.
+/// * `state` - The rest.
+fn placed(id: &str, mesh: &EditMesh, state: &State) -> Vec<Vec3> {
+    match done(id, mesh, state) {
+        Ok(SculptEdit::Places(places)) => places,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_group_becomes_fair() {
+    let (mesh, mut state) = bump();
+    let center = at(&mesh, 6, 6);
+    let slope = |places: &[Vec3]| places[center].y;
+    let film = placed("group_fair", &mesh, &state);
+    let smooth = placed("group_fair_slopes", &mesh, &state);
+    let ground = 6.0 * 6.0 * 0.05;
+    assert!(slope(mesh.positions()) > ground + 2.5);
+    assert!((slope(&smooth) - ground).abs() < 0.2, "{}", slope(&smooth));
+    assert!(slope(&film) > ground + 0.2, "{}", slope(&film));
+    let edge = at(&mesh, 2, 6);
+    for places in [&film, &smooth] {
+        assert_eq!(places[edge], mesh.positions()[edge]);
+        assert_eq!(places[0], mesh.positions()[0]);
+    }
+    state.mask[center] = 1.0;
+    let held = placed("group_fair", &mesh, &state);
+    assert_eq!(held[center], mesh.positions()[center]);
+}
+
+#[test]
+fn a_group_without_a_border_does_not_become_fair() {
+    let mesh = ball(8);
+    let mut state = State::new(&mesh);
+    state.groups.fill(1);
+    state.face = Some(0);
+    let nothing = Err("Nothing inside this group can move");
+    assert_eq!(done("group_fair", &mesh, &state), nothing);
+    state.groups.fill(0);
+    assert_eq!(
+        done("group_fair", &mesh, &state),
+        Err("This face is in no group")
+    );
+}
+
+#[test]
+fn a_group_is_sliced_off() {
+    let (mesh, state) = bump();
+    let taken = state.groups.iter().filter(|group| **group == 1).count();
+    let Ok(SculptEdit::Mesh(rest)) = done("group_slice", &mesh, &state) else {
+        panic!("nothing is sliced off");
+    };
+    assert_eq!(rest.count(Domain::Face), mesh.count(Domain::Face) - taken);
+    let whole = State {
+        groups: vec![1; state.groups.len()],
+        ..state
+    };
+    assert_eq!(
+        done("group_slice", &mesh, &whole),
+        Err("Nothing would be left")
+    );
+}
+
+/// Without a slope around it, the ground is flat again, however large it is.
+#[test]
+fn a_large_group_becomes_fair_too() {
+    let mut mesh = grid(150);
+    let middle = Vec3::new(75.0, 0.0, 75.0);
+    for place in mesh.positions_mut() {
+        *place = place.with_y(0.0);
+        place.y = (50.0 - place.distance(middle)).max(0.0);
+    }
+    let mut state = State::new(&mesh);
+    state.groups.fill(1);
+    state.face = Some(0);
+    for command in ["group_fair", "group_fair_slopes"] {
+        let places = placed(command, &mesh, &state);
+        let highest = places.iter().map(|place| place.y.abs()).fold(0.0, f32::max);
+        assert!(highest < 0.05, "{command} leaves {highest}");
     }
 }
