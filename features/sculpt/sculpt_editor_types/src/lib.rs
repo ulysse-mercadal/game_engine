@@ -3,6 +3,7 @@
 mod area_tool;
 mod command;
 mod filter;
+mod goal;
 mod guard;
 mod pivot;
 mod remake;
@@ -18,7 +19,8 @@ pub use area_tool::{AreaChange, AreaOption, AreaShape, AreaTool, SculptAreaTools
 pub use command::{
     CommandChange, CommandKind, CommandMenu, SculptCommand, SculptCommands, sculpt_commands,
 };
-pub use filter::{SculptFilterKind, SculptFilters, sculpt_filters};
+pub use filter::{FilterGoals, SculptFilterKind, SculptFilters, sculpt_filters};
+pub use goal::{GoalMaker, GoalScene};
 pub use guard::{GuardFamily, GuardValue, SculptGuardKind, SculptGuards, sculpt_guards};
 pub use pivot::{SculptPivotKind, SculptPivots, sculpt_pivots};
 pub use remake::{SculptRemake, SculptRemakes, sculpt_remakes};
@@ -52,6 +54,8 @@ pub struct SculptBrushKind {
     pub cloth: Option<Cloth>,
     /// See [`passes`](sculpt_types::SculptBrush::passes).
     pub passes: u32,
+    /// Finds where the vertices [should be](SculptSample::goal) before each stroke, for an effect that brings them there.
+    pub goal: Option<GoalMaker>,
     /// See [`reads_start`](sculpt_types::SculptBrush::reads_start).
     pub reads_start: bool,
     /// See [`reads_groups`](sculpt_types::SculptBrush::reads_groups).
@@ -186,6 +190,7 @@ impl SculptBrushKind {
             cloth: None,
             passes: 1,
             reads_start: false,
+            goal: None,
             reads_groups: false,
             slides: false,
             reads_relief: false,

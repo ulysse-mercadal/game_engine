@@ -17,6 +17,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
+        goals: None,
         effect: FilterEffect::Shape(|input| along_normals(input, |_| 1.0)),
     },
     SculptFilterKind {
@@ -27,6 +28,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: true,
         way: FilterWay::AtOnce,
+        goals: None,
         effect: FilterEffect::Shape(|input| {
             input.each(|vertex| {
                 let place = input.places[vertex as usize];
@@ -42,6 +44,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: true,
         way: FilterWay::AtOnce,
+        goals: None,
         effect: FilterEffect::Shape(toward_sphere),
     },
     SculptFilterKind {
@@ -52,6 +55,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
+        goals: None,
         effect: FilterEffect::Shape(|input| {
             along_normals(input, |vertex| random_part(vertex, input.seed) - 0.5)
         }),

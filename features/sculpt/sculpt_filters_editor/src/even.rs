@@ -20,6 +20,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::ByPasses,
+        goals: None,
         effect: FilterEffect::Shape(smooth),
     },
     SculptFilterKind {
@@ -30,6 +31,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::ByPasses,
+        goals: None,
         effect: FilterEffect::Shape(smooth_surface),
     },
     SculptFilterKind {
@@ -40,6 +42,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::ByPasses,
+        goals: None,
         effect: FilterEffect::Shape(relax),
     },
     SculptFilterKind {
@@ -50,6 +53,7 @@ pub const ALL: [SculptFilterKind; 4] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::ByPasses,
+        goals: None,
         effect: FilterEffect::Shape(relax_groups),
     },
 ];

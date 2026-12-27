@@ -4,8 +4,10 @@ use mesh_testing::grid;
 use sculpt_brushes_editor::brushes;
 use sculpt_editor_types::{DetailUse, OwnUnit, SculptBrushKind};
 use sculpt_types::{
-    DabPlace, Mark, Paint, PenUse, Reach, SculptBrush, SculptStroke, SculptSurface, SculptSymmetry,
+    DabPlace, GoalInput, Mark, Paint, PenUse, Reach, SculptBrush, SculptGoal, SculptStroke,
+    SculptSurface, SculptSymmetry,
 };
+use std::sync::Arc;
 
 /// How large the brushes are.
 const RADIUS: f32 = 4.0;
@@ -73,6 +75,15 @@ fn ground(height: f32) -> EditMesh {
     mesh
 }
 
+/// Wants each vertex one meter above where it is, for the brushes that ask where to go.
+struct Above;
+
+impl SculptGoal for Above {
+    fn place(&self, input: &GoalInput) -> Option<Vec3> {
+        Some(input.surface.position(input.vertex) + Vec3::Y)
+    }
+}
+
 /// The mesh once a brush went from the left to the right, over the middle, and up for those that can leave the surface.
 ///
 /// # Arguments
@@ -82,7 +93,7 @@ fn ground(height: f32) -> EditMesh {
 fn stroke(mesh: &EditMesh, brush: SculptBrush) -> EditMesh {
     const START: Vec3 = Vec3::new(-3.0, 0.0, 1.0);
     let mut surface = SculptSurface::new(mesh);
-    let mut stroke = SculptStroke::new(brush);
+    let mut stroke = SculptStroke::new(brush).with_goal(Some(Arc::new(Above)));
     let rise = if brush.reach == Reach::Below {
         0.0
     } else {

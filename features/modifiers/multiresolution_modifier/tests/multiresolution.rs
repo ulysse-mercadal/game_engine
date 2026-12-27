@@ -42,6 +42,20 @@ fn what_is_sculpted_stays_on_its_level() {
 }
 
 #[test]
+fn the_details_can_be_left_out() {
+    let flat = with_level_count(&cube(), 2);
+    let modifier = Multiresolution::new(2, 2);
+    let start = modifier.to_sculpt(&flat).unwrap();
+    let mut sculpted = start.clone();
+    sculpted.positions_mut()[20] += Vec3::splat(0.2);
+    let mesh = modifier.sculpted(&flat, &sculpted).unwrap();
+    let without = modifier.without_details(&mesh).unwrap().unwrap();
+    assert_eq!(without.positions(), start.positions());
+    let coarse = Multiresolution::new(2, 0);
+    assert_eq!(coarse.without_details(&mesh).unwrap(), None);
+}
+
+#[test]
 fn the_mesh_itself_is_sculpted_below_its_levels() {
     let modifier = Multiresolution::new(2, 0);
     assert!(!modifier.is_sculpted(&cube()));

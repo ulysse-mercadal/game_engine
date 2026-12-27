@@ -10,7 +10,7 @@ const SMOOTH_PASSES: usize = 8;
 const STRONGER: f32 = 2.0;
 
 /// The filters that make the relief stronger, or the opposite.
-pub const ALL: [SculptFilterKind; 2] = [
+pub const ALL: [SculptFilterKind; 3] = [
     SculptFilterKind {
         id: "sculpt.filter_sharpen",
         label: "Accentuate",
@@ -19,6 +19,7 @@ pub const ALL: [SculptFilterKind; 2] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
+        goals: None,
         effect: FilterEffect::Shape(|input| away_from_smooth(input, SMOOTH_PASSES)),
     },
     SculptFilterKind {
@@ -29,7 +30,22 @@ pub const ALL: [SculptFilterKind; 2] = [
         order: 0,
         uses_pivot: false,
         way: FilterWay::AtOnce,
+        goals: None,
         effect: FilterEffect::Shape(|input| away_from_smooth(input, 1)),
+    },
+    SculptFilterKind {
+        id: "sculpt.filter_erase_relief",
+        label: "Erase the relief",
+        help: "Removes the details of the levels",
+        icon: Icon::EraseRelief,
+        order: 0,
+        uses_pivot: false,
+        way: FilterWay::AtOnce,
+        goals: Some(|sculpture| {
+            let flat = sculpture.without_details();
+            flat.ok_or("The mesh needs several levels of detail")
+        }),
+        effect: FilterEffect::Shape(to_goals),
     },
 ];
 
@@ -48,5 +64,19 @@ fn away_from_smooth(input: &FilterInput, passes: usize) -> Vec<Vec3> {
         let normal = input.normals[index];
         let height = normal * (place - smooth[index]).dot(normal);
         place + height * stronger
+    })
+}
+
+/// Brings each vertex to where it should be, or away from there below 0.
+///
+/// # Arguments
+///
+/// * `input` - The surface.
+fn to_goals(input: &FilterInput) -> Vec<Vec3> {
+    let amount = input.amount.min(1.0);
+    input.each(|vertex| {
+        let place = input.places[vertex as usize];
+        let goal = input.goals.get(vertex as usize);
+        goal.map_or(place, |goal| place.lerp(*goal, amount))
     })
 }

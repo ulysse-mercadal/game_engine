@@ -9,7 +9,7 @@ const BASE: SculptBrushKind = SculptBrushKind {
     ..SculptBrushKind::new(BrushFamily {
         id: "sculpt.mark",
         label: "Protect and group",
-        order: 60,
+        order: 45,
     })
 };
 

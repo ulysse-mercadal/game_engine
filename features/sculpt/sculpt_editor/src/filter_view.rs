@@ -1,6 +1,6 @@
 use crate::cloth_panel;
 use crate::colors::{cover, of_screen};
-use crate::filter::{FilterSculpture, MOST};
+use crate::filter::{FilterSculpture, MOST, goals};
 use crate::filter_settings::Filtered;
 use crate::hand::Hand;
 use crate::size::BrushSize;
@@ -9,7 +9,7 @@ use crate::whole_view::WholeChange;
 use editor_api::egui::{Pos2, Ui};
 use editor_api::ui_kit::tr;
 use sculpt_editor_types::SculptFilterKind;
-use sculpt_types::{FilterWork, SculptEdit};
+use sculpt_types::{FilterWork, SculptEdit, SculptFilter};
 
 /// How far the mouse goes on the screen for an amount of 1.
 const WIDTH: f32 = 200.0;
@@ -84,7 +84,7 @@ impl Hand<'_, '_> {
         is_taken
     }
 
-    /// Starts a filter that does nothing yet. `None` if it needs a group and there is no face.
+    /// Starts a filter that does nothing yet. `None` if it needs something that is not there.
     ///
     /// # Arguments
     ///
@@ -120,8 +120,13 @@ impl Hand<'_, '_> {
         let topology = self.sculptor.clay()?.surface.topology().clone();
         let color = cover(action.color, self.ctx.session);
         let cloth = cloth_panel::chosen(action.cloth, self.ctx.session);
-        let filter = read(mesh, &topology, |input| {
-            action.held(kind, space, color, cloth, &input)
+        let Ok(goals) = goals(kind, &self.target.sculpture) else {
+            self.ctx.commands.act(&action);
+            return None;
+        };
+        let filter = read(mesh, &topology, |input| SculptFilter {
+            goals,
+            ..action.held(kind, space, color, cloth, &input)
         });
         Some(WholeChange::Filter(Box::new(Filtering {
             action,
