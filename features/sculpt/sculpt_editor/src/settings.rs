@@ -5,6 +5,7 @@ use crate::filter_settings::{FilterSettings, Filtered};
 use crate::guards::GuardInUse;
 use crate::pivot::PivotSettings;
 use crate::size::BrushSize;
+use crate::spread_view::SpreadSettings;
 use crate::target::Space;
 use crate::texture::BrushTexture;
 use crate::trail::{Method, TrailSettings};
@@ -14,7 +15,7 @@ use engine_api::ecs::Resource;
 use paint_editor_types::{Adjusting, BlendMode, FalloffShape, blend_modes, falloffs};
 use scene_types::light_of;
 use sculpt_editor_types::{
-    AreaTool, OwnUnit, SculptBrushKind, SculptFilterKind, area_tools, sculpt_brushes,
+    AreaTool, OwnUnit, SculptBrushKind, SculptFilterKind, SculptSpread, area_tools, sculpt_brushes,
 };
 use sculpt_types::{
     Cloth, ClothFeel, Footprint, Paint, PenUse, Reach, SculptBrush, SculptPlane, SculptSymmetry,
@@ -51,6 +52,7 @@ pub struct SculptSettings {
     pub held: Held,
     pub area: AreaSettings,
     filters: [FilterSettings; Filtered::ALL.len()],
+    pub spread: SpreadSettings,
     /// What the filters and the handles work around.
     pub pivot: PivotSettings,
     /// Which way the handles go.
@@ -70,6 +72,8 @@ pub enum Held {
     Area(String),
     /// The current filter of the shape, or of the colors.
     Filter(Filtered),
+    /// What grows from the place where the user starts.
+    Spread,
     /// Handles on what is free.
     Transform(TransformTool),
 }
@@ -127,6 +131,7 @@ impl Default for SculptSettings {
             held: Held::default(),
             area: AreaSettings::default(),
             filters: Filtered::ALL.map(FilterSettings::new),
+            spread: SpreadSettings::default(),
             pivot: PivotSettings::default(),
             transform_axes: AxesOf::World,
             thickness: 0.1,
@@ -324,8 +329,18 @@ impl SculptSettings {
     pub fn held_filter(&self, extensions: &Extensions) -> Option<SculptFilterKind> {
         match self.held {
             Held::Filter(filtered) => self.filter(filtered).kind(extensions),
-            Held::Brush | Held::Area(_) | Held::Transform(_) => None,
+            Held::Brush | Held::Area(_) | Held::Spread | Held::Transform(_) => None,
         }
+    }
+
+    /// What grows from the place where the user starts, if they hold that tool.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins provide.
+    pub fn held_spread(&self, extensions: &Extensions) -> Option<SculptSpread> {
+        let is_held = self.held == Held::Spread;
+        is_held.then(|| self.spread.kind(extensions)).flatten()
     }
 
     /// What the user chose for the filters of a tool.

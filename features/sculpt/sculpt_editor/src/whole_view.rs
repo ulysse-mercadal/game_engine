@@ -3,6 +3,7 @@
 use crate::filter_view::Filtering;
 use crate::hand::Hand;
 use crate::settings::Held;
+use crate::spread_view::Spreading;
 use crate::transform_view::Transforming;
 use crate::whole::know;
 use edit_mesh_types::EditMesh;
@@ -22,11 +23,14 @@ pub struct Whole {
     mesh: Arc<EditMesh>,
     /// The last frame when the user could go on.
     frame: u64,
+    /// Whether it follows the mouse without a button, until a click.
+    pub is_free: bool,
 }
 
 pub enum WholeChange {
     Filter(Box<Filtering>),
     Transform(Box<Transforming>),
+    Spread(Box<Spreading>),
 }
 
 impl Hand<'_, '_> {
@@ -88,8 +92,44 @@ impl Hand<'_, '_> {
             change,
             mesh,
             frame: ui.ctx().cumulative_frame_nr(),
+            is_free: false,
         });
         self.sculpting.is_held = self.sculpting.whole.is_some();
+    }
+
+    /// Starts a change that follows the mouse without a button, unless the last one is not in the scene yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Knows the frame.
+    /// * `change` - The change. `None` for nothing.
+    pub fn start_free(&mut self, ui: &Ui, change: Option<WholeChange>) {
+        self.start_whole(ui, change);
+        self.sculpting.is_held = false;
+        if let Some(whole) = &mut self.sculpting.whole {
+            whole.is_free = true;
+        }
+    }
+
+    /// Goes on with a change that follows the mouse without a button. A click ends it. Returns whether there is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - What has the mouse.
+    pub fn follow_free(&mut self, ui: &Ui) -> bool {
+        if !self.sculpting.whole.as_ref().is_some_and(|it| it.is_free) {
+            return false;
+        }
+        let moves = moves(ui);
+        let click = moves.iter().find(|it| matches!(it, Move::Press(..)));
+        if let Some(last) = click.or(moves.last()) {
+            self.go_on(ui, last.place());
+        }
+        if click.is_some() {
+            self.end_whole();
+            self.sculpting.is_held = true;
+        }
+        true
     }
 
     /// Gives a change up if the user presses Escape or the other button, if they hold something else, or if something else
@@ -110,6 +150,7 @@ impl Hand<'_, '_> {
         let is_same = match &whole.change {
             WholeChange::Filter(filtering) => filter.is_some_and(|kind| filtering.is_of(&kind)),
             WholeChange::Transform(it) => self.settings.held == Held::Transform(it.tool),
+            WholeChange::Spread(_) => whole.is_free || self.settings.held == Held::Spread,
         };
         let is_given_up =
             ui.input(|input| input.key_pressed(Key::Escape) || input.pointer.secondary_pressed());
@@ -135,6 +176,7 @@ impl Hand<'_, '_> {
         let shown = match &mut whole.change {
             WholeChange::Filter(filtering) => filtering.go_to(place),
             WholeChange::Transform(it) => self.transform_to(ui, it, place).map(SculptEdit::Places),
+            WholeChange::Spread(spreading) => self.spread_to(spreading, place),
         };
         self.sculpting.whole = Some(whole);
         if let Some(shown) = shown {
@@ -142,11 +184,11 @@ impl Hand<'_, '_> {
         }
     }
 
-    /// Shows the surface with its vertices somewhere else, or with other colors.
+    /// Shows the surface with its vertices somewhere else, or with other colors, another mask or other groups.
     ///
     /// # Arguments
     ///
-    /// * `edit` - Where they are, or their colors.
+    /// * `edit` - What it becomes.
     fn lay(&mut self, edit: &SculptEdit) {
         let Some(clay) = self.sculptor.clay() else {
             return;
@@ -157,6 +199,8 @@ impl Hand<'_, '_> {
                 colored: clay.surface.take_colors(*domain, Some(values)),
                 ..SculptChange::default()
             },
+            SculptEdit::Mask(mask) => protect(&mut clay.surface, mask),
+            SculptEdit::Groups(groups) => regroup(&mut clay.surface, groups),
             _ => return,
         };
         self.ctx
@@ -171,6 +215,7 @@ impl Hand<'_, '_> {
         };
         match whole.change {
             WholeChange::Filter(filtering) => _ = self.act(&filtering.action),
+            WholeChange::Spread(spreading) => _ = self.act(&spreading.action),
             WholeChange::Transform(it) => {
                 if self.act(&it.action) {
                     self.take_pivot_along(&it);
@@ -208,6 +253,42 @@ fn move_to(surface: &mut SculptSurface, places: &[Vec3]) -> SculptChange {
     let moves: Vec<_> = moves.map(|((vertex, new), _)| (vertex, *new)).collect();
     SculptChange {
         moved: surface.move_vertices(&moves),
+        ..SculptChange::default()
+    }
+}
+
+/// Protects vertices of a surface, or frees them.
+///
+/// # Arguments
+///
+/// * `surface` - The surface.
+/// * `mask` - How much each vertex is protected.
+fn protect(surface: &mut SculptSurface, mask: &[f32]) -> SculptChange {
+    let old = |vertex: usize| surface.mask().map_or(0.0, |mask| mask[vertex]);
+    let changes = mask.iter().enumerate();
+    let changes = changes.filter(|(vertex, new)| **new != old(*vertex));
+    let changes: Vec<_> = changes.map(|(vertex, new)| (vertex as u32, *new)).collect();
+    surface.set_mask(&changes);
+    SculptChange {
+        masked: changes.into_iter().map(|(vertex, _)| vertex).collect(),
+        ..SculptChange::default()
+    }
+}
+
+/// Puts faces of a surface in other groups.
+///
+/// # Arguments
+///
+/// * `surface` - The surface.
+/// * `groups` - The one of each face.
+fn regroup(surface: &mut SculptSurface, groups: &[i32]) -> SculptChange {
+    let old = |face: usize| surface.groups().map_or(0, |groups| groups[face]);
+    let changes = groups.iter().enumerate();
+    let changes = changes.filter(|(face, new)| **new != old(*face));
+    let changes: Vec<_> = changes.map(|(face, new)| (face as u32, *new)).collect();
+    surface.set_groups(&changes);
+    SculptChange {
+        grouped: changes.into_iter().map(|(face, _)| face).collect(),
         ..SculptChange::default()
     }
 }

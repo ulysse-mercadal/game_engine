@@ -7,15 +7,17 @@ mod mask;
 mod pivot;
 mod remake;
 mod shared;
+mod spread;
 mod take;
 mod visible;
-
 mod web;
+
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
 use sculpt_editor_types::{
-    SculptCommand, SculptCommands, SculptPivotKind, SculptPivots, SculptRemakes,
+    SculptCommand, SculptCommands, SculptPivotKind, SculptPivots, SculptRemakes, SculptSpread,
+    SculptSpreads,
 };
 
 #[derive(Default)]
@@ -39,12 +41,20 @@ impl EditorPlugin for SculptCommandsEditor {
         for remake in remake::ALL {
             registrar.provide::<SculptRemakes>(Box::new(remake));
         }
+        for spread in spreads() {
+            registrar.provide::<SculptSpreads>(Box::new(spread));
+        }
     }
 }
 
 /// Every place where the pivot can be.
 pub fn pivots() -> impl Iterator<Item = SculptPivotKind> {
     pivot::ALL.into_iter()
+}
+
+/// Everything that grows from a place, in the order of the menu.
+pub fn spreads() -> impl Iterator<Item = SculptSpread> {
+    spread::ALL.into_iter()
 }
 
 /// Every command, in the order of the menus.

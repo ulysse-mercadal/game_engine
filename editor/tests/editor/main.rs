@@ -26,6 +26,7 @@ mod sculpt_goals;
 mod sculpt_levels;
 mod sculpt_paint;
 mod sculpt_remakes;
+mod sculpt_spreads;
 mod sculpt_transform;
 mod sculpting;
 mod selection;
