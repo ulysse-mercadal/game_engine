@@ -6,6 +6,9 @@ use glam::{Mat3, Vec3};
 use mesh_tools_types::random_bumps;
 use std::ops::Range;
 
+/// How many times longer or shorter cloth gets at most, however long the brush stays at the same place.
+const LONGEST: f32 = 4.0;
+
 /// How many times the links get their length back each time that the cloth moves.
 const ROUNDS: usize = 12;
 
@@ -194,7 +197,10 @@ impl ClothWeb {
             let free = self.free[index];
             match pull {
                 ClothPull::Push(speed) => shape.places[index] += speed / step.feel.mass * free,
-                ClothPull::Grow(by) => shape.growth[index] *= 1.0 + by * free,
+                ClothPull::Grow(by) => {
+                    let growth = shape.growth[index] * (1.0 + by * free);
+                    shape.growth[index] = growth.clamp(LONGEST.recip(), LONGEST);
+                }
                 ClothPull::Hold(..) => {}
             }
         }
