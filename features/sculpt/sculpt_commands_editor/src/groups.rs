@@ -1,3 +1,4 @@
+use crate::fair::{Keeps, fair};
 use crate::shared::pointed;
 use edit_mesh_types::{AttributeValue, Domain, names};
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
@@ -21,7 +22,7 @@ const SAME_WAY: f32 = 0.939_7;
 const MARKED: f32 = 0.5;
 
 /// The commands of the groups of faces.
-pub const ALL: [SculptCommand; 14] = [
+pub const ALL: [SculptCommand; 16] = [
     whole("sculpt.group_mask", "From the mask", |input| {
         let is_taken = |face| input.face_mask(face) > 0.5;
         take(input, is_taken).ok_or("No face is protected")
@@ -64,6 +65,14 @@ pub const ALL: [SculptCommand; 14] = [
         Modifiers::COMMAND.plus(Modifiers::ALT),
         Key::W,
     )),
+    adjust("sculpt.group_fair", "Make fair", |input| {
+        fair(input, in_group(input)?, Keeps::Places)
+    }),
+    adjust(
+        "sculpt.group_fair_slopes",
+        "Make fair up to the slopes",
+        |input| fair(input, in_group(input)?, Keeps::Slopes),
+    ),
     split("sculpt.group_parts", "By separate parts", |input| {
         Ok(between(input, |_| true))
     }),
