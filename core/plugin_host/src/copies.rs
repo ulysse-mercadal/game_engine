@@ -37,22 +37,10 @@ impl Copies {
     ///
     /// Fails if the directory cannot be created or locked.
     pub fn new(libraries: &Path) -> io::Result<Self> {
-        let parent = libraries.join(DIRECTORY);
-        match fs::create_dir_all(&parent) {
-            Err(error) if is_protected(&error) => return Ok(Self(None)),
-            created => created?,
+        match Run::start(libraries) {
+            Err(error) if is_protected(&error) => Ok(Self(None)),
+            run => Ok(Self(Some(run?))),
         }
-        let starting = File::create(parent.join(LOCK))?;
-        starting.lock()?;
-        remove_unused(&parent)?;
-        let directory = tempfile::Builder::new().prefix("run-").tempdir_in(parent)?;
-        let lock = File::create(directory.path().join(LOCK))?;
-        lock.lock()?;
-        Ok(Self(Some(Run {
-            directory,
-            count: 0,
-            _lock: lock,
-        })))
     }
 
     /// Returns the path of the library to load and the version of the file it was made from.
@@ -87,6 +75,29 @@ impl Copies {
             return Err(HostError::BeingWritten(library.to_owned()));
         }
         Ok((copy, stamp))
+    }
+}
+
+impl Run {
+    /// Prepares the directory of the copies.
+    ///
+    /// # Arguments
+    ///
+    /// * `libraries` - Directory where the build puts the libraries.
+    fn start(libraries: &Path) -> io::Result<Self> {
+        let parent = libraries.join(DIRECTORY);
+        fs::create_dir_all(&parent)?;
+        let starting = File::create(parent.join(LOCK))?;
+        starting.lock()?;
+        remove_unused(&parent)?;
+        let directory = tempfile::Builder::new().prefix("run-").tempdir_in(parent)?;
+        let lock = File::create(directory.path().join(LOCK))?;
+        lock.lock()?;
+        Ok(Self {
+            directory,
+            count: 0,
+            _lock: lock,
+        })
     }
 }
 
