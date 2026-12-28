@@ -1,0 +1,10 @@
+#!/bin/sh
+# Starts the editor, or another program of the engine when its name comes first.
+case "$1" in
+    editor | player | engine-mcp)
+        program="$1"
+        shift
+        ;;
+    *) program=editor ;;
+esac
+exec "$APPDIR/usr/bin/$program" "$@"

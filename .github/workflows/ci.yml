@@ -11,7 +11,7 @@ permissions:
 # A new push to a pull request stops the run of the one before. Each push to dev and main is
 # checked to the end.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 
 env:
@@ -140,3 +140,16 @@ jobs:
         run: |
           echo "$RESULTS"
           [[ "$RESULTS" =~ ^((success|skipped)( |$))+$ ]]
+
+  # One at a time for each branch, for two candidates not to get the same number. If several pushes
+  # wait, GitHub only keeps the last one.
+  packages:
+    name: Packages
+    if: github.event_name == 'push'
+    needs: passed
+    concurrency:
+      group: packages-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    uses: ./.github/workflows/packages.yml

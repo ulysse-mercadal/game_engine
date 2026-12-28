@@ -1,6 +1,7 @@
 //! A game on the disk, for the programs that open one.
 
 mod arguments;
+mod installed;
 
 pub use arguments::Arguments;
 
@@ -80,6 +81,23 @@ impl Project {
         let folder = folder.into();
         let settings = read_json(&folder.join(Self::FILE))?;
         Ok(Self { folder, settings })
+    }
+
+    /// Opens a project, or the one that comes with the engine.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - The folder of the project, if the user chose one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the settings are missing or wrong, or if the user cannot get a copy of the
+    /// project of the engine.
+    pub fn open_or_default(folder: Option<PathBuf>) -> Result<Self, ProjectError> {
+        match folder {
+            Some(folder) => Self::open(folder),
+            None => Self::open(installed::default_project()?),
+        }
     }
 
     /// Name of the folder, without its extension.

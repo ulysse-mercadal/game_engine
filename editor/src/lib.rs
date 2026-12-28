@@ -4,6 +4,7 @@ mod action_run;
 mod actions;
 mod assistant;
 mod bars;
+mod bridge;
 mod dialogs;
 mod disk;
 mod dock;

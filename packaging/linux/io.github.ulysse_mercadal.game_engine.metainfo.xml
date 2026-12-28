@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ulysse_mercadal.game_engine</id>
+  <name>Game Engine</name>
+  <summary>Make 3D games</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <developer id="io.github.ulysse_mercadal">
+    <name>ulysse-mercadal</name>
+  </developer>
+  <description>
+    <p>A modular 3D game engine, and the editor to model, sculpt, paint, animate and play a game.</p>
+  </description>
+  <launchable type="desktop-id">io.github.ulysse_mercadal.game_engine.desktop</launchable>
+  <url type="homepage">https://github.com/ulysse-mercadal/game_engine</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

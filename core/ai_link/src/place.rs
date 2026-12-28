@@ -17,7 +17,7 @@ pub struct Place {
 impl Place {
     /// The folder where the editor writes it, for this user only.
     pub fn folder() -> Option<PathBuf> {
-        let runtime = || var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let runtime = || Some(shared(var_os("XDG_RUNTIME_DIR")?.into()));
         let parent = if cfg!(windows) {
             var_os("LOCALAPPDATA").map(PathBuf::from)
         } else if cfg!(target_os = "macos") {
@@ -66,6 +66,24 @@ impl Place {
             _ = std::fs::remove_file(folder.join(FILE));
         }
     }
+}
+
+/// The part of the runtime folder that all the programs of the engine see. Flatpak gives another
+/// folder to each one that it starts, except for what is inside `app`.
+///
+/// # Arguments
+///
+/// * `runtime` - The runtime folder.
+fn shared(runtime: PathBuf) -> PathBuf {
+    match var_os("FLATPAK_ID") {
+        Some(id) if is_in_flatpak() => runtime.join("app").join(id),
+        _ => runtime,
+    }
+}
+
+/// Whether Flatpak started this program.
+pub fn is_in_flatpak() -> bool {
+    Path::new("/.flatpak-info").exists()
 }
 
 /// Creates a folder, if it does not exist yet. On Unix, only the user can open what is

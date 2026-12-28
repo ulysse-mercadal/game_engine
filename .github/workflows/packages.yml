@@ -1,0 +1,175 @@
+name: Packages
+
+# Builds what users install on each system, and publishes it in the releases of GitHub. ci.yml calls
+# it for `main` and `dev`. A pull request that changes the packages builds them too, but does not
+# publish them.
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - .github/scripts/version.py
+      - .github/workflows/packages.yml
+      - cmake/**
+      - core/project/src/installed.rs
+      - packaging/**
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run of the one before. ci.yml has its own rule.
+concurrency:
+  group: packages-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      # Empty if this commit already has its packages.
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The tags of the past versions.
+          fetch-depth: 0
+      - name: Choose the version
+        id: version
+        run: |
+          version="$(python3 .github/scripts/version.py next "$GITHUB_REF_NAME")"
+          echo "${version:-This commit already has its packages.}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  package:
+    name: ${{ matrix.system }}
+    needs: version
+    if: needs.version.outputs.version != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The packages work on the systems that are at least as recent as this one.
+          - { system: Linux, os: ubuntu-24.04 }
+          - { system: Windows, os: windows-latest }
+          - { system: macOS, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      INSTALLED: build/installed
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      # The version changes in every crate, so a saved build would not help for long. It would
+      # also push the ones of the tests out of the room that GitHub gives.
+      - uses: ./.github/actions/setup
+        with:
+          name: packages
+          folder: build/release/cargo
+      - name: Build
+        run: |
+          python3 .github/scripts/version.py set "$VERSION"
+          cmake --preset release -DENGINE_LOCKED=ON
+          cmake --build --preset release
+          cmake --install build/release --prefix "$INSTALLED"
+      # What is on this machine would hide what is missing in the packages.
+      - name: Put the Rust toolchain away
+        if: runner.os != 'Windows'
+        run: mv "$(rustc --print sysroot)" "$RUNNER_TEMP/toolchain"
+
+      - name: Make the AppImage and the Flatpak
+        if: runner.os == 'Linux'
+        run: |
+          # Flatpak reads the icon to check it, with librsvg.
+          sudo apt-get install -y flatpak fuse3 librsvg2-common
+          packaging/linux/appimage.sh "$INSTALLED" "$VERSION" "packages/game_engine-$VERSION-linux-x86_64.AppImage"
+          packaging/linux/flatpak.sh "$INSTALLED" "$VERSION" "packages/game_engine-$VERSION-linux-x86_64.flatpak"
+      - name: Check the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          image="packages/game_engine-$VERSION-linux-x86_64.AppImage"
+          for program in editor player; do
+            "$image" "$program" --check
+          done
+      - name: Check the Flatpak
+        if: runner.os == 'Linux'
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive packages/*.flatpak
+          for program in editor player; do
+            dbus-run-session flatpak run --user "--command=$program" io.github.ulysse_mercadal.game_engine --check
+          done
+
+      # Windows does not always come with the libraries of the C compiler.
+      - name: Make the archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $studio = & $vswhere -latest -products * -property installationPath
+          $libraries = "$studio\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT"
+          Copy-Item "$libraries\vcruntime140*.dll", "$libraries\msvcp140.dll" $env:INSTALLED -ErrorAction Stop
+          Rename-Item $env:INSTALLED "Game Engine"
+          New-Item packages -ItemType Directory | Out-Null
+          7z a "packages\game_engine-$env:VERSION-windows-x86_64.zip" ".\build\Game Engine"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check the archive
+        if: runner.os == 'Windows'
+        run: |
+          7z x packages/*.zip "-o$RUNNER_TEMP/checked"
+          for program in editor player; do
+            "$RUNNER_TEMP/checked/Game Engine/$program.exe" --check
+          done
+
+      - name: Make the disk image
+        if: runner.os == 'macOS'
+        run: packaging/macos/dmg.sh "$INSTALLED" "$VERSION" "packages/game_engine-$VERSION-macos-arm64.dmg"
+      - name: Check the disk image
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach packages/*.dmg -readonly -mountpoint "$RUNNER_TEMP/image"
+          for program in editor player; do
+            "$RUNNER_TEMP/image/Game Engine.app/Contents/MacOS/$program" --check
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.system }}
+          path: packages/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish
+    needs: [version, package]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish the packages
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [[ "$VERSION" == *-rc.* ]]; then
+            options=(--prerelease)
+          else
+            options=(--latest)
+            # The notes tell what changed since the last version, not since its last candidate.
+            if previous="$(gh release view --json tagName --jq .tagName)"; then
+              options+=(--notes-start-tag "$previous")
+            fi
+          fi
+          gh release create "v$VERSION" packages/* --target "$GITHUB_SHA" --title "$VERSION" \
+            --generate-notes "${options[@]}"
