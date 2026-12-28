@@ -11,7 +11,7 @@ permissions:
 # A new push to a pull request stops the run of the one before. Each push to dev and main is
 # checked to the end.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: true
 
 env:
