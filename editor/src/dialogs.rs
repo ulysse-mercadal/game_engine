@@ -1,6 +1,7 @@
 //! Windows over the editor, that inform or ask.
 
 use crate::Editor;
+use crate::bridge::Bridge;
 use crate::menus::shortcut_text;
 use crate::project_files::shown;
 use crate::scenes::{Next, SceneFile, name_problem};
@@ -123,9 +124,12 @@ impl Editor {
             ui.label(RichText::new(state).color(secondary));
             ui.add_space(10.0);
         }
-        let program = bridge().display().to_string();
-        let settings = json!({ "mcpServers": { "game-engine": { "command": program } } });
-        let command = format!("claude mcp add game-engine -- \"{program}\"");
+        let Bridge { program, arguments } = Bridge::find();
+        let server = json!({ "command": program, "args": arguments });
+        let settings = json!({ "mcpServers": { "game-engine": server } });
+        let words = [format!("\"{program}\"")].into_iter().chain(arguments);
+        let words: Vec<_> = words.collect();
+        let command = format!("claude mcp add game-engine -- {}", words.join(" "));
         copied_ui(ui, tr("With Claude Code, in a terminal:"), &command);
         copied_ui(
             ui,
@@ -211,13 +215,6 @@ impl Editor {
 fn title(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).font(semibold(13.0)));
     ui.add_space(8.0);
-}
-
-/// The program that AIs start, which is beside this one.
-fn bridge() -> PathBuf {
-    let name = format!("engine-mcp{}", std::env::consts::EXE_SUFFIX);
-    let program = std::env::current_exe().unwrap_or_default();
-    program.with_file_name(name)
 }
 
 /// A text to copy somewhere else, with a button that does it.

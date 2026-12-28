@@ -19,5 +19,5 @@ pub use call::{
 pub use client::Client;
 pub use host::{Host, Job};
 pub use mcp::serve;
-pub use place::Place;
+pub use place::{Place, is_in_flatpak};
 pub use wire::{Content, Reply};
