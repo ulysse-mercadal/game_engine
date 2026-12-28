@@ -3,13 +3,11 @@ use render_api::wgpu::Backends;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// Opened when no other project is given.
-const DEFAULT_PROJECT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
-
 /// What is asked on the command line to a program that opens a project.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Arguments {
-    pub project: PathBuf,
+    /// The folder of the project. `None` for the one that comes with the engine.
+    pub project: Option<PathBuf>,
     /// Graphics APIs to choose from.
     pub backends: Backends,
     /// Only loads the project, without a window.
@@ -39,14 +37,14 @@ impl Arguments {
             )
         };
         let mut parsed = Self {
-            project: DEFAULT_PROJECT.into(),
+            project: None,
             backends: Backends::PRIMARY | Backends::GL,
             check: false,
             launch: Launch::Alone,
         };
         while let Some(argument) = arguments.next() {
             let Some(option) = argument.to_str() else {
-                parsed.project = argument.into();
+                parsed.project = Some(argument.into());
                 continue;
             };
             let mut text = || arguments.next()?.into_string().ok();
@@ -62,7 +60,7 @@ impl Arguments {
                     }
                 }
                 option if option.starts_with('-') => return Err(usage()),
-                folder => parsed.project = folder.into(),
+                folder => parsed.project = Some(folder.into()),
             }
         }
         Ok(parsed)
@@ -85,7 +83,7 @@ mod tests {
     #[test]
     fn options_and_the_folder_come_in_any_order() {
         let expected = Arguments {
-            project: "games/one".into(),
+            project: Some("games/one".into()),
             backends: Backends::GL,
             check: true,
             launch: Launch::Join("10.0.0.2:7777".into()),
@@ -118,6 +116,6 @@ mod tests {
         let folder = OsString::from_vec(b"/games/caf\xe9".to_vec());
         let arguments = [OsString::from("player"), folder.clone()];
         let parsed = Arguments::parse(arguments.into_iter()).unwrap();
-        assert_eq!(parsed.project, PathBuf::from(folder));
+        assert_eq!(parsed.project, Some(PathBuf::from(folder)));
     }
 }
