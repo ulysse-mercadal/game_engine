@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Game Engine
+Comment=Make 3D games
+Comment[fr]=Créer des jeux en 3D
+Exec=editor
+Icon=io.github.ulysse_mercadal.game_engine
+Categories=Development;3DGraphics;
+Terminal=false
