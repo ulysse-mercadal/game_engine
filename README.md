@@ -48,6 +48,33 @@ the page of the run asks for another one.
 
 Each push to `dev` saves what it builds, and the next runs only build what changed since.
 
+## Packages
+
+Once the checks of a push are green, GitHub builds the engine for each system and publishes it in the
+[releases](https://github.com/ulysse-mercadal/game_engine/releases).
+
+| Push to | What it publishes |
+| --- | --- |
+| `dev` | The next candidate, such as `0.2.0-rc.1` then `0.2.0-rc.2`, as a pre-release |
+| `main` | The version, such as `0.2.0` |
+
+The version is the one of `Cargo.toml` until it is released. Then the minor number goes up by itself, and
+writing a higher version in `Cargo.toml` chooses another one.
+
+| System | File | To install it |
+| --- | --- | --- |
+| Linux | `.AppImage` | Make it executable, then open it |
+| Linux | `.flatpak` | `flatpak install --user <file>` |
+| Windows | `.zip` | Extract it, then open `editor.exe`. Windows warns that it does not know who made it |
+| macOS, with an Apple chip | `.dmg` | Drag it in `Applications`, then run `xattr -dr com.apple.quarantine "/Applications/Game Engine.app"`, because Apple did not check it |
+
+An installed editor opens its own copy of the project in `assets`, in the folder of the user:
+`~/.local/share/game_engine/first_game` on Linux, `~/Library/Application Support` on macOS and `%APPDATA%` on
+Windows. A Flatpak has it in `~/.var/app`. A new version updates the files that the user did not change.
+
+`packaging` has what makes the files, and `cmake --install build/release --prefix <folder>` gives an installed engine
+without a package.
+
 ## Layout
 
 | Path | Content |
@@ -67,6 +94,7 @@ Each push to `dev` saves what it builds, and the next runs only build what chang
 | `features` | Plugins of the engine, one folder per feature |
 | `tests` | Tests that need several built plugins, and tools for tests |
 | `tools` | Programs for developers |
+| `packaging` | What makes the files that users install |
 
 ## Plugins
 
