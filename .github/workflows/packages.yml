@@ -80,7 +80,8 @@ jobs:
       - name: Make the AppImage and the Flatpak
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y flatpak fuse3
+          # Flatpak reads the icon to check it, with librsvg.
+          sudo apt-get install -y flatpak fuse3 librsvg2-common
           packaging/linux/appimage.sh "$INSTALLED" "$VERSION" "packages/game_engine-$VERSION-linux-x86_64.AppImage"
           packaging/linux/flatpak.sh "$INSTALLED" "$VERSION" "packages/game_engine-$VERSION-linux-x86_64.flatpak"
       - name: Check the AppImage
