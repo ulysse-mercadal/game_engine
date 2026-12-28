@@ -140,3 +140,16 @@ jobs:
         run: |
           echo "$RESULTS"
           [[ "$RESULTS" =~ ^((success|skipped)( |$))+$ ]]
+
+  # One at a time for each branch, for two candidates not to get the same number. If several pushes
+  # wait, GitHub only keeps the last one.
+  packages:
+    name: Packages
+    if: github.event_name == 'push'
+    needs: passed
+    concurrency:
+      group: packages-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    uses: ./.github/workflows/packages.yml
