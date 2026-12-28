@@ -113,7 +113,8 @@ fn read_if_any(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
-/// Writes a file, and creates its folder if needed.
+/// Writes a file, and creates its folder if needed. If this stops halfway, the file stays as it
+/// was: a part of the new one would look like a change of the user.
 ///
 /// # Arguments
 ///
@@ -123,7 +124,9 @@ fn write(path: &Path, content: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    fs::write(path, content)
+    let draft = path.with_added_extension("new");
+    fs::write(&draft, content)?;
+    fs::rename(draft, path)
 }
 
 #[cfg(test)]
