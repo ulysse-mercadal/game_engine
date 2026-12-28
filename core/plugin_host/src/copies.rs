@@ -1,7 +1,7 @@
 use crate::HostError;
 use crate::stamp::Stamp;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
@@ -12,8 +12,12 @@ const DIRECTORY: &str = "loaded_plugins";
 const LOCK: &str = "lock";
 
 /// Where libraries are copied before they are loaded, so that the build can
-/// replace the originals.
-pub struct Copies {
+/// replace the originals. `None` if nothing can replace them, because the engine is installed
+/// in a folder that cannot be written. They are then loaded from there.
+pub struct Copies(Option<Run>);
+
+/// The copies of this run.
+struct Run {
     directory: TempDir,
     count: u32,
     _lock: File,
@@ -34,21 +38,24 @@ impl Copies {
     /// Fails if the directory cannot be created or locked.
     pub fn new(libraries: &Path) -> io::Result<Self> {
         let parent = libraries.join(DIRECTORY);
-        fs::create_dir_all(&parent)?;
+        match fs::create_dir_all(&parent) {
+            Err(error) if is_protected(&error) => return Ok(Self(None)),
+            created => created?,
+        }
         let starting = File::create(parent.join(LOCK))?;
         starting.lock()?;
         remove_unused(&parent)?;
         let directory = tempfile::Builder::new().prefix("run-").tempdir_in(parent)?;
         let lock = File::create(directory.path().join(LOCK))?;
         lock.lock()?;
-        Ok(Self {
+        Ok(Self(Some(Run {
             directory,
             count: 0,
             _lock: lock,
-        })
+        })))
     }
 
-    /// Returns the path of the copy and the version of the file it was made from.
+    /// Returns the path of the library to load and the version of the file it was made from.
     ///
     /// Each copy has its own name, or the system would hand back the library that
     /// is already loaded.
@@ -66,18 +73,33 @@ impl Copies {
             path: library.to_owned(),
             source,
         };
-        let file_name = library.file_name().unwrap_or_default().to_string_lossy();
-        let copy = self.directory.path();
-        let copy = copy.join(format!("{}-{file_name}", self.count));
-        self.count += 1;
-
         let stamp = Stamp::of(library).map_err(io_error)?;
+        let Some(run) = &mut self.0 else {
+            return Ok((library.to_owned(), stamp));
+        };
+        let file_name = library.file_name().unwrap_or_default().to_string_lossy();
+        let copy = run.directory.path();
+        let copy = copy.join(format!("{}-{file_name}", run.count));
+        run.count += 1;
+
         fs::copy(library, &copy).map_err(io_error)?;
         if Stamp::of(library).map_err(io_error)? != stamp {
             return Err(HostError::BeingWritten(library.to_owned()));
         }
         Ok((copy, stamp))
     }
+}
+
+/// Whether an error says that the user may not write there.
+///
+/// # Arguments
+///
+/// * `error` - What the system answered.
+fn is_protected(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
+    )
 }
 
 /// Removes what crashed engines left behind, and what Windows could not delete
@@ -120,7 +142,7 @@ mod tests {
         fs::write(abandoned.join(LOCK), "").unwrap();
 
         let _second = Copies::new(libraries.path()).unwrap();
-        assert!(first.directory.path().exists());
+        assert!(first.0.unwrap().directory.path().exists());
         assert!(!abandoned.exists());
     }
 }
