@@ -23,7 +23,7 @@ fn start() -> Result<(), Box<dyn Error>> {
     if arguments.launch != Launch::Alone {
         return Err("use `player` to play with others, or the workspace `Network`".into());
     }
-    let project = Project::open(arguments.project)?;
+    let project = Project::open_or_default(arguments.project)?;
     let program = std::env::current_exe()?;
     let libraries = program.parent().ok_or("the program is not in a folder")?;
     match arguments.check {

@@ -57,6 +57,12 @@ execute_process(
 # cargo.
 set(ENGINE_RUSTFLAGS -C prefer-dynamic -C rpath)
 if(NOT CMAKE_HOST_WIN32)
+    # Once installed, a program has every library beside itself.
+    if(CMAKE_HOST_APPLE)
+        list(APPEND ENGINE_RUSTFLAGS -C "link-arg=-Wl,-rpath,@loader_path")
+    else()
+        list(APPEND ENGINE_RUSTFLAGS -C "link-arg=-Wl,-rpath,$ORIGIN")
+    endif()
     # The relative path that rustc writes is wrong once cargo has moved programs
     # out of `deps`, unless `cargo run` starts them.
     list(APPEND ENGINE_RUSTFLAGS -C "link-arg=-Wl,-rpath,${RUST_LIBRARY_DIR}")
