@@ -20,6 +20,7 @@ use crate::objects;
 use crate::operation_handles::show_pulled;
 use crate::pick::Picker;
 use crate::readout;
+use crate::search::SEARCH;
 use crate::state::Modeling;
 use editor_api::egui::{
     Area, Id, Key, KeyboardShortcut, Modifiers, Order, PointerButton, Sense, Ui,
@@ -84,6 +85,7 @@ impl ViewTool for ModelingTool {
             add(&[TOGGLE], "Edit the mesh");
         }
         add(ADD.shortcuts, ADD.label);
+        add(&[SEARCH], "Search");
         for tool in Tool::all(ctx.world, ctx.extensions, work_on) {
             add(&tool.look.shortcuts, tool.look.label);
         }

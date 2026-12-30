@@ -1,13 +1,14 @@
-//! What is written over the view about the meshes: how many elements they have, and the sizes of what is
-//! selected.
+//! What is written about the meshes: the sizes of what is selected, over the view, and how many elements they
+//! have.
 
 use crate::display::{Display, Measures};
 use crate::state::{Edited, Modeling};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::Ui;
 use editor_api::ui_kit::tr;
+use editor_api::{ActionContext, WorldView};
 use engine_api::Assets;
-use engine_api::ecs::Resource;
+use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::{Selection, angle_between};
 use modeling_editor_types::{Sketch, readable_area, readable_length};
@@ -29,10 +30,19 @@ struct Known {
     mesh: Arc<EditMesh>,
     place: Affine3A,
     measures: Measures,
-    /// How many elements there are, and how many are selected.
-    counts: String,
+    counts: Vec<Count>,
     /// `None` if there are too many.
     sizes: Option<Vec<Size>>,
+}
+
+/// How many elements of a kind there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Count {
+    /// Their kind, in English.
+    pub name: &'static str,
+    /// How many are selected. `None` if it is not for the elements that the user selects.
+    pub selected: Option<usize>,
+    pub all: usize,
 }
 
 /// Something to write at a place of the world.
@@ -62,50 +72,54 @@ pub fn show(ui: &mut Ui, ctx: &mut ToolContext, state: &Modeling) {
     for size in sizes.flatten() {
         sketch.text(size.place, &size.text);
     }
-    view_corner(
-        ui,
-        ctx.view.rect,
-        &lines(ctx, known.as_ref(), display.counts),
-    );
+    if known.as_ref().is_some_and(|known| known.sizes.is_none()) {
+        let help = tr("Select less to read its sizes");
+        view_corner(ui, ctx.view.rect, help);
+    }
     ctx.session.insert(Readout(known));
 }
 
-/// The lines at the bottom of the view.
+/// What to count at the bottom of the window: the elements of the mesh that is edited, or else those of the
+/// selected objects. Empty if the user does not want it.
 ///
 /// # Arguments
 ///
 /// * `ctx` - Where the objects are.
-/// * `known` - What is known about the mesh that is edited. `None` if there is none.
-/// * `has_counts` - Whether the user wants to know how many elements there are.
-fn lines(ctx: &ToolContext, known: Option<&Known>, has_counts: bool) -> String {
-    let has_too_many = known.is_some_and(|known| known.sizes.is_none());
-    let too_many = has_too_many.then(|| tr("Select less to read its sizes").to_owned());
-    let counts = has_counts.then(|| match known {
-        Some(known) => Some(known.counts.clone()),
-        None => counts_of_objects(ctx),
-    });
-    let lines = too_many.into_iter().chain(counts.flatten());
-    lines.collect::<Vec<_>>().join("\n")
+pub fn counts(ctx: &mut ActionContext) -> Vec<Count> {
+    let has_counts = ctx.session.get_or_default::<Display>().counts;
+    if !has_counts {
+        return Vec::new();
+    }
+    let known = ctx.session.get::<Readout>().and_then(|it| it.0.as_ref());
+    match known {
+        Some(known) => known.counts.clone(),
+        None => counts_of_objects(ctx.world, ctx.selection.entities()),
+    }
 }
 
-/// How many vertices, edges and faces there are, and how many are selected.
+/// How many vertices, edges, faces and triangles there are, and how many are selected.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh that is edited.
 /// * `selection` - What is selected in it.
-fn counts_of_selection(mesh: &EditMesh, selection: &Selection) -> String {
+fn counts_of_selection(mesh: &EditMesh, selection: &Selection) -> Vec<Count> {
     let names = [
         (Domain::Vertex, "Vertices"),
         (Domain::Edge, "Edges"),
         (Domain::Face, "Faces"),
     ];
-    let counts = names.map(|(domain, name)| {
-        let selected = selection.elements(domain).count();
-        format!("{} {selected} / {}", tr(name), mesh.count(domain))
+    let counts = names.map(|(domain, name)| Count {
+        name,
+        selected: Some(selection.elements(domain).count()),
+        all: mesh.count(domain),
     });
-    let triangles = format!("{} {}", tr("Triangles"), triangles(mesh));
-    format!("{}   {triangles}", counts.join("   "))
+    let triangles = Count {
+        name: "Triangles",
+        selected: None,
+        all: triangles(mesh),
+    };
+    counts.into_iter().chain([triangles]).collect()
 }
 
 /// How many triangles draw a mesh.
@@ -117,34 +131,41 @@ fn triangles(mesh: &EditMesh) -> usize {
     mesh.count(Domain::Corner) - 2 * mesh.count(Domain::Face)
 }
 
-/// How many vertices and triangles the selected objects have, with their modifiers. `None` if they have none.
+/// How many vertices and triangles some objects have, with their modifiers. Empty if they have none.
 ///
 /// # Arguments
 ///
-/// * `ctx` - Where the objects are.
-fn counts_of_objects(ctx: &ToolContext) -> Option<String> {
-    let modified = ctx.world.resource::<ModifiedMeshes>();
-    let assets = ctx.world.resource::<Assets>();
-    let objects = ctx.selection.entities().iter();
-    let counts = objects.filter_map(|object| {
+/// * `world` - The scene.
+/// * `objects` - The objects.
+fn counts_of_objects(world: WorldView, objects: &[Entity]) -> Vec<Count> {
+    let modified = world.resource::<ModifiedMeshes>();
+    let assets = world.resource::<Assets>();
+    let counts = objects.iter().filter_map(|object| {
         let modified = modified.as_ref().and_then(|all| all.0.get(object));
         if let Some(modified) = modified {
             let mesh = &modified.mesh;
             return Some([mesh.count(Domain::Vertex), triangles(mesh)]);
         }
-        let instance = ctx.world.get::<MeshInstance>(*object)?;
+        let instance = world.get::<MeshInstance>(*object)?;
         let mesh = assets.as_ref()?.get::<Mesh>(&instance.mesh)?;
         Some([mesh.vertices().len(), mesh.indices().len() / 3])
     });
     let counts: Vec<_> = counts.collect();
+    if counts.is_empty() {
+        return Vec::new();
+    }
     let [vertices, triangles] = [0, 1].map(|kind| counts.iter().map(|it| it[kind]).sum::<usize>());
-    let lines = [
+    let all = [
         ("Objects", counts.len()),
         ("Vertices", vertices),
         ("Triangles", triangles),
     ];
-    let lines = lines.map(|(name, count)| format!("{} {count}", tr(name)));
-    (!counts.is_empty()).then(|| lines.join("   "))
+    let all = all.map(|(name, all)| Count {
+        name,
+        selected: None,
+        all,
+    });
+    all.into()
 }
 
 impl Known {

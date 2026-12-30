@@ -270,7 +270,10 @@ pub fn show_pulled(ui: &Ui, ctx: &ToolContext, drag: &Drag) {
     }
     if let Some(text) = value(drag.choice(), drag.settings()) {
         const ABOVE: f32 = 26.0;
-        let place = motion.pointer() - vec2(0.0, ABOVE);
+        let view = ctx.view.rect;
+        let pointer = Some(motion.pointer()).filter(|pointer| view.contains(*pointer));
+        let pointer = pointer.or_else(|| ui.input(|input| input.pointer.latest_pos()));
+        let place = pointer.unwrap_or(view.center()) - vec2(0.0, ABOVE);
         Sketch::new(ui, ctx, Sketch::STILL).text_on_screen(place, &text);
     }
 }

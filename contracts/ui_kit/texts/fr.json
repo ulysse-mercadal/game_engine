@@ -1,5 +1,6 @@
 {
   "Add to": "Ajouter à",
+  "Alt": "Alt",
   "Choose the color: {name}": "Choisir la couleur : {name}",
   "Cmd": "Cmd",
   "Ctrl": "Ctrl",
@@ -33,6 +34,8 @@
   "Unfinished calculation": "Calcul incomplet",
   "Unfold": "Déplier",
   "Wheel": "Molette",
+  "left click": "clic gauche",
+  "middle button": "bouton du milieu",
   "or": "ou",
   "right click": "clic droit",
   "to": "à"

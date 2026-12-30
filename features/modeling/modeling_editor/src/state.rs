@@ -147,6 +147,11 @@ impl Modeling {
         self.drag.is_some() || self.object_drag.is_some() || self.area.is_some()
     }
 
+    /// Whether an operation or objects follow the mouse.
+    pub fn has_motion(&self) -> bool {
+        self.drag.is_some() || self.object_drag.is_some()
+    }
+
     /// Whether the mouse and the keys are for what already started.
     pub fn is_busy(&self) -> bool {
         self.is_tool_busy || self.next_motion.is_some() || self.is_moving()

@@ -6,6 +6,7 @@ use crate::menus::{self as lists, Line, menus_at_pointer, right_click_entries, s
 use crate::mesh_actions::CopyMeshes;
 use crate::object_drag::ObjectDrag;
 use crate::object_entries::{ObjectAction, WITHOUT_SELECTION};
+use crate::search::show_search;
 use crate::state::Modeling;
 use crate::tool::toggle_editing;
 use editor_api::WorldView;
@@ -48,7 +49,9 @@ pub fn change_objects(
             .find(|line| is_pressed(ui, line.shortcuts()))
             .cloned()
     };
+    let found = show_search(ui, ctx, &lines, None, is_over);
     let chosen = menus_at_pointer(ui, &lines, is_over)
+        .or(found)
         .or(asked)
         .or_else(by_key);
     let chosen = menu_of_click(ctx, state, &lines).or(chosen);

@@ -216,6 +216,9 @@ impl Drag {
             };
             self.update(ctx, gesture, is_switched);
         }
+        if end.is_none() && !matches!(self.aim, Aim::Choosing { .. }) {
+            self.motion.keep_inside(ui, ctx.view.rect);
+        }
         match end {
             None => Followed::GoesOn(self),
             Some(End::Accept) if self.error.is_some() && !gives_up && !self.motion.is_held() => {

@@ -11,6 +11,7 @@ mod display;
 mod drag;
 mod edit_mode;
 mod files;
+mod footer;
 mod handle;
 mod held_tool;
 mod hint;
@@ -40,6 +41,7 @@ mod own_tool;
 mod pick;
 mod pivot;
 mod readout;
+mod search;
 mod see_through;
 mod state;
 mod targets;
@@ -48,12 +50,13 @@ mod tool_panel;
 mod toolbar;
 mod tools_panel;
 mod wires;
+mod wrap;
 
 use asset_editor_types::AssetKinds;
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, Place, SavedFiles,
-    ToolbarParts, Workspace, export_editor_plugin,
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, FooterParts, Place,
+    SavedFiles, ToolbarParts, Workspace, export_editor_plugin,
 };
 use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
@@ -123,6 +126,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<ToolbarParts>(Box::new(EditModes));
         registrar.provide::<ToolbarParts>(Box::new(pivot::PivotChoice));
         registrar.provide::<ToolbarParts>(Box::new(magnet::MagnetToggle));
+        registrar.provide::<FooterParts>(Box::new(footer::KeysAndCounts));
         registrar.provide::<ViewButtons>(Box::new(lists::ActionLists));
         registrar.provide::<ViewButtons>(Box::new(see_through::SeeThroughToggle));
         registrar.provide::<ViewDisplays>(Box::new(display::DisplayEntries));

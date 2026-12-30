@@ -71,7 +71,10 @@ impl Line {
     /// Its icon, if it has one.
     pub fn icon(&self) -> Option<Icon> {
         match self {
-            Self::Operation(choice) => choice.entry.icon,
+            Self::Operation(choice) => {
+                let tool = choice.entry.tool.as_ref();
+                choice.entry.icon.or(tool.map(|tool| tool.icon))
+            }
             Self::Action(action) => action.icon,
             Self::Object(entry) => Some(entry.icon),
         }
@@ -250,7 +253,7 @@ fn items(ui: &mut Ui, lines: &[Line], mut items: Vec<(i32, Item)>) -> Option<Lin
         }
         match item {
             Item::Line(line) => {
-                if entry(ui, line).show(ui).clicked() {
+                if line_entry(ui, line).show(ui).clicked() {
                     chosen = Some(line.clone());
                 }
             }
@@ -271,7 +274,7 @@ fn items(ui: &mut Ui, lines: &[Line], mut items: Vec<(i32, Item)>) -> Option<Lin
 ///
 /// * `ui` - The menu.
 /// * `line` - The line.
-fn entry<'a>(ui: &Ui, line: &Line) -> Entry<'a> {
+pub fn line_entry<'a>(ui: &Ui, line: &Line) -> Entry<'a> {
     let entry = Entry::new(tr(line.label())).shortcut(keys::name(ui, line.shortcuts()));
     match line.icon() {
         Some(icon) => entry.icon(icon),
