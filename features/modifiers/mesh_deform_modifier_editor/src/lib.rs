@@ -1,6 +1,7 @@
 //! Shows the settings of the modifier "Mesh cage".
 
 mod bound;
+mod lesson;
 
 use bound::BoundCage;
 use editor_api::ui_kit::{Icon, Language};
@@ -29,6 +30,7 @@ impl EditorPlugin for MeshDeformEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
         registrar.provide::<ModifierBindings>(Box::new(ModifierBinding::of::<BoundCage>()));
     }

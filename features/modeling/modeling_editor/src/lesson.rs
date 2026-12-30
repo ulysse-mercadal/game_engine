@@ -22,7 +22,7 @@ use light_types::DirectionalLight;
 use modeling_editor_types::{Lesson, MODELING, Sketch, Switch, color_of};
 use modeling_types::{EditedMesh, MeshDetails};
 use render_api::Pipeline;
-use scene_editor_types::{BoxSide, ViewBox};
+use scene_editor_types::{BoxSide, Projection, ViewBox};
 use scene_types::{GlobalTransform, MeshInstance, Transform};
 use std::sync::Arc;
 
@@ -129,6 +129,9 @@ fn heading(ui: &mut Ui, example: &Example, can_close: bool) -> bool {
 }
 
 impl LessonCard {
+    /// The height of the pictures, for a width of 1.
+    pub const RATIO: f32 = 0.58;
+
     /// The moving picture.
     ///
     /// # Arguments
@@ -137,10 +140,9 @@ impl LessonCard {
     /// * `ctx` - What the editor gives to the box.
     /// * `example` - What to show.
     fn play(&self, ui: &mut Ui, ctx: &mut PanelContext, example: &Example) {
-        const RATIO: f32 = 0.58;
-        const ROUND: f32 = 6.0;
         let width = ui.available_width();
-        let (area, response) = ui.allocate_exact_size(vec2(width, width * RATIO), Sense::hover());
+        let (area, response) =
+            ui.allocate_exact_size(vec2(width, width * Self::RATIO), Sense::hover());
         let play = ctx.session.remove::<Play>();
         let mut play = Play::go_on(play, ui, example);
         let frame = play.frame(ui, example, area);
@@ -149,17 +151,45 @@ impl LessonCard {
             return;
         };
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("Example of the tool")));
-        let scale = ui.pixels_per_point();
-        let size = [area.width(), area.height()].map(|side| (side * scale).round() as u32);
-        let mut request = ViewRequest::new(size, Some(*frame.projection.eye()));
-        request.pipeline = Some(self.picture.clone());
-        request.overlays = vec![self.cage.clone()];
-        let mesh = frame.mesh.clone();
         let selects = match example.lesson.selects {
             Domain::Vertex => Domain::Vertex,
             _ => Domain::Edge,
         };
-        let texture = ctx.view.draw_stage(CUBE, request, move |world, settings| {
+        let stage = Stage {
+            name: CUBE,
+            area,
+            selects,
+        };
+        if self.draw(ui, ctx, &stage, &frame.projection, frame.mesh.clone()) {
+            show(ui, area, &frame);
+        }
+    }
+
+    /// Draws a mesh with its edges. Returns whether it is there: the first picture takes some time.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the editor gives to a panel.
+    /// * `stage` - What the picture is for.
+    /// * `projection` - How the picture shows the mesh.
+    /// * `mesh` - The mesh.
+    pub fn draw(
+        &self,
+        ui: &Ui,
+        ctx: &mut PanelContext,
+        stage: &Stage,
+        projection: &Projection,
+        mesh: Arc<EditMesh>,
+    ) -> bool {
+        const ROUND: f32 = 6.0;
+        let (name, area, selects) = (stage.name, stage.area, stage.selects);
+        let scale = ui.pixels_per_point();
+        let size = [area.width(), area.height()].map(|side| (side * scale).round() as u32);
+        let mut request = ViewRequest::new(size, Some(*projection.eye()));
+        request.pipeline = Some(self.picture.clone());
+        request.overlays = vec![self.cage.clone()];
+        let texture = ctx.view.draw_stage(name, request, move |world, settings| {
             if let Some(object) = put(world, mesh) {
                 settings.insert(EditedMesh {
                     object,
@@ -171,13 +201,24 @@ impl LessonCard {
                 });
             }
         });
-        if let Some(texture) = texture {
-            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            let image = RectShape::filled(area, ROUND, Color32::WHITE);
-            ui.painter().add(image.with_texture(texture, whole));
-            show(ui, area, &frame);
-        }
+        let Some(texture) = texture else {
+            return false;
+        };
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let image = RectShape::filled(area, ROUND, Color32::WHITE);
+        ui.painter().add(image.with_texture(texture, whole));
+        true
     }
+}
+
+/// What a small picture is for.
+pub struct Stage {
+    /// Tells it apart from the other ones that are drawn at the same time.
+    pub name: &'static str,
+    /// Where it is.
+    pub area: Rect,
+    /// The elements that are shown.
+    pub selects: Domain,
 }
 
 /// What the tool does, then its keys.

@@ -1,5 +1,8 @@
 use crate::{Theme, size};
-use egui::{Area, Context, Frame, Id, Order, Popup, Pos2, Rect, Response, Ui, pos2, vec2};
+use egui::{
+    Area, Context, Frame, Id, Order, Popup, Pos2, Rect, RectAlign, Response, Tooltip, Ui, pos2,
+    vec2,
+};
 
 /// How long the mouse stays on a line before its window opens, in seconds.
 const DELAY: f64 = 0.26;
@@ -123,10 +126,37 @@ fn window(line: &Response, content: impl FnOnce(&mut Ui)) -> Rect {
         ui.spacing_mut().item_spacing = vec2(size::GAP, size::GAP);
         content(ui);
     });
-    shown.response.rect
+    let beside = ctx.data(|data| data.get_temp::<Rect>(place_beside()));
+    ctx.data_mut(|data| data.remove::<Rect>(place_beside()));
+    match beside {
+        Some(beside) => shown.response.rect.union(beside),
+        None => shown.response.rect,
+    }
 }
 
-/// A surface of a [`flyout`], with round corners. Two of them can be side by side.
+fn place_beside() -> Id {
+    Id::unique("ui_kit flyout beside")
+}
+
+/// Shows more on the right of what a [`flyout`] has until now. It goes higher when there is not enough room below,
+/// without moving the rest.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `content` - What is there.
+pub fn flyout_beside(ui: &Ui, content: impl FnOnce(&mut Ui)) {
+    let ctx = ui.ctx();
+    let area = Area::new(ui.scope_id().with("beside"))
+        .order(Order::Foreground)
+        .constrain_to(ctx.content_rect().shrink(GAP))
+        .fixed_pos(ui.min_rect().right_top() + vec2(size::GAP, 0.0));
+    let shown = area.show(ctx, content);
+    let place = shown.response.rect;
+    ctx.data_mut(|data| data.insert_temp(place_beside(), place));
+}
+
+/// A surface of a [`flyout`], with round corners.
 ///
 /// # Arguments
 ///
@@ -142,6 +172,23 @@ pub fn flyout_card<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
         .inner_margin(GAP)
         .shadow(ui.visuals().popup_shadow);
     frame.show(ui, |ui| ui.vertical(content).inner).inner
+}
+
+/// Shows more on the left of a line while the mouse stays over it, or on the right if there is no room. The line can
+/// be in a menu.
+///
+/// # Arguments
+///
+/// * `line` - The line.
+/// * `content` - What to show.
+pub fn show_beside(line: &Response, content: impl FnOnce(&mut Ui)) {
+    let mut window = Tooltip::for_enabled(line);
+    window.popup = window
+        .popup
+        .align(RectAlign::LEFT_START)
+        .align_alternatives(&[RectAlign::RIGHT_START, RectAlign::LEFT_END])
+        .gap(GAP);
+    window.show(content);
 }
 
 /// Whether the mouse is over the window, or between it and its line.

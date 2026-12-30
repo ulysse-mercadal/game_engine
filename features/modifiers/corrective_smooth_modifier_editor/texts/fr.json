@@ -2,5 +2,6 @@
   "Corrective smoothing": "Lissage correctif",
   "Iterations": "Répétitions",
   "Keep the borders": "Garder les bords",
+  "Smooths the folds that a deformation left": "Lisse les plis abîmés par une déformation",
   "Strength": "Force"
 }

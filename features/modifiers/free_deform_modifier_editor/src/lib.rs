@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Free deformation".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -24,6 +26,7 @@ impl EditorPlugin for FreeDeformEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }

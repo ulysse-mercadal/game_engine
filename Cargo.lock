@@ -312,6 +312,7 @@ dependencies = [
  "engine_api",
  "glam",
  "modeling_editor_types",
+ "serde_json",
  "skeleton_editor_types",
  "skeleton_types",
 ]
@@ -7130,6 +7131,7 @@ version = "0.1.0"
 dependencies = [
  "editor_api",
  "engine_api",
+ "glam",
  "modeling_editor_types",
 ]
 

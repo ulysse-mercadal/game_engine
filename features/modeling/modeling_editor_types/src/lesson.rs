@@ -1,11 +1,11 @@
 use crate::handle::{Handle, Shape};
+use crate::sample::cube;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::Key;
 use editor_api::ui_kit::{KeyHelp, KeyPart};
 use engine_api::ecs::Value;
 use glam::Vec3;
 use mesh_tools_types::Selection;
-use std::collections::HashMap;
 
 /// A short example of how to use a tool. The workspace plays it again and again in a corner of the view while the
 /// user holds the tool.
@@ -157,42 +157,6 @@ impl Lesson {
         selection.write(&mut mesh);
         mesh
     }
-}
-
-/// The vertices and the faces of a cube.
-///
-/// # Arguments
-///
-/// * `pieces` - How many pieces each side is cut into.
-/// * `is_open` - Whether the top is missing.
-fn cube(pieces: u32, is_open: bool) -> (Vec<Vec3>, Vec<Vec<u32>>) {
-    let mut positions = Vec::new();
-    let mut known = HashMap::new();
-    let mut vertex = |place: [u32; 3]| {
-        *known.entry(place).or_insert_with(|| {
-            let place = place.map(|part| part as f32 / pieces as f32 - 0.5);
-            positions.push(Vec3::from(place));
-            positions.len() as u32 - 1
-        })
-    };
-    let squares = (0..pieces).flat_map(|row| (0..pieces).map(move |column| (row, column)));
-    let sides = (0..3).flat_map(|axis| [(axis, 0), (axis, pieces)]);
-    let sides = sides.filter(|side| !is_open || *side != (1, pieces));
-    let faces = sides.flat_map(|side| squares.clone().map(move |square| (side, square)));
-    let faces = faces.map(|((axis, far), (row, column))| {
-        let mut face = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(across, up)| {
-            let mut place = [far; 3];
-            place[(axis + 1) % 3] = row + across;
-            place[(axis + 2) % 3] = column + up;
-            vertex(place)
-        });
-        if far == 0 {
-            face.reverse();
-        }
-        face.to_vec()
-    });
-    let faces = faces.collect();
-    (positions, faces)
 }
 
 impl Grab {

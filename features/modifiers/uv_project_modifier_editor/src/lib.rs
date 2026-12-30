@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Project the UVs".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
@@ -26,6 +28,7 @@ impl EditorPlugin for UvProjectEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DATA,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }

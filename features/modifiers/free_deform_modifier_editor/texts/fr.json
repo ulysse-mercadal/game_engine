@@ -2,6 +2,7 @@
   "Free deformation": "Déformation libre",
   "Group of the anchors": "Groupe des ancres",
   "Iterations": "Répétitions",
+  "Pulls a few points, and the rest follows without losing its details": "Tire quelques points, le reste suit en gardant ses détails",
   "choose the group of the anchors": "choisissez le groupe des ancres",
   "no vertex is in the group of the anchors": "aucun sommet n'est dans le groupe des ancres"
 }

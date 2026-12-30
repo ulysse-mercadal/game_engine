@@ -236,6 +236,8 @@ impl<'a> Block<'a> {
 /// What the user did with the title of a component.
 pub struct Header {
     pub is_open: bool,
+    /// The whole line.
+    pub line: Response,
     /// The box that turns the component on and off was clicked.
     pub is_toggled: bool,
     /// The button of its menu.
@@ -355,6 +357,7 @@ impl<'a> Heading<'a> {
         let font = fonts::bold(12.0);
         let shown = line_text(ui, left, title, font, ink, Align2::LEFT_CENTER);
         let is_open = bar.is_open;
+        let line = bar.response.clone();
         if shown.is_cut {
             bar.response.on_hover_text(title);
         } else if let Some(summary) = self.summary.filter(|_| is_on && !is_open) {
@@ -366,6 +369,7 @@ impl<'a> Heading<'a> {
         }
         Header {
             is_open,
+            line,
             is_toggled,
             options,
         }

@@ -2,5 +2,6 @@
   "Cut the faces": "Couper les faces",
   "Invert": "Inverser",
   "Mask": "Masque",
+  "Only keeps the vertices of a group": "Ne garde que les sommets d'un groupe",
   "Threshold": "Seuil"
 }

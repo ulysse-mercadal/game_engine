@@ -2,6 +2,7 @@
   "Box": "Boîte",
   "Cast to a shape": "Projeter sur une forme",
   "Cylinder": "Cylindre",
+  "Pushes the mesh towards a sphere, a cylinder or a box": "Pousse le maillage vers une sphère, un cylindre ou un cube",
   "Radius": "Rayon",
   "Sphere": "Sphère",
   "Strength": "Force",

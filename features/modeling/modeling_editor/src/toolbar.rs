@@ -30,7 +30,9 @@ impl ToolbarPart for EditModes {
         let is_editing = state.edited(ctx.world, main).is_some();
         let main = main.filter(|main| objects::can_edit(ctx.world, *main));
         let mut asked = None;
-        let object = ToolLine::new(Icon::Cube, tr("Object")).on(!is_editing);
+        let object = ToolLine::new(Icon::Cube, tr("Object"))
+            .on(!is_editing)
+            .exclusive();
         let width = object.width(ui);
         let button = object.show(ui, width);
         if button.on_hover_text(tr("Move whole objects")).clicked() && is_editing {
@@ -102,6 +104,7 @@ fn elements(ui: &mut Ui, selects: Option<Domain>) -> Option<Asked> {
         let is_on = selects == Some(domain);
         let line = ToolLine::new(icon, name)
             .on(is_on)
+            .exclusive()
             .keys(key.symbol_or_name());
         let width = line.width(ui);
         if line.show(ui, width).on_hover_text(help).clicked() && !is_on {

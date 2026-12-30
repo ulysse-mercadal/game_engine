@@ -46,7 +46,7 @@ pub use choice::{ChoiceGroup, choice, grouped_choice, small_choice, tool_choice}
 pub use color::{ColorPair, PairChange, color, color_code};
 pub use drawing::{DRAWING, Drawing, turned};
 pub use file::{FileField, FileResponse};
-pub use flyout::{close_flyout, flyout, flyout_card, is_flyout_open};
+pub use flyout::{close_flyout, flyout, flyout_beside, flyout_card, is_flyout_open, show_beside};
 pub use fold::{Block, Fold, Header, Heading, header, section, unfold};
 pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};
