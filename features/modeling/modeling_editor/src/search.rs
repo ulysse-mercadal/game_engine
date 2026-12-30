@@ -244,19 +244,15 @@ fn rank(name: &str, wanted: &str) -> Option<u8> {
 ///
 /// * `text` - The text.
 fn simple(text: &str) -> String {
-    const ACCENTS: [(&str, char); 6] = [
-        ("àâä", 'a'),
-        ("éèêë", 'e'),
-        ("îï", 'i'),
-        ("ôö", 'o'),
-        ("ùûü", 'u'),
-        ("ç", 'c'),
-    ];
     let lowercase = text.to_lowercase();
-    let letters = lowercase.chars().map(|letter| {
-        let mut accents = ACCENTS.iter();
-        let plain = accents.find(|(with, _)| with.contains(letter));
-        plain.map_or(letter, |(_, plain)| *plain)
+    let letters = lowercase.chars().map(|letter| match letter {
+        'à' | 'â' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' => 'i',
+        'ô' | 'ö' => 'o',
+        'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        _ => letter,
     });
     letters.collect()
 }
