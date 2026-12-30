@@ -3,12 +3,12 @@
 use crate::add_mesh::{add_by_key, add_window};
 use crate::keys::{self, is_pressed};
 use crate::menus::{self as lists, Line, menus_at_pointer, right_click_entries, shortcuts};
-use crate::mesh_actions::CopyMeshes;
+use crate::mesh_actions::{CopyMeshes, SetMode};
 use crate::object_drag::ObjectDrag;
 use crate::object_entries::{ObjectAction, WITHOUT_SELECTION};
+use crate::objects;
 use crate::search::show_search;
 use crate::state::Modeling;
-use crate::tool::toggle_editing;
 use editor_api::WorldView;
 use editor_api::egui::{PointerButton, Popup, Ui};
 use editor_api::ui_kit::context_menu;
@@ -156,8 +156,14 @@ pub fn run_on_objects(
     }
     match action {
         ObjectAction::EditMesh => {
-            if let Some(main) = ctx.selection.main() {
-                toggle_editing(state, ctx.world, ctx.commands, main);
+            let main = ctx.selection.main();
+            let object = main.filter(|main| objects::can_edit(ctx.world, *main));
+            if object.is_some() {
+                ctx.commands.act(&SetMode {
+                    object,
+                    is_editing: Some(true),
+                    ..SetMode::default()
+                });
             }
         }
         ObjectAction::Follow(kind) => {
