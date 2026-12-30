@@ -29,7 +29,7 @@ impl EditorPlugin for MirrorEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Detach)
+    ComponentLook::new(COMPONENT, Icon::Symmetry)
         .named("Mirror")
         .added_elsewhere()
         .field(FieldLook::new("x", "X"))

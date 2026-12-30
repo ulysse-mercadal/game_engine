@@ -29,7 +29,7 @@ impl EditorPlugin for WireframeEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Grid)
+    ComponentLook::new(COMPONENT, Icon::ModifierWireframe)
         .named("Wireframe")
         .added_elsewhere()
         .field(

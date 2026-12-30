@@ -30,7 +30,7 @@ impl EditorPlugin for WarpEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let radius = FieldLook::new("radius", "Radius").unit("m").at_least(0.0);
-    ComponentLook::new(COMPONENT, Icon::Move)
+    ComponentLook::new(COMPONENT, Icon::ModifierWarp)
         .named("Pull between two objects")
         .added_elsewhere()
         .field(FieldLook::new("from", "From"))

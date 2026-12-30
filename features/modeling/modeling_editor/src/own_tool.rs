@@ -1,7 +1,8 @@
 //! The tools that the workspace has by itself: what the left button of the mouse selects, and the cursor.
 
+use crate::own_lessons;
 use editor_api::ui_kit::Icon;
-use modeling_editor_types::{MeshToolLook, WorkOn, sections};
+use modeling_editor_types::{MeshToolLook, WorkOn, families, sections};
 
 const BY_CLICK: &str = "By click";
 
@@ -34,11 +35,14 @@ impl OwnTool {
     /// * `work_on` - What the user changes. Only a mesh has boxes.
     pub fn look(self, work_on: WorkOn) -> MeshToolLook {
         let look = |id, label, icon, order| {
-            MeshToolLook::new(id, label, icon, &sections::SELECT, order).selects()
+            MeshToolLook::new(id, label, icon, &sections::SELECT, order)
+                .in_family(&families::SELECT)
+                .selects()
+                .taught_by(own_lessons::lesson(self))
         };
         match self {
             Self::Select if work_on == WorkOn::Objects => {
-                look("modeling.select", BY_CLICK, Icon::Select, 0)
+                look("modeling.select", BY_CLICK, Icon::Select, 0).taught_by(own_lessons::CLICK)
             }
             Self::Select => look("modeling.select", "Box", Icon::SelectBox, 10),
             Self::Grab => look("modeling.grab", BY_CLICK, Icon::Select, 0).only_on(WorkOn::Mesh),
@@ -48,7 +52,8 @@ impl OwnTool {
             Self::Lasso => look("modeling.lasso", "Lasso", Icon::Lasso, 30).only_on(WorkOn::Mesh),
             Self::Cursor => {
                 let (label, icon) = ("3D cursor", Icon::Cursor);
-                MeshToolLook::new("modeling.cursor", label, icon, &sections::TRANSFORM, 60)
+                MeshToolLook::new("modeling.cursor", label, icon, &sections::SELECT, 40)
+                    .taught_by(own_lessons::lesson(self))
             }
         }
     }

@@ -1,16 +1,19 @@
+use crate::lessons;
 use crate::shape::Outline;
 use crate::work_plane::WorkPlane;
+use edit_mesh_types::EditMesh;
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Affine3A, EulerRot, Mat3, Vec3};
+use modeling_editor_types::Drawn as Shown;
 use modeling_editor_types::{
-    AddMesh, MeshTool, MeshToolContext, MeshToolLook, ShapeToDraw, Sketch, ToolChoices, ToolStep,
-    sections,
+    AddMesh, Lesson, MeshTool, MeshToolContext, MeshToolLook, ShapeToDraw, Sketch, ToolChoices,
+    ToolStep, sections,
 };
-use scene_editor_types::{ToolContext, ToolSettings};
+use scene_editor_types::{Projection, ToolContext, ToolSettings};
 use scene_types::Transform;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -51,7 +54,20 @@ impl MeshTool for DrawTool {
             &sections::BUILD,
             0,
         );
-        look.draws_shapes()
+        look.draws_shapes().taught_by(lessons::SHAPE)
+    }
+
+    fn drawn(&self, _: &EditMesh, places: &[Vec3], _: &Projection) -> Option<Shown> {
+        const FLAT: f32 = 0.002;
+        let [start, end] = [*places.first()?, *places.get(1).or(places.first())?];
+        let top = places.get(2).map_or(end.y, |place| place.y);
+        let (low, high) = (start.min(end), start.max(end));
+        let high = (high.with_y(top)).max(low + FLAT);
+        let mut mesh = Lesson::PLAIN.cube();
+        for place in mesh.positions_mut() {
+            *place = low + (*place + 0.5) * (high - low);
+        }
+        Some(Shown::Mesh(mesh))
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -109,10 +125,6 @@ fn start(ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
     let Some(mut shape) = ctx.tool.session.get::<ShapeToDraw>().cloned() else {
         return ToolStep::Done;
     };
-    let help = tr(
-        "Drag the base over a surface or beside it. A shape with a height then follows the mouse.",
-    );
-    ctx.hint(ui, tr(shape.label), help);
     let Some(place) = ctx.press(ui, false) else {
         return ToolStep::Waits;
     };

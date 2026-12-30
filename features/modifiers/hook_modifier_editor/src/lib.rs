@@ -42,7 +42,7 @@ impl EditorPlugin for HookEditor {
 fn look() -> ComponentLook {
     let radius = FieldLook::new("radius", "Radius").unit("m").at_least(0.0);
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Magnet)
+    ComponentLook::new(COMPONENT, Icon::ModifierHook)
         .named("Hook")
         .added_elsewhere()
         .field(FieldLook::new("object", "Object"))

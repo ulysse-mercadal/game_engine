@@ -7,8 +7,8 @@ use crate::objects;
 use crate::state::Modeling;
 use crate::tool::{TOGGLE, toggle_editing};
 use edit_mesh_types::Domain;
-use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, tool_toggle, tr};
+use editor_api::egui::{Response, Ui};
+use editor_api::ui_kit::{Icon, ToolLine, tr};
 use editor_api::{ActionContext, ToolbarPart};
 use modeling_editor_types::MODELING;
 
@@ -27,52 +27,86 @@ impl ToolbarPart for EditModes {
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
         let main = ctx.selection.main();
         let state = ctx.session.remove::<Modeling>().unwrap_or_default();
-        let edited = state.edited(ctx.world, main);
-        if let Some(main) = main.filter(|main| objects::can_edit(ctx.world, *main)) {
-            let name = tr("Edit the mesh");
-            let help = format!("{name} ({})", keys::name(ui, &[TOGGLE]));
-            let button = tool_toggle(ui, Icon::Mesh, name, edited.is_some());
-            if button.on_hover_text(help).clicked() && !state.is_busy() {
+        let is_editing = state.edited(ctx.world, main).is_some();
+        let main = main.filter(|main| objects::can_edit(ctx.world, *main));
+        let mut asked = None;
+        let object = ToolLine::new(Icon::Cube, tr("Object")).on(!is_editing);
+        let width = object.width(ui);
+        let button = object.show(ui, width);
+        if button.on_hover_text(tr("Move whole objects")).clicked() && is_editing {
+            asked = Some(Asked::Swap);
+        }
+        ui.add_enabled_ui(main.is_some() || is_editing, |ui| {
+            if swap_button(ui).clicked() {
+                asked = Some(Asked::Swap);
+            }
+            asked = elements(ui, is_editing.then_some(state.selects)).or(asked.take());
+        });
+        if let (Some(asked), Some(main), false) = (asked, main, state.is_busy()) {
+            let is_swap = matches!(asked, Asked::Swap);
+            if is_swap || !is_editing {
                 toggle_editing(&state, ctx.world, ctx.commands, main);
             }
-        }
-        if edited.is_some() {
-            elements(ui, ctx, &state);
+            if let Asked::Elements(domain) = asked {
+                ctx.commands.act(&SetMode {
+                    parts: Some(Parts::of(domain)),
+                    ..SetMode::default()
+                });
+            }
         }
         ctx.session.insert(state);
     }
 }
 
-/// The buttons that choose what the user selects in a mesh, and whether they see
-/// through it.
+/// What the user clicked.
+enum Asked {
+    /// To go from the object to its mesh, or back.
+    Swap,
+    /// To change these elements of the mesh.
+    Elements(Domain),
+}
+
+/// The button that goes from the object to its mesh, with the key that does it.
 ///
 /// # Arguments
 ///
-/// * `ui` - Where to draw it.
-/// * `ctx` - What the toolbar can read and change.
-/// * `state` - What the user is doing.
-fn elements(ui: &mut Ui, ctx: &mut ActionContext, state: &Modeling) {
+/// * `ui` - The toolbar.
+fn swap_button(ui: &mut Ui) -> Response {
+    let name = tr("Go from the object to its mesh, and back");
+    let keys = keys::name(ui, &[TOGGLE]);
+    let line = ToolLine::new(Icon::Swap, &keys);
+    let width = line.width(ui);
+    line.show(ui, width).on_hover_text(name)
+}
+
+/// The buttons that choose what the user changes in a mesh. Returns what they clicked.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw them.
+/// * `selects` - What they change now. `None` for whole objects.
+fn elements(ui: &mut Ui, selects: Option<Domain>) -> Option<Asked> {
+    let mut asked = None;
     for (key, domain) in DOMAINS {
-        let (icon, name) = match domain {
-            Domain::Vertex => (Icon::Vertex, tr("Select vertices")),
-            Domain::Edge => (Icon::Edge, tr("Select edges")),
-            Domain::Face | Domain::Corner => (Icon::Face, tr("Select faces")),
+        let (icon, name, help) = match domain {
+            Domain::Vertex => (
+                Icon::Vertex,
+                tr("Vertices"),
+                tr("Change the points of the mesh"),
+            ),
+            Domain::Edge => (Icon::Edge, tr("Edges"), tr("Change the edges of the mesh")),
+            Domain::Face | Domain::Corner => {
+                (Icon::Face, tr("Faces"), tr("Change the faces of the mesh"))
+            }
         };
-        let help = format!("{name} ({})", key.symbol_or_name());
-        let button = tool_toggle(ui, icon, name, state.selects == domain);
-        if button.on_hover_text(help).clicked() && !state.is_busy() {
-            ctx.commands.act(&SetMode {
-                parts: Some(Parts::of(domain)),
-                ..SetMode::default()
-            });
+        let is_on = selects == Some(domain);
+        let line = ToolLine::new(icon, name)
+            .on(is_on)
+            .keys(key.symbol_or_name());
+        let width = line.width(ui);
+        if line.show(ui, width).on_hover_text(help).clicked() && !is_on {
+            asked = Some(Asked::Elements(domain));
         }
     }
-    let name = tr("See through the mesh");
-    let button = tool_toggle(ui, Icon::SeeThrough, name, state.sees_through);
-    if button.on_hover_text(name).clicked() {
-        ctx.commands.act(&SetMode {
-            sees_through: Some(!state.sees_through),
-            ..SetMode::default()
-        });
-    }
+    asked
 }

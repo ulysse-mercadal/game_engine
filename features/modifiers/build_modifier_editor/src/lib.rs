@@ -31,7 +31,7 @@ impl EditorPlugin for BuildEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let seconds = |name, label| FieldLook::new(name, label).unit("s").decimals(2);
-    ComponentLook::new(COMPONENT, Icon::Animation)
+    ComponentLook::new(COMPONENT, Icon::ModifierBuild)
         .named("Build")
         .added_elsewhere()
         .field(seconds("moment", "Moment"))

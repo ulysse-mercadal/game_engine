@@ -1,13 +1,17 @@
 use crate::actions::DrawNote;
+use crate::lessons;
+use edit_mesh_types::EditMesh;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Ui};
 use editor_api::ui_kit::{Icon, tr};
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::Vec3;
+use modeling_editor_types::Drawn as Shown;
 use modeling_editor_types::{
-    Cursor, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep, sections,
+    Cursor, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolStep, families,
+    sections,
 };
-use scene_editor_types::ToolContext;
+use scene_editor_types::{Projection, ToolContext};
 
 /// Draws a line on what is under the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,8 +41,10 @@ enum Next {
 
 impl MeshTool for PenTool {
     fn look(&self) -> MeshToolLook {
-        let look =
-            |id, icon, order| MeshToolLook::new(id, self.name(), icon, &sections::MEASURE, order);
+        let look = |id, icon, order| {
+            MeshToolLook::new(id, self.name(), icon, &sections::MEASURE, order)
+                .in_family(&families::NOTE)
+        };
         match self {
             Self::Free => {
                 let key = KeyboardShortcut::new(Modifiers::NONE, Key::D);
@@ -47,6 +53,22 @@ impl MeshTool for PenTool {
             Self::Straight => look("notes.straight", Icon::NoteLine, 21),
             Self::Polygon => look("notes.polygon", Icon::NotePolygon, 22),
         }
+        .taught_by(match self {
+            Self::Free => lessons::FREE,
+            Self::Straight => lessons::STRAIGHT,
+            Self::Polygon => lessons::POLYGON,
+        })
+    }
+
+    fn drawn(&self, _: &EditMesh, places: &[Vec3], _: &Projection) -> Option<Shown> {
+        const CLOSE: f32 = 1e-3;
+        let mut line = places.to_vec();
+        let is_there =
+            places.len() > 1 && places[places.len() - 2].distance(places[places.len() - 1]) < CLOSE;
+        if *self == Self::Polygon && places.len() > 4 && is_there {
+            line.push(places[0]);
+        }
+        Some(Shown::Line(line))
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -54,8 +76,10 @@ impl MeshTool for PenTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        ctx.hint(ui, tr(self.name()), tr(self.help()));
         let drawn = ctx.tool.session.remove::<Drawn>();
+        if drawn.is_some() {
+            ctx.hint(ui, tr(self.name()), tr(self.help()));
+        }
         let pressed = ctx.press(ui, drawn.is_some());
         let Some(mut drawn) = drawn else {
             let Some(start) = pressed else {

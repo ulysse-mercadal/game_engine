@@ -9,6 +9,7 @@ mod handle;
 mod kept;
 mod last;
 mod lesson;
+mod magnet_option;
 mod menu_action;
 mod menu_head;
 mod mesh;
@@ -39,6 +40,7 @@ pub use handle::{Handle, Shape, along, color_of, on_screen, ring, use_handles};
 pub use kept::KeptSettings;
 pub use last::LastOperation;
 pub use lesson::{Drawn, Grab, Lesson};
+pub use magnet_option::{MagnetOption, MagnetOptions};
 pub use menu_action::{MenuAction, MenuActions, WorkOn};
 pub use menu_head::{MenuHead, MenuHeads};
 pub use mesh::MeshToChange;
@@ -66,7 +68,7 @@ pub use start_motion::{HeldAxis, StartMotion};
 pub use steps::{InSteps, NewModifier, Steps, Stored, ancestors};
 pub use switch::Switch;
 pub use tool_choices::ToolChoices;
-pub use tool_section::{ToolSection, sections};
+pub use tool_section::{ToolFamily, ToolSection, families, sections};
 pub use vertex_groups::{group_choices, group_field, group_names};
 
 /// Id of the workspace.

@@ -34,7 +34,7 @@ impl EditorPlugin for CorrectiveSmoothEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Sky)
+    ComponentLook::new(COMPONENT, Icon::ModifierCorrectiveSmooth)
         .named("Corrective smoothing")
         .added_elsewhere()
         .field(strength.decimals(2))

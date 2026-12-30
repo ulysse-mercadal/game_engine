@@ -29,7 +29,7 @@ impl EditorPlugin for TriangulateEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Mesh)
+    ComponentLook::new(COMPONENT, Icon::ModifierTriangulate)
         .named("Triangulate")
         .added_elsewhere()
         .field(FieldLook::new("least_vertices", "From this many sides").at_least(4.0))

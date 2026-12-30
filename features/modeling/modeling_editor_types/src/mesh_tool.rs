@@ -1,4 +1,4 @@
-use crate::{Drawn, Gizmo, Handle, Lesson, Operate, ToolSection, WorkOn};
+use crate::{Drawn, Gizmo, Handle, Lesson, Operate, ToolFamily, ToolSection, WorkOn};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
@@ -74,6 +74,8 @@ pub struct MeshToolLook {
     pub icon: Icon,
     /// Where the panel of the tools has it.
     pub section: &'static ToolSection,
+    /// The tools that share its line in the panel. `None` for a line of its own.
+    pub family: Option<&'static ToolFamily>,
     /// The one with the smallest number comes first in the section.
     pub order: i32,
     /// Keys that take the tool for a single use, while the mouse is over the view.
@@ -124,6 +126,7 @@ impl MeshToolLook {
             label,
             icon,
             section,
+            family: None,
             order,
             shortcuts: Vec::new(),
             work_on: None,
@@ -132,6 +135,17 @@ impl MeshToolLook {
             operation: None,
             lesson: None,
         }
+    }
+
+    /// Puts it behind the line of a family.
+    ///
+    /// # Arguments
+    ///
+    /// * `family` - The tools that do nearly the same.
+    #[must_use]
+    pub fn in_family(mut self, family: &'static ToolFamily) -> Self {
+        self.family = Some(family);
+        self
     }
 
     /// Also takes it with keys.

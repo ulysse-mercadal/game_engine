@@ -151,7 +151,7 @@ fn the_scene_comes_back_once_the_game_is_stopped() {
     let mut window = open_game();
     let before = window.state_mut().world_mut().save_scene().unwrap();
     assert_eq!(frames(&window), 0);
-    assert!(!is_enabled(&window, "Pause"));
+    assert!(!is_shown(&window, "Pause"));
 
     click(&mut window, "Lancer");
     assert!(frames(&window) > 0);

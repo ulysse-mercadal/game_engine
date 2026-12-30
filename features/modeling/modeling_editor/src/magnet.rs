@@ -4,12 +4,13 @@ use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{
-    Icon, Number, Property, caption, check_row, choice, number, tool_with_options, tr,
+    ChoiceMark, Drawing, Entry, Icon, Number, Property, ToolPicker, choice, number, picture_choice,
+    tr,
 };
 use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, ToolbarPart};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Component, Resource};
-use modeling_editor_types::MODELING;
+use modeling_editor_types::{MODELING, MagnetOptions};
 use scene_editor_types::{Snap, ToolSettings};
 
 /// The part of what moves that goes on what the magnet finds.
@@ -66,51 +67,143 @@ impl Magnet {
         self.vertices || self.edges || self.faces
     }
 
+    /// What it finds, in the order of the window.
+    fn targets(&self) -> [bool; 4] {
+        [self.steps, self.vertices, self.edges, self.faces]
+    }
+
     /// The options, in their window.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
-    /// * `steps` - The size of the steps.
+    /// * `settings` - Whether it is on, and the size of the steps.
     /// * `change` - Gets what the user changes.
-    fn ui(&self, ui: &mut Ui, steps: Snap, change: &mut ChangeMagnet) {
-        let toggles = [
-            ("Steps of the grid", self.steps, &mut change.steps),
-            ("Vertices", self.vertices, &mut change.vertices),
-            ("Edges", self.edges, &mut change.edges),
-            ("Faces", self.faces, &mut change.faces),
-        ];
-        for (label, is_on, change) in toggles {
-            let label = tr(label);
-            let field = |ui: &mut Ui| check_row(ui, label, is_on);
-            let is_clicked = Property::new(label).show(ui, field).0;
-            *change = is_clicked.then_some(!is_on);
+    fn ui(&self, ui: &mut Ui, settings: &ToolSettings, change: &mut ChangeMagnet) {
+        let is_on = settings.is_snapping;
+        let (name, help) = (tr("No"), tr("What you move goes anywhere"));
+        let nothing = |drawing: &Drawing| target_picture(drawing, None);
+        if picture_choice(ui, name, help, !is_on, ChoiceMark::Only, nothing).clicked() && is_on {
+            change.is_on = Some(false);
         }
-        let label = tr("Point that stops");
-        let names = POINTS.map(|(_, name)| tr(name));
-        let current = names[self.held as usize];
-        let field = |ui: &mut Ui| choice(ui, label, Some(current), &names);
-        let chosen = Property::new(label).show(ui, field).0;
-        change.held = chosen.map(|index| HeldPoint::ALL[index]);
-        let sizes = [
-            (DISTANCE, steps.distance, distance_look()),
-            (ANGLE, steps.angle, angle_look()),
-        ];
-        let [distance, angle] = sizes.map(|(label, value, options)| {
+        let known = self.targets();
+        for (index, target) in TARGETS.iter().enumerate() {
+            let is_found = is_on && known[index];
+            let picture = |drawing: &Drawing| target_picture(drawing, Some(index));
+            let (name, help) = (tr(target.label), tr(target.help));
+            let mark = ChoiceMark::OneOfSeveral;
+            if picture_choice(ui, name, help, is_found, mark, picture).clicked() {
+                let mut new = if is_on { known } else { [false; 4] };
+                new[index] = !is_found;
+                change.is_on = Some(new.contains(&true));
+                if new.contains(&true) {
+                    let [steps, vertices, edges, faces] = new.map(Some);
+                    (change.steps, change.vertices) = (steps, vertices);
+                    (change.edges, change.faces) = (edges, faces);
+                }
+            }
+        }
+        if !is_on {
+            return;
+        }
+        Entry::separator(ui);
+        if self.finds_meshes() {
+            let label = tr("Point that stops");
+            let names = POINTS.map(|(_, name)| tr(name));
+            let current = names[self.held as usize];
+            let field = |ui: &mut Ui| choice(ui, label, Some(current), &names);
+            let chosen = Property::new(label).show(ui, field).0;
+            change.held = chosen.map(|index| HeldPoint::ALL[index]);
+        }
+        let mut size = |label: &str, value: f32, options: Number| {
             let label = tr(label);
             let field = |ui: &mut Ui| number(ui, label, f64::from(value), &options);
             let edited = Property::new(label).show(ui, field).0;
             edited.map(|edited| edited.value as f32)
-        });
-        change.distance = distance;
-        change.angle = angle;
-        caption(ui, tr("Turns and sizes always go by steps."));
+        };
+        if self.steps {
+            change.distance = size(DISTANCE, settings.snap.distance, distance_look());
+        }
+        change.angle = size(ANGLE, settings.snap.angle, angle_look());
+    }
+}
+
+/// Something that a movement can stop on.
+struct TargetLook {
+    label: &'static str,
+    help: &'static str,
+}
+
+/// In the order of [`Magnet::targets`].
+const TARGETS: [TargetLook; 4] = [
+    TargetLook {
+        label: "Grid",
+        help: "Goes by regular steps",
+    },
+    TargetLook {
+        label: "Vertex",
+        help: "Sticks to the closest vertex",
+    },
+    TargetLook {
+        label: "Edge",
+        help: "Sticks to the closest edge",
+    },
+    TargetLook {
+        label: "Surface",
+        help: "Lands on the object under the mouse",
+    },
+];
+
+/// Shows what the magnet finds.
+///
+/// # Arguments
+///
+/// * `drawing` - The picture.
+/// * `target` - The place of the target. `None` for a free movement.
+fn target_picture(drawing: &Drawing, target: Option<usize>) {
+    let theme = drawing.theme;
+    let ground = [
+        [4.0, 32.0],
+        [13.0, 24.0],
+        [22.0, 21.0],
+        [31.0, 24.0],
+        [40.0, 32.0],
+    ];
+    match target {
+        None => {
+            drawing.square([27.0, 16.0], 13.0, 0.0, false);
+            drawing.arrow([12.0, 34.0], [19.0, 27.0], Drawing::MOTION);
+        }
+        Some(0) => {
+            for step in 0..4 {
+                let at = 6.0 + 10.5 * step as f32;
+                drawing.line(&[[6.0, at], [37.5, at]], theme.disabled);
+                drawing.line(&[[at, 6.0], [at, 37.5]], theme.disabled);
+            }
+            drawing.square([27.0, 16.5], 11.0, 0.0, false);
+            drawing.dot([27.0, 16.5], 3.0, Drawing::MARK);
+        }
+        Some(1) => {
+            let corners = [[8.0, 36.0], [20.0, 12.0], [38.0, 30.0]];
+            drawing.shape(&corners, theme.hover, theme.secondary);
+            drawing.dot(corners[1], 4.0, Drawing::MARK);
+        }
+        Some(2) => {
+            let corners = [[8.0, 36.0], [20.0, 12.0], [38.0, 30.0]];
+            drawing.shape(&corners, theme.hover, theme.secondary);
+            drawing.line(&corners[1..], Drawing::MARK);
+            drawing.dot([29.0, 21.0], 3.4, Drawing::MARK);
+        }
+        Some(_) => {
+            drawing.line(&ground, theme.secondary);
+            drawing.square([22.0, 14.0], 12.0, 0.0, true);
+        }
     }
 }
 
 const LABEL: &str = "Snap";
-const DISTANCE: &str = "Distance";
-const ANGLE: &str = "Angle";
+const DISTANCE: &str = "Step";
+const ANGLE: &str = "Angle step";
 /// The names of the points, in the code and for the user.
 const POINTS: [(&str, &str); 3] = [
     ("Closest", "Closest vertex"),
@@ -237,14 +330,33 @@ impl ToolbarPart for MagnetToggle {
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
         let magnet = *ctx.session.get_or_default::<Magnet>();
-        let settings = ctx.session.get_or_default::<ToolSettings>();
+        let settings = ctx.session.get_or_default::<ToolSettings>().clone();
         let mut change = ChangeMagnet::default();
-        let help = tr("Snap: stop on steps or on a mesh");
-        let (is_on, steps) = (settings.is_snapping, settings.snap);
-        let is_clicked = tool_with_options(ui, Icon::Magnet, tr(LABEL), help, is_on, |ui| {
-            magnet.ui(ui, steps, &mut change);
+        let is_on = settings.is_snapping;
+        let found = TARGETS.iter().zip(magnet.targets());
+        let found = found.filter_map(|(target, is_found)| is_found.then_some(tr(target.label)));
+        let found: Vec<_> = found.collect();
+        let value = match is_on {
+            true => found.join(", "),
+            false => String::new(),
+        };
+        let picker = ToolPicker {
+            icon: Some(Icon::Magnet),
+            name: tr("Magnet"),
+            value: &value,
+            is_on,
+            title: tr("Stick to"),
+            keys: "",
+        };
+        picker.show(ui, |ui| {
+            magnet.ui(ui, &settings, &mut change);
+            if is_on {
+                for option in ctx.extensions.get::<MagnetOptions>() {
+                    option.call(|option| option.ui(ui, ctx));
+                }
+            }
         });
-        if is_clicked || change != ChangeMagnet::default() {
+        if change != ChangeMagnet::default() {
             ctx.commands.act(&change);
         }
     }

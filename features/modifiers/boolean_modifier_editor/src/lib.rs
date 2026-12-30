@@ -30,7 +30,7 @@ impl EditorPlugin for BooleanEditor {
 
 /// How the settings are shown.
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Mesh)
+    ComponentLook::new(COMPONENT, Icon::ModifierBoolean)
         .named("Boolean")
         .added_elsewhere()
         .field(FieldLook::new("operation", "Operation").variants(&[

@@ -33,7 +33,7 @@ fn look() -> ComponentLook {
     let seconds = |name, label| FieldLook::new(name, label).unit("s").decimals(2);
     let shapes = &[("Rings", "Rings"), ("X", "X"), ("Z", "Z")];
     let ends = seconds("ends_at", "End").starts_at(5.0).absent("Never");
-    ComponentLook::new(COMPONENT, Icon::Animation)
+    ComponentLook::new(COMPONENT, Icon::ModifierWave)
         .named("Wave")
         .added_elsewhere()
         .field(FieldLook::new("shape", "Shape").variants(shapes))

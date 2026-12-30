@@ -43,6 +43,10 @@ pub enum Drawn {
     Settings(Value),
     /// What the user reads beside the mouse, for a tool that changes nothing.
     Text(String),
+    /// The mesh that replaces the cube.
+    Mesh(EditMesh),
+    /// What there is of a line that the tool draws or erases. It stays once the mouse is released.
+    Line(Vec<Vec3>),
 }
 
 /// One of the handles of a tool.

@@ -28,7 +28,7 @@ impl EditorPlugin for CastEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::World)
+    ComponentLook::new(COMPONENT, Icon::ToSphere)
         .named("Cast to a shape")
         .added_elsewhere()
         .field(FieldLook::new("shape", "Towards").variants(&[

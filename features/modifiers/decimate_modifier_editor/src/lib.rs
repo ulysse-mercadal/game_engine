@@ -32,7 +32,7 @@ impl EditorPlugin for DecimateEditor {
 
 /// How the settings are shown.
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Mesh)
+    ComponentLook::new(COMPONENT, Icon::ModifierDecimate)
         .named("Decimate")
         .added_elsewhere()
         .field(

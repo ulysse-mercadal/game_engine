@@ -118,6 +118,18 @@ impl Tool {
         }
     }
 
+    /// The operation that it does unless the user chose another way. `None` if it does none.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins bring to the editor.
+    pub fn usual(&self, extensions: &Extensions) -> Option<Choice> {
+        match &self.kind {
+            Kind::Operation(usual) => Some((**usual).clone()),
+            _ => Choice::of_tool(extensions, &self.look),
+        }
+    }
+
     /// The operations that it can do while the user selects these elements, the usual one first. Empty if there
     /// is no choice.
     ///

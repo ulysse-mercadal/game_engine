@@ -30,7 +30,7 @@ impl EditorPlugin for FreeDeformEditor {
 
 /// How the settings are shown.
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Handle)
+    ComponentLook::new(COMPONENT, Icon::ModifierFreeDeform)
         .named("Free deformation")
         .added_elsewhere()
         .field(FieldLook::new("anchors", "Group of the anchors").choices(group_choices))

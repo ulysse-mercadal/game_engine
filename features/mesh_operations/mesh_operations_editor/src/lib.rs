@@ -23,11 +23,11 @@ mod sweep;
 mod symmetry;
 mod whole;
 
-use auto_merge::AutoMergeToggle;
+use auto_merge::AutoMergeOption;
 use editor_api::ui_kit::Language;
 use editor_api::{EditorPlugin, EditorRegistrar, ToolbarParts, export_editor_plugin};
 use engine_api::Manifest;
-use modeling_editor_types::OperationLooks;
+use modeling_editor_types::{MagnetOptions, OperationLooks};
 use spread::SpreadToggle;
 use symmetry::SymmetryToggle;
 
@@ -72,6 +72,6 @@ impl EditorPlugin for MeshOperationsEditor {
         registrar.action(symmetry::action());
         registrar.provide::<ToolbarParts>(Box::new(SymmetryToggle));
         registrar.action(auto_merge::action());
-        registrar.provide::<ToolbarParts>(Box::new(AutoMergeToggle));
+        registrar.provide::<MagnetOptions>(Box::new(AutoMergeOption));
     }
 }

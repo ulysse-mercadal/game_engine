@@ -3,8 +3,10 @@
 use crate::cursor::{CursorPlace, PlaceCursor};
 use crate::own_tool::OwnTool;
 use crate::state::Modeling;
-use editor_api::egui::{Color32, Modifiers, PointerButton, Response, Stroke, Ui, Vec2, vec2};
-use editor_api::ui_kit::is_pressed_on;
+use editor_api::egui::{
+    Color32, Modifiers, Painter, PointerButton, Pos2, Response, Shape, Stroke, Ui, vec2,
+};
+use editor_api::ui_kit::{is_pressed_on, view};
 use modeling_editor_types::Cursor;
 use scene_editor_types::ToolContext;
 
@@ -82,26 +84,39 @@ pub fn follow_mouse(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
 /// * `ui` - The view.
 /// * `ctx` - What the tool can read.
 pub fn draw(ui: &Ui, ctx: &mut ToolContext) {
-    const RADIUS: f32 = 8.0;
     let place = ctx.session.get_or_default::<Cursor>().0;
-    let Some(center) = ctx.projection.point(place) else {
-        return;
-    };
-    let painter = ui.painter_at(ctx.view.rect);
-    let strokes = [
-        Stroke::new(3.5, Color32::from_black_alpha(140)),
-        Stroke::new(1.5, Color32::WHITE),
-    ];
-    for stroke in strokes {
-        painter.circle_stroke(center, RADIUS, stroke);
-        for side in [
-            vec2(1.0, 0.0),
-            vec2(-1.0, 0.0),
-            vec2(0.0, 1.0),
-            vec2(0.0, -1.0),
-        ] {
-            let ends = [side * (RADIUS - 3.0), side * (RADIUS + 5.0)];
-            painter.line_segment(ends.map(|end: Vec2| center + end), stroke);
-        }
+    if let Some(center) = ctx.projection.point(place) {
+        mark(&ui.painter_at(ctx.view.rect), center);
     }
+}
+
+/// Draws the mark of the cursor: a diamond with another one in it.
+///
+/// # Arguments
+///
+/// * `painter` - Where to draw.
+/// * `center` - The middle of the mark.
+pub fn mark(painter: &Painter, center: Pos2) {
+    const RADIUS: f32 = 9.0;
+    const INSIDE: f32 = 3.0;
+    let corners = |radius: f32| {
+        let sides = [
+            vec2(0.0, -1.0),
+            vec2(1.0, 0.0),
+            vec2(0.0, 1.0),
+            vec2(-1.0, 0.0),
+        ];
+        sides.map(|side| center + side * radius).to_vec()
+    };
+    for stroke in [
+        Stroke::new(5.0, Color32::from_black_alpha(190)),
+        Stroke::new(2.0, Color32::WHITE),
+    ] {
+        painter.add(Shape::closed_line(corners(RADIUS), stroke));
+    }
+    painter.add(Shape::convex_polygon(
+        corners(INSIDE),
+        view::SELECTION,
+        Stroke::NONE,
+    ));
 }

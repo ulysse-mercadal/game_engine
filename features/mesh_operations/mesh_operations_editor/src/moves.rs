@@ -8,8 +8,8 @@ use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers, PointerButton};
 use editor_api::ui_kit::{Icon, KeyPart};
 use modeling_editor_types::{
-    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Switch, menus,
-    sections,
+    Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Switch, families,
+    menus, sections,
 };
 
 /// How to show these operations.
@@ -76,6 +76,7 @@ fn slide_edges() -> OperationLook {
         &sections::DEFORM,
         30,
     )
+    .in_family(&families::SLIDE)
     .taught_by(lessons::SLIDE_EDGES);
     let entry = OperationEntry::new("Slide the edges", &menus::EDGE)
         .held_as(tool)
@@ -98,6 +99,7 @@ fn slide_vertices() -> OperationLook {
         &sections::DEFORM,
         40,
     )
+    .in_family(&families::SLIDE)
     .taught_by(lessons::SLIDE_VERTICES);
     let entry = entry
         .shortcut(Modifiers::SHIFT, Key::V)
@@ -120,6 +122,7 @@ fn offset_loops() -> OperationLook {
         &sections::CUT,
         20,
     )
+    .in_family(&families::LOOP)
     .taught_by(lessons::OFFSET_LOOPS);
     let entry = OperationEntry::new("Cut on both sides", &menus::EDGE_CUT)
         .held_as(tool)
@@ -175,6 +178,7 @@ fn to_sphere() -> OperationLook {
         &sections::DEFORM,
         80,
     )
+    .in_family(&families::FORM)
     .taught_by(lessons::TO_SPHERE);
     let entry = deform("To a sphere").shortcut(keys, Key::S);
     with_spread(look).entry(
@@ -201,6 +205,7 @@ fn shear() -> OperationLook {
         &sections::DEFORM,
         70,
     )
+    .in_family(&families::FORM)
     .taught_by(lessons::SHEAR);
     let entry = deform("Shear")
         .given("view", Given::View)
@@ -221,6 +226,7 @@ fn push_pull() -> OperationLook {
         &sections::DEFORM,
         60,
     )
+    .in_family(&families::VOLUME)
     .taught_by(lessons::PUSH_PULL);
     with_spread(look).entry(
         deform("Push or pull")
@@ -238,6 +244,7 @@ fn randomize() -> OperationLook {
         &sections::DEFORM,
         20,
     )
+    .in_family(&families::SURFACE)
     .taught_by(lessons::RANDOMIZE);
     OperationLook::new("mesh.randomize")
         .field(length("distance", "Distance"))

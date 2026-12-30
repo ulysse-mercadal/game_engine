@@ -30,7 +30,7 @@ impl EditorPlugin for MaskEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let threshold = FieldLook::new("threshold", "Threshold");
-    ComponentLook::new(COMPONENT, Icon::Hidden)
+    ComponentLook::new(COMPONENT, Icon::ModifierMask)
         .named("Mask")
         .added_elsewhere()
         .field(group_field())

@@ -3,6 +3,7 @@
 mod actions;
 mod eraser;
 mod follow;
+mod lessons;
 mod marks;
 mod pen;
 

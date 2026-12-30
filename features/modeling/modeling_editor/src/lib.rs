@@ -33,10 +33,12 @@ mod objects;
 mod operation_handles;
 mod operations;
 mod outline;
+mod own_lessons;
 mod own_tool;
 mod pick;
 mod pivot;
 mod readout;
+mod see_through;
 mod state;
 mod targets;
 mod tool;
@@ -55,8 +57,8 @@ use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
 use modeling_editor_types::{
-    CheckLooks, MODELING, MenuActions, MenuHeads, MeshTools, ModifierBindings, ModifierLooks,
-    ModifierParts, OperationLooks,
+    CheckLooks, MODELING, MagnetOptions, MenuActions, MenuHeads, MeshTools, ModifierBindings,
+    ModifierLooks, ModifierParts, OperationLooks,
 };
 use modifiers_panel::ModifiersPanel;
 use render_api::Pipeline;
@@ -90,11 +92,13 @@ impl EditorPlugin for ModelingEditor {
         mesh_actions::register(registrar);
         modifier_actions::register(registrar);
         registrar.workspace(workspace());
-        registrar.workspace_panel(TOOLS, ToolsPanel);
+        let lessons = lesson::LessonCard::default();
+        registrar.workspace_panel(TOOLS, ToolsPanel::new(lessons.clone()));
         registrar.workspace_panel(TOOL, ToolPanel);
         registrar.workspace_panel(MODIFIERS, ModifiersPanel);
         registrar.extension_point::<OperationLooks>();
         registrar.extension_point::<CheckLooks>();
+        registrar.extension_point::<MagnetOptions>();
         registrar.extension_point::<MenuActions>();
         registrar.extension_point::<MenuHeads>();
         registrar.extension_point::<MeshTools>();
@@ -114,11 +118,12 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<ToolbarParts>(Box::new(pivot::PivotChoice));
         registrar.provide::<ToolbarParts>(Box::new(magnet::MagnetToggle));
         registrar.provide::<ViewButtons>(Box::new(lists::ActionLists));
+        registrar.provide::<ViewButtons>(Box::new(see_through::SeeThroughToggle));
         registrar.provide::<ViewDisplays>(Box::new(display::DisplayEntries));
         registrar.provide::<ViewDisplays>(Box::new(analysis::AnalysisEntry));
         registrar.provide::<ViewBoxes>(Box::new(last_operation::LastOperationBox));
         registrar.provide::<ViewBoxes>(Box::new(analysis::AnalysisBox));
-        registrar.provide::<ViewBoxes>(Box::new(lesson::LessonBox::default()));
+        registrar.provide::<ViewBoxes>(Box::new(lesson::LessonBox(lessons)));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
         registrar.provide::<ViewMarks>(Box::new(wires::WireMarks));

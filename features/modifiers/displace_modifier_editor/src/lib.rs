@@ -32,7 +32,7 @@ impl EditorPlugin for DisplaceEditor {
 
 /// How the settings are shown.
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Texture)
+    ComponentLook::new(COMPONENT, Icon::ModifierDisplace)
         .named("Displace")
         .added_elsewhere()
         .field(FieldLook::new("pattern", "Pattern").variants(&[

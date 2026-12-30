@@ -42,7 +42,7 @@ fn look() -> ComponentLook {
         ("Straight", "Straight lines"),
     ]);
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Cage)
+    ComponentLook::new(COMPONENT, Icon::ModifierLattice)
         .named("Soft cage")
         .added_elsewhere()
         .field(FieldLook::new("cage", "Cage"))

@@ -15,6 +15,25 @@ pub struct KeyHelp {
     pub effect: &'static str,
 }
 
+/// Draws the keys of something beside its name, as a single key. Draws nothing without any.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `keys` - What is written on it.
+pub fn key_cap(ui: &mut Ui, keys: &str) {
+    if keys.is_empty() {
+        return;
+    }
+    let font = semibold(11.0);
+    let width = (text_width(ui, keys, font.clone()).ceil() + 12.0).max(HEIGHT);
+    let (area, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, keys));
+    let theme = Theme::of(ui);
+    pill(ui, area, theme.button);
+    line_text(ui, area, keys, font, theme.text, Align2::CENTER_CENTER);
+}
+
 /// Something that the user presses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyPart {
@@ -39,7 +58,7 @@ enum Piece {
 
 impl KeyHelp {
     /// Where the effects start, from the left of the keys.
-    const EFFECT: f32 = 120.0;
+    const EFFECT: f32 = 96.0;
     const ROW: f32 = 22.0;
 
     /// Draws the keys, then what they do.
@@ -47,8 +66,7 @@ impl KeyHelp {
     /// # Arguments
     ///
     /// * `ui` - Where to draw.
-    /// * `room` - What is left free on the right.
-    pub fn show(&self, ui: &mut Ui, room: f32) {
+    pub fn show(&self, ui: &mut Ui) {
         let size = vec2(ui.available_width(), Self::ROW);
         let (area, response) = ui.allocate_exact_size(size, Sense::hover());
         let before = [None]
@@ -67,7 +85,7 @@ impl KeyHelp {
             left += piece.draw(ui, pos2(left, area.center().y)) + 4.0;
         }
         let start = (area.left() + Self::EFFECT).max(left + 4.0);
-        let place = area.with_min_x(start).with_max_x(area.right() - room);
+        let place = area.with_min_x(start);
         let color = Theme::of(ui).secondary;
         let font = FontId::proportional(12.0);
         line_text(ui, place, effect, font, color, Align2::LEFT_CENTER);

@@ -28,7 +28,7 @@ impl EditorPlugin for WeldEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Link)
+    ComponentLook::new(COMPONENT, Icon::ModifierWeld)
         .named("Weld")
         .added_elsewhere()
         .field(

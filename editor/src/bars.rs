@@ -186,7 +186,11 @@ impl Editor {
     ///
     /// * `ui` - The window.
     fn game_width(&self, ui: &Ui) -> f32 {
-        self.start_button().0.width(ui) + 2.0 * (TOOL_BUTTON.x + SPACING)
+        let others = match self.game_state() {
+            GameState::Stopped => 0.0,
+            _ => 2.0 * (TOOL_BUTTON.x + SPACING),
+        };
+        self.start_button().0.width(ui) + others
     }
 
     /// Starts and stops the game, in the middle of the toolbar, or further if what plugins add needs the room.
@@ -198,7 +202,6 @@ impl Editor {
     /// * `room` - Where the buttons can start and end.
     fn game_buttons(&mut self, ui: &mut Ui, area: Rect, room: [f32; 2]) {
         let state = self.game_state();
-        let is_stopped = state == GameState::Stopped;
         let (start, action) = self.start_button();
         let width = self.game_width(ui);
         let left = (area.center().x - width / 2.0).max(room[0]);
@@ -210,10 +213,16 @@ impl Editor {
             false => (Icon::Pause, tr("Pause")),
         };
         let start = start.show(&mut row).clicked().then_some(action);
-        let pause = tool_button(&mut row, icon, name, !is_stopped).on_hover_text(name);
+        if state == GameState::Stopped {
+            if let Some(choice) = start {
+                self.choose_from_toolbar(ui.ctx(), choice);
+            }
+            return;
+        }
+        let pause = tool_button(&mut row, icon, name, true).on_hover_text(name);
         let pause = pause.clicked().then_some(Choice::PauseGame(!is_paused));
         let name = tr("Next frame");
-        let step = tool_button(&mut row, Icon::NextFrame, name, !is_stopped);
+        let step = tool_button(&mut row, Icon::NextFrame, name, true);
         let step = step.on_hover_text(name).clicked();
         let choice = start.or(pause).or(step.then_some(Choice::StepGame));
         if let Some(choice) = choice {
@@ -247,7 +256,8 @@ impl Editor {
             scroll.show(&mut row, |row| {
                 let mut separated = f32::NEG_INFINITY;
                 for part in parts {
-                    if row.min_rect().right() > separated {
+                    let is_alone = part.call(|part| part.follows_others()) != Some(true);
+                    if is_alone && row.min_rect().right() > separated {
                         separator(row);
                         separated = row.min_rect().right();
                     }
@@ -285,7 +295,7 @@ fn row(ui: &mut Ui, area: Rect, side: Align) -> Ui {
 ///
 /// * `ui` - Where to draw it.
 fn separator(ui: &mut Ui) {
-    let (area, _) = ui.allocate_exact_size(vec2(17.0, 18.0), Sense::hover());
+    let (area, _) = ui.allocate_exact_size(vec2(13.0, 18.0), Sense::hover());
     let line = Rect::from_center_size(area.center(), vec2(1.0, 18.0));
     ui.painter().rect_filled(line, 0.0, Theme::of(ui).line);
 }

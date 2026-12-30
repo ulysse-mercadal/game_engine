@@ -20,3 +20,25 @@ pub const BUILD: Lesson = Lesson {
     ],
     ..Lesson::PLAIN
 };
+
+pub const SHAPE: Lesson = Lesson {
+    chosen: Lesson::NOTHING,
+    room: 0.0,
+    grab: Grab::Line {
+        places: &[[-0.5, -0.4, -0.5], [0.5, -0.4, 0.5], [0.5, 0.4, 0.5]],
+        is_dragged: true,
+    },
+    purpose: "Draws the base, then the height",
+    keys: &[
+        KeyHelp {
+            keys: &[KeyPart::Shift],
+            effect: "Equal sides",
+        },
+        KeyHelp {
+            keys: &[KeyPart::Command],
+            effect: "Goes by steps",
+        },
+        Lesson::CANCEL,
+    ],
+    ..Lesson::PLAIN
+};

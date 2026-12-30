@@ -31,7 +31,7 @@ impl EditorPlugin for SurfaceSmoothEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let strength = |name, label| FieldLook::new(name, label).at_least(0.0).decimals(2);
-    ComponentLook::new(COMPONENT, Icon::Sky)
+    ComponentLook::new(COMPONENT, Icon::ModifierSurfaceSmooth)
         .named("Smoothing without shrinking")
         .added_elsewhere()
         .field(strength("strength", "Strength"))

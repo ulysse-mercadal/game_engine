@@ -795,7 +795,7 @@ const BOX_MARGIN: f32 = 10.0;
 /// * `side` - The corner.
 fn width_of(side: BoxSide) -> f32 {
     match side {
-        BoxSide::Left => 264.0,
+        BoxSide::Left => 300.0,
         BoxSide::Right => 300.0,
     }
 }

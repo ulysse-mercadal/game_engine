@@ -38,7 +38,7 @@ fn look() -> ComponentLook {
         ("Multiply", "Multiply"),
     ];
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Sun)
+    ComponentLook::new(COMPONENT, Icon::ModifierNormalEdit)
         .named("Edit the normals")
         .added_elsewhere()
         .field(FieldLook::new("shape", "Light sees").variants(shapes))
