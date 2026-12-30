@@ -8,12 +8,15 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar
 use engine_api::ecs::{Component, Entity, World};
 use engine_api::{CommandError, SetComponent};
 use glam::{Affine3A, DVec3, Vec3};
-use modeling_editor_types::{Cursor, InSteps, ModifierBinding, OperationMenu, Steps, menus};
+use modeling_editor_types::{
+    Cursor, InSteps, ModifierBinding, OperationMenu, RightClick, Steps, menus,
+};
 use scene_types::Transform;
 use std::collections::HashSet;
 
-const MENU: OperationMenu =
-    OperationMenu::new("object_tools.origin", "Set the origin", 20).inside(&menus::OBJECT);
+const MENU: OperationMenu = OperationMenu::new("object_tools.origin", "Set the origin", 11)
+    .inside(&menus::OBJECT)
+    .at_right_click(RightClick::new(30));
 
 /// Adds the tool.
 ///

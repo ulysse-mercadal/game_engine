@@ -13,7 +13,7 @@ use modeling_editor_types::{
 /// How to show the operations that open or cut a surface.
 pub fn looks() -> Vec<OperationLook> {
     let path = vertex("Connect by a path").key(Key::J);
-    let intersect = OperationEntry::new("Cut where faces cross", &menus::FACE_MORE);
+    let intersect = OperationEntry::new("Cut where faces cross", &menus::FACE);
     let extend = MeshToolLook::new(
         "mesh_operations.rip_extend",
         "Extend",
@@ -29,7 +29,7 @@ pub fn looks() -> Vec<OperationLook> {
         OperationLook::new("mesh.rip_extend")
             .field(length("offset", "Distance"))
             .entry(
-                OperationEntry::new("Rip and extend", &menus::VERTEX_MORE)
+                OperationEntry::new("Rip and extend", &menus::VERTEX)
                     .shortcut(Modifiers::ALT, Key::D)
                     .held_as(extend)
                     .handle(MotionHandle::Move)
@@ -54,13 +54,12 @@ fn rip() -> OperationLook {
     let tool = MeshToolLook::new("mesh_operations.rip", "Rip", Icon::Rip, &sections::CUT, 50)
         .in_family(&families::RIP)
         .taught_by(lessons::RIP);
-    let fill =
-        OperationEntry::new("Rip and fill", &menus::VERTEX_MORE).shortcut(Modifiers::ALT, Key::V);
+    let fill = OperationEntry::new("Rip and fill", &menus::VERTEX).shortcut(Modifiers::ALT, Key::V);
     OperationLook::new("mesh.rip")
         .field(length("offset", "Distance"))
         .field(FieldLook::new("fills", "Fill the hole"))
         .entry(
-            OperationEntry::new("Rip", &menus::VERTEX_MORE)
+            OperationEntry::new("Rip", &menus::VERTEX)
                 .key(Key::V)
                 .held_as(tool)
                 .handle(MotionHandle::Move)
@@ -71,7 +70,7 @@ fn rip() -> OperationLook {
 }
 
 fn combine() -> OperationLook {
-    let entry = OperationEntry::new("Boolean operation", &menus::FACE_MORE);
+    let entry = OperationEntry::new("Boolean operation", &menus::FACE);
     let variants = &[
         ("Difference", "Difference"),
         ("Union", "Union"),

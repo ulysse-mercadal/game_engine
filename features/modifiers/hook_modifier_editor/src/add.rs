@@ -17,9 +17,9 @@ use scene_types::{Name, Transform};
 use serde_json::json;
 use std::sync::Arc;
 
-const HOOKS: OperationMenu = OperationMenu::new("modeling.hooks", "Hooks", 32)
+const HOOKS: OperationMenu = OperationMenu::new("modeling.hooks", "Hooks", 52)
     .opened_with(&[KeyboardShortcut::new(Modifiers::CTRL, Key::H)])
-    .inside(&menus::VERTEX_MORE);
+    .inside(&menus::VERTEX);
 
 const TO_NEW: &str = "Hook to a new object";
 const TO_SELECTED: &str = "Hook to the other selected object";

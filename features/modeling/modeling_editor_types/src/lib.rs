@@ -57,7 +57,7 @@ pub use operate::{
 };
 pub use operation::{
     Carried, Given, MotionHandle, OperationEntry, OperationLook, OperationLooks, OperationMenu,
-    Target, menus,
+    RightClick, Target, menus,
 };
 pub use pivot::{Pivot, active_place};
 pub use quiet::Quiet;

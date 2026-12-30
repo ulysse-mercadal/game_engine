@@ -20,6 +20,10 @@ impl ViewButton for SeeThroughToggle {
         Some(MODELING)
     }
 
+    fn is_for_sight(&self) -> bool {
+        true
+    }
+
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
         let state = ctx.session.get_or_default::<Modeling>();
         if state.edited(ctx.world, ctx.selection.main()).is_none() {

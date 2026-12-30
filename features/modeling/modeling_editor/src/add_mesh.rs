@@ -104,6 +104,7 @@ impl Adding<'_> {
         let choice = match line {
             Line::Operation(choice) => choice,
             Line::Action(action) => return Some(action.request),
+            Line::Object(_) => return None,
         };
         let settings = choice.settings(self.world, None).unwrap_or_default();
         Some(match self.edited {

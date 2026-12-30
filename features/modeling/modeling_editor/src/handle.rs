@@ -3,7 +3,7 @@
 use crate::edit_mode::start;
 use crate::keys::pressed_at;
 use crate::object_drag::{Kind, ObjectDrag};
-use crate::object_mode::{OBJECT_ENTRIES, ObjectAction};
+use crate::object_entries::{OBJECT_ENTRIES, ObjectAction};
 use crate::operations::{Choice, choices};
 use crate::state::{Edited, Modeling};
 use editor_api::egui::Ui;

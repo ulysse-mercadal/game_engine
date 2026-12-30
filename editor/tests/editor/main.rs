@@ -546,7 +546,9 @@ fn a_key_opens_the_ways_to_draw() {
         }
         press(&mut window, Modifiers::NONE, Key::Z);
         window.run_steps(2);
-        click(&mut window, label);
+        let line = window.get_all_by_label(label).last();
+        line.expect("the menu has it").click();
+        window.run_steps(3);
         assert_eq!(shown(&window), label);
     }
     no_message(&window);
@@ -632,9 +634,7 @@ fn moving_the_view_leaves_the_camera_of_the_game() {
         *world.get::<Transform>(find(world, "Camera")).unwrap()
     };
     let before = place(&window);
-    window
-        .get_by_role_and_label(Role::ComboBox, "Caméra")
-        .click();
+    window.get_by_role_and_label(Role::ComboBox, "Vue").click();
     window.run_steps(3);
     click(&mut window, "Caméra du jeu");
     window.hover_at(pos2(695.0, 397.0));
@@ -659,7 +659,7 @@ fn moving_the_view_leaves_the_camera_of_the_game() {
 ///
 /// * `window` - The window.
 fn camera(window: &Window) -> String {
-    let menu = window.get_by_role_and_label(Role::ComboBox, "Caméra");
+    let menu = window.get_by_role_and_label(Role::ComboBox, "Vue");
     menu.value().expect("the menu shows the camera")
 }
 
@@ -669,9 +669,7 @@ fn camera(window: &Window) -> String {
 ///
 /// * `window` - The window.
 fn look_from_the_front(window: &mut Window) {
-    window
-        .get_by_role_and_label(Role::ComboBox, "Caméra")
-        .click();
+    window.get_by_role_and_label(Role::ComboBox, "Vue").click();
     window.run_steps(3);
     click(window, "Face");
     assert_eq!(camera(window), "Face");

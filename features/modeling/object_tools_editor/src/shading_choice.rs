@@ -1,5 +1,6 @@
 //! The choice of how light goes over objects, at the top of the lists of the view, and the box with its settings.
 
+use crate::provide;
 use crate::shade::{FOLLOWS, MODIFIER, ShadeObjects, Shading, USUAL_ANGLE, modifier};
 use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::{Id, Ui};
@@ -7,7 +8,10 @@ use editor_api::ui_kit::{Block, Entry, Icon, Number, Property, number, tr};
 use editor_api::{EditorRegistrar, PanelContext, WorldView};
 use engine_api::Assets;
 use engine_api::ecs::{Entity, Resource};
-use modeling_editor_types::{LastOperation, MODELING, MenuHead, MenuHeads, OperationMenu, menus};
+use modeling_editor_types::{
+    LastOperation, MODELING, MenuAction, MenuHead, MenuHeads, OperationMenu, RightClick, WorkOn,
+    menus,
+};
 use scene_editor_types::{ViewBox, ViewBoxes};
 use std::sync::Arc;
 
@@ -20,6 +24,18 @@ pub fn register(registrar: &mut EditorRegistrar) {
     for menu in [&menus::OBJECT, &menus::MESH] {
         registrar.provide::<MenuHeads>(Box::new(ShadingChoice(menu)));
     }
+    let lines = CHOICES
+        .into_iter()
+        .zip(10..)
+        .map(|((label, shading), order)| {
+            let action = ShadeObjects {
+                shading,
+                ..ShadeObjects::default()
+            };
+            let line = MenuAction::out_of_menus(label, action).only_on(WorkOn::Objects);
+            line.at_right_click(RightClick::new(order))
+        });
+    provide(registrar, lines);
     registrar.provide::<ViewBoxes>(Box::new(ShadingBox));
 }
 

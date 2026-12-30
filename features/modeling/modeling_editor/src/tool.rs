@@ -10,12 +10,12 @@ use crate::handle::start_asked;
 use crate::held_tool::{Tool, use_tools};
 use crate::hint::{show_motion, show_target};
 use crate::keys::{self, is_pressed};
-use crate::lists::Asked;
 use crate::magnet::stops;
 use crate::mesh_actions::SetMode;
 use crate::next_motion::{self, start_next};
 use crate::object_drag::Kind;
-use crate::object_mode::{self, ObjectAction, change_objects, run_on_objects};
+use crate::object_entries::ObjectAction;
+use crate::object_mode::{self, change_objects, run_on_objects};
 use crate::objects;
 use crate::operation_handles::show_pulled;
 use crate::pick::Picker;
@@ -80,7 +80,9 @@ impl ViewTool for ModelingTool {
                 label,
             }));
         };
-        add(&[TOGGLE], "Edit the mesh");
+        if is_editing {
+            add(&[TOGGLE], "Edit the mesh");
+        }
         add(ADD.shortcuts, ADD.label);
         for tool in Tool::all(ctx.world, ctx.extensions, work_on) {
             add(&tool.look.shortcuts, tool.look.label);
@@ -218,7 +220,8 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         ui.request_repaint();
         return true;
     }
-    if let Some(main) = main.filter(|_| is_over && is_pressed(ui, &[TOGGLE])) {
+    let leaves = edited.is_some() && is_over && is_pressed(ui, &[TOGGLE]);
+    if let Some(main) = main.filter(|_| leaves) {
         toggle_editing(state, ctx.world, ctx.commands, main);
     }
     if ctx.view.contains_pointer() && is_pressed(ui, &[TOGGLE]) {
@@ -226,8 +229,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     }
     match state.edited(ctx.world, main) {
         Some(edited) => {
-            let chosen = asked.and_then(Asked::line);
-            edit(ui, ctx, state, &edited, is_over, chosen);
+            edit(ui, ctx, state, &edited, is_over, asked);
             true
         }
         None => {

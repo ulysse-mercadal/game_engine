@@ -9,7 +9,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar
 use engine_api::ecs::{Component, Entity};
 use engine_api::{Assets, CommandError, SetComponent};
 use mesh_tools_types::{Kept, Selection, parts, split};
-use modeling_editor_types::{InSteps, MenuAction, OperationMenu, Steps, WorkOn, menus};
+use modeling_editor_types::{InSteps, MenuAction, OperationMenu, RightClick, Steps, WorkOn, menus};
 use modeling_types::free_paths;
 use scene_types::Name;
 use std::collections::BTreeSet;
@@ -17,14 +17,15 @@ use std::collections::BTreeSet;
 const KEYS: &[KeyboardShortcut] = &[shortcut(Modifiers::NONE, Key::P)];
 /// For what is selected in a mesh.
 const IN_MESH: OperationMenu =
-    OperationMenu::new("object_tools.separate", "Separate into objects", 24)
+    OperationMenu::new("object_tools.separate", "Separate into objects", 32)
         .opened_with(KEYS)
-        .inside(&menus::MESH_MORE);
+        .inside(&menus::MESH)
+        .at_right_click(RightClick::new(84));
 /// For whole objects.
 const OF_OBJECT: OperationMenu =
-    OperationMenu::new("object_tools.separate_objects", "Separate into objects", 10)
+    OperationMenu::new("object_tools.separate_objects", "Separate into objects", 51)
         .opened_with(KEYS)
-        .inside(&menus::OBJECT_MORE);
+        .inside(&menus::OBJECT);
 
 /// Adds the tool.
 ///

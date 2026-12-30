@@ -514,7 +514,7 @@ fn faces_are_chosen_in_the_view_then_unfolded_from_there() {
 fn the_lists_of_the_mesh_are_there_too() {
     let mut window = open_mesh(squares());
     let is_there = |window: &Window| {
-        let button = window.query_by_role_and_label(Role::Button, "Sélection");
+        let button = window.query_by_role_and_label(Role::Button, "Objet");
         button.is_some()
     };
     assert!(is_there(&window));

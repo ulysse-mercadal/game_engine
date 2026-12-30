@@ -1,15 +1,15 @@
 use crate::drop::drop_in_view;
 use crate::marks::Marks;
-use crate::orbit::{Orbit, Side};
+use crate::orbit::Orbit;
 use crate::overlay::{self, Repair, Turn};
-use crate::picking::{bounds_of_all, hit, pick};
+use crate::picking::{all_drawn, hit, pick};
 use crate::tools::{self, Item};
-use editor_api::egui::scroll_area::ScrollBarVisibility;
+use crate::view_bar::FRAME_ALL;
 use editor_api::egui::{
-    Align, Align2, Area, Frame, Image, Key, Layout, Order, PointerButton, Pos2, Rect, Response,
-    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
+    Align2, Area, Frame, Image, Key, Order, PointerButton, Pos2, Rect, Response, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
-use editor_api::ui_kit::{Entry, Icon, Theme, menu, menu_at_pointer, menu_that_stays, size, tr};
+use editor_api::ui_kit::{Icon, Theme, size};
 use editor_api::{
     GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, WorldView, is_shortcut_pressed,
 };
@@ -18,79 +18,28 @@ use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{
     BoxSide, FOCUS, Projection, RENDER, ToolContext, ToolSettings, ToolView, ViewBar, ViewBox,
-    ViewBoxes, ViewButtons, ViewDisplays, ViewMode, ViewModeUse, ViewModes, ViewOverlays,
-    view_list,
+    ViewBoxes, ViewModes, ViewOverlays,
 };
 use scene_render_types::{Highlight, camera_viewpoint};
 use scene_types::Camera as SceneCamera;
 use std::collections::HashSet;
 
-/// The way to draw of the project.
-const PROJECT_MODE: &str = "Lit";
-
 /// The scene as it is drawn, seen from a free camera or from the one of the game.
 pub struct SceneView {
-    orbit: Orbit,
+    pub orbit: Orbit,
     scroll: Scroll,
-    uses_scene_camera: bool,
+    pub uses_scene_camera: bool,
     /// Label of the way to draw. `None` for the one of the project.
-    mode: Option<String>,
+    pub mode: Option<String>,
     /// Lines around the selected entities, and the axes.
-    shows_marks: bool,
+    pub shows_marks: bool,
     /// Labels of the overlays that the user showed or hid, unlike at first.
-    switched: HashSet<String>,
+    pub switched: HashSet<String>,
     under: Option<Under>,
     /// Where the row of lists scrolls, when it is too long for the view.
-    row: Option<Rect>,
+    pub row: Option<Rect>,
     /// Whether the drag that goes on is for the tool, whatever keys are pressed since.
     is_tool_dragged: bool,
-}
-
-/// A way to draw, in the list.
-#[derive(Clone, Copy)]
-struct ModeLine {
-    label: &'static str,
-    usage: ViewModeUse,
-}
-
-impl ModeLine {
-    const PROJECT: Self = Self {
-        label: PROJECT_MODE,
-        usage: ViewModeUse::Work,
-    };
-
-    /// The line of a way to draw that a plugin brings.
-    ///
-    /// # Arguments
-    ///
-    /// * `mode` - The way to draw.
-    fn of(mode: &ViewMode) -> Self {
-        Self {
-            label: mode.label,
-            usage: mode.usage,
-        }
-    }
-}
-
-/// What the user can choose to see the scene.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Camera {
-    Perspective,
-    /// Without perspective, from anywhere or from a side.
-    Plan(Option<Side>),
-    /// The one of the scene.
-    Game,
-}
-
-impl Camera {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Perspective => tr("Perspective"),
-            Self::Plan(None) => tr("Orthographic"),
-            Self::Plan(Some(side)) => side.label(),
-            Self::Game => tr("Camera of the game"),
-        }
-    }
 }
 
 /// What is under the mouse, and from where. It takes time to find.
@@ -283,10 +232,11 @@ impl SceneView {
             }
             self.orbit.zoom(scrolled.closer);
             let mut keys = FOCUS.into_iter();
-            let wants_focus = keys.any(|key| is_pressed(ui, ctx, tool, key));
-            let around = || bounds_of_all(ctx.world, ctx.extensions, ctx.selection.entities());
-            if let Some((center, radius)) = wants_focus.then(around).flatten() {
-                self.orbit.focus(center, radius);
+            if keys.any(|key| is_pressed(ui, ctx, tool, key)) {
+                self.frame(ctx, ctx.selection.entities());
+            }
+            if is_pressed(ui, ctx, tool, FRAME_ALL) {
+                self.frame(ctx, &all_drawn(ctx.world));
             }
         }
     }
@@ -328,192 +278,6 @@ impl SceneView {
             without: None,
         });
         request
-    }
-
-    /// The row of lists at the top left of the image. It scrolls when the view is narrow.
-    ///
-    /// The lists for what goes over the image and for what to do are only there when the game is
-    /// stopped, since nothing goes over the image during the game.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The view.
-    /// * `area` - Where the view is in the window.
-    /// * `ctx` - What the panel can read and change.
-    fn controls(&mut self, ui: &mut Ui, area: Rect, ctx: &mut PanelContext) {
-        const MARGIN: f32 = 10.0;
-        let space = vec2(area.width() - 2.0 * MARGIN - ViewBar::AXES, 28.0);
-        let place = Rect::from_min_size(area.min + vec2(MARGIN, MARGIN), space);
-        let layout = Layout::left_to_right(Align::Center);
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(place).layout(layout));
-        ui.style_mut().always_scroll_the_only_direction = true;
-        let row = ScrollArea::horizontal().scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
-        let row = row.show(&mut ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
-            self.mode_menu(ui, ctx);
-            self.camera_menu(ui);
-            if ctx.game == GameState::Stopped {
-                self.display_menu(ui, ctx);
-                plugin_buttons(ui, ctx);
-            }
-        });
-        let is_cut = row.content_size.x > row.inner_rect.width();
-        self.row = is_cut.then_some(row.inner_rect);
-    }
-
-    /// The list of the cameras: the free one, its sides and the one of the game.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - Where to draw it.
-    fn camera_menu(&mut self, ui: &mut Ui) {
-        let current = self.camera();
-        let button = view_list(ui, tr("Camera"), current.label());
-        menu(&button, |ui| {
-            self.camera_entries(ui, &[Camera::Perspective, Camera::Plan(None)]);
-            Entry::separator(ui);
-            self.camera_entries(ui, &Side::ALL.map(|side| Camera::Plan(Some(side))));
-            Entry::separator(ui);
-            self.camera_entries(ui, &[Camera::Game]);
-        });
-    }
-
-    /// Entries that go to a camera.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The list.
-    /// * `cameras` - The cameras.
-    fn camera_entries(&mut self, ui: &mut Ui, cameras: &[Camera]) {
-        let current = self.camera();
-        for camera in cameras {
-            let entry = Entry::new(camera.label()).checked(*camera == current);
-            if entry.show(ui).clicked() {
-                self.use_camera(*camera);
-            }
-        }
-    }
-
-    fn camera(&self) -> Camera {
-        match (self.uses_scene_camera, self.orbit.is_orthographic) {
-            (true, _) => Camera::Game,
-            (false, true) => Camera::Plan(self.orbit.side()),
-            (false, false) => Camera::Perspective,
-        }
-    }
-
-    /// Goes to a camera.
-    ///
-    /// # Arguments
-    ///
-    /// * `camera` - The camera.
-    fn use_camera(&mut self, camera: Camera) {
-        self.uses_scene_camera = camera == Camera::Game;
-        match camera {
-            Camera::Game => {}
-            Camera::Perspective => self.orbit.is_orthographic = false,
-            Camera::Plan(None) => self.orbit.is_orthographic = true,
-            Camera::Plan(Some(side)) => self.orbit.look_from(side),
-        }
-    }
-
-    /// The list of the ways to draw. It is absent when there is only one.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - Where to draw it.
-    /// * `ctx` - What the panel can read and change.
-    fn mode_menu(&mut self, ui: &mut Ui, ctx: &PanelContext) {
-        let modes = modes(ctx);
-        if modes.len() > 1 {
-            let button = view_list(ui, tr("Render"), tr(self.shown_mode(&modes)));
-            let button = button.on_hover_text(RENDER.symbol_or_name());
-            menu(&button, |ui| self.mode_lines(ui, &modes));
-        }
-    }
-
-    /// The same list under the mouse, for its key.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The view.
-    /// * `opens` - Whether to open it now.
-    /// * `ctx` - What the panel can read and change.
-    fn mode_menu_at_pointer(&mut self, ui: &Ui, opens: bool, ctx: &PanelContext) {
-        let modes = modes(ctx);
-        let opens = opens && modes.len() > 1;
-        let id = ui.scope_id().with("ways to draw");
-        menu_at_pointer(ui, id, opens, |ui| self.mode_lines(ui, &modes));
-    }
-
-    /// The label of the current way to draw.
-    ///
-    /// # Arguments
-    ///
-    /// * `modes` - All the ways to draw.
-    fn shown_mode(&self, modes: &[ModeLine]) -> &'static str {
-        let is_current = |mode: &&ModeLine| self.mode.as_deref() == Some(mode.label);
-        let shown = modes.iter().find(is_current);
-        shown.map_or(PROJECT_MODE, |mode| mode.label)
-    }
-
-    /// The ways to draw, with a line between each use.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The list.
-    /// * `modes` - All the ways to draw.
-    fn mode_lines(&mut self, ui: &mut Ui, modes: &[ModeLine]) {
-        let shown = self.shown_mode(modes);
-        self.mode_entries(ui, modes, ViewModeUse::Work, shown);
-        Entry::separator(ui);
-        self.mode_entries(ui, modes, ViewModeUse::Check, shown);
-    }
-
-    /// The ways to draw for the same use.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The list.
-    /// * `modes` - All the ways to draw.
-    /// * `usage` - The use.
-    /// * `shown` - The label of the current one.
-    fn mode_entries(&mut self, ui: &mut Ui, modes: &[ModeLine], usage: ViewModeUse, shown: &str) {
-        for mode in modes.iter().filter(|mode| mode.usage == usage) {
-            let entry = Entry::new(tr(mode.label));
-            if entry.checked(mode.label == shown).show(ui).clicked() {
-                self.mode = (mode.label != PROJECT_MODE).then(|| mode.label.to_owned());
-            }
-        }
-    }
-
-    /// The list of what goes over the image. Several overlays with the same name have a single
-    /// entry.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - Where to draw it.
-    /// * `ctx` - What the panel can read and change.
-    fn display_menu(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let button = view_list(ui, tr("Display"), "");
-        menu_that_stays(&button, |ui| {
-            let overlays = ctx.extensions.get::<ViewOverlays>();
-            let overlays = overlays.filter_map(|it| it.call(|it| (it.label, it.is_shown_at_first)));
-            let mut seen = HashSet::new();
-            for (label, at_first) in overlays.filter(|(label, _)| seen.insert(*label)) {
-                let is_shown = at_first != self.switched.contains(label);
-                let is_clicked = Entry::new(tr(label)).toggle(is_shown).show(ui).clicked();
-                if is_clicked && !self.switched.remove(label) {
-                    self.switched.insert(label.to_owned());
-                }
-            }
-            let marks = Entry::new(tr("Gizmos")).toggle(self.shows_marks);
-            self.shows_marks ^= marks.show(ui).clicked();
-            let displays = ctx.extensions.get::<ViewDisplays>();
-            for entries in in_order(ctx, displays, |it| (it.workspace(), it.order())) {
-                entries.call(|entries| entries.ui(ui, ctx));
-            }
-        });
     }
 
     /// Lets the tool work, then shows what is selected and what is under the mouse. Also
@@ -706,26 +470,6 @@ fn use_tool(
     is_taken.unwrap_or(false)
 }
 
-/// The buttons that plugins put over the view.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw them.
-/// * `ctx` - What they can read and change.
-fn plugin_buttons(ui: &mut Ui, ctx: &mut PanelContext) {
-    let buttons = ctx.extensions.get::<ViewButtons>();
-    let buttons = in_order(ctx, buttons, |it| (it.workspace(), it.order()));
-    if !buttons.is_empty() {
-        let (area, _) = ui.allocate_exact_size(vec2(5.0, 18.0), Sense::hover());
-        let ink = Theme::of(ui).secondary.gamma_multiply(0.5);
-        ui.painter()
-            .vline(area.center().x, area.y_range(), (1.0, ink));
-    }
-    for button in buttons {
-        button.call(|button| button.ui(ui, ctx));
-    }
-}
-
 /// What plugins bring for the current workspace, from the smallest order.
 ///
 /// # Arguments
@@ -733,7 +477,7 @@ fn plugin_buttons(ui: &mut Ui, ctx: &mut PanelContext) {
 /// * `ctx` - Where the workspace is.
 /// * `items` - What they bring for all the workspaces.
 /// * `place` - The only workspace that has an item, and its order.
-fn in_order<'a, T: ?Sized>(
+pub fn in_order<'a, T: ?Sized>(
     ctx: &PanelContext,
     items: impl Iterator<Item = Extension<'a, T>>,
     place: impl Fn(&T) -> (Option<&str>, i32),
@@ -886,17 +630,6 @@ fn is_pressed(ui: &Ui, ctx: &PanelContext, tool: Option<&Item>, key: Key) -> boo
         extensions: ctx.extensions,
     };
     is_shortcut_pressed(ui, key) && !tool.is_some_and(|tool| tools::reads(tool, &view, key))
-}
-
-/// Every way to draw, with the one of the project.
-///
-/// # Arguments
-///
-/// * `ctx` - What the panel can read.
-fn modes(ctx: &PanelContext) -> Vec<ModeLine> {
-    let modes = ctx.extensions.get::<ViewModes>();
-    let modes = modes.filter_map(|mode| mode.call(ModeLine::of));
-    modes.chain([ModeLine::PROJECT]).collect()
 }
 
 /// Gives the mouse and the keys to the game, while it runs.

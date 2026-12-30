@@ -31,7 +31,7 @@ fn convex_hull() -> OperationLook {
     OperationLook::new("mesh.convex_hull")
         .field(FieldLook::new("removes_inside", "Remove what is inside"))
         .field(FieldLook::new("joins_flat", "Join the flat faces"))
-        .entry(OperationEntry::new("Convex hull", &menus::MESH_MORE))
+        .entry(OperationEntry::new("Convex hull", &menus::MESH))
 }
 
 fn symmetrize() -> OperationLook {
@@ -72,10 +72,7 @@ fn even_detail() -> OperationLook {
         .field(length("longest", "Longest edge").at_least(0.001))
         .field(FieldLook::new("cuts", "Cut"))
         .field(FieldLook::new("merges", "Merge"))
-        .entry(OperationEntry::new(
-            "Same detail everywhere",
-            &menus::MESH_MORE,
-        ))
+        .entry(OperationEntry::new("Same detail everywhere", &menus::MESH))
 }
 
 fn snap_to_symmetry() -> OperationLook {
@@ -116,10 +113,7 @@ fn set_attribute() -> OperationLook {
         .field(what())
         .field(FieldLook::new("name", "Name"))
         .field(FieldLook::new("value", "Value").variants(kinds));
-    for_each(
-        look,
-        &OperationEntry::new("Set an attribute", &menus::MESH_MORE),
-    )
+    for_each(look, &OperationEntry::new("Set an attribute", &menus::MESH))
 }
 
 fn sort() -> OperationLook {

@@ -28,7 +28,7 @@ fn extrude_repeat() -> OperationLook {
 
 fn spin() -> OperationLook {
     let angle = FieldLook::new("angle", "Angle").kind(FieldKind::Angle);
-    let entry = OperationEntry::new("Make a screw", &menus::EDGE_CUT);
+    let entry = OperationEntry::new("Make a screw", &menus::EDGE);
     OperationLook::new("mesh.spin")
         .field(steps())
         .field(FieldLook::new("copies", "Copies"))

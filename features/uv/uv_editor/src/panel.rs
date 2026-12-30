@@ -2,7 +2,6 @@ use crate::actions::{EditUvs, SelectUvs};
 use crate::changes::{ChangeLook, EDIT, SELECT};
 use crate::draw::draw;
 use crate::gesture::{Gesture, MOTIONS};
-use crate::looks::MENU;
 use crate::motion::MotionKind;
 use crate::operations::{self, Running};
 use crate::shape::{Edited, Shape};
@@ -15,7 +14,7 @@ use editor_api::{GameState, Level, Panel, PanelContext};
 use engine_api::Assets;
 use glam::UVec2;
 use material_editor_types::{ImagePlace, ImageView};
-use modeling_editor_types::{KeptSettings, ReadyOperation};
+use modeling_editor_types::{KeptSettings, ReadyOperation, menus};
 use scene_types::Image;
 use std::sync::Arc;
 use uv_types::Element;
@@ -308,14 +307,14 @@ impl UvPanel {
     ) {
         let is_hovered = ui.rect_contains_pointer(ui.clip_rect());
         let is_enabled = is_enabled && self.running.is_none();
-        let button = Button::new(tr(MENU.label)).show(ui);
-        let mut keys = MENU.shortcuts.iter();
+        let button = Button::new(tr(menus::UV.label)).show(ui);
+        let mut keys = menus::UV.shortcuts.iter();
         if is_hovered && keys.any(|it| is_pressed(ui, it.modifiers, it.logical_key)) {
             Popup::open_id(ui.ctx(), Popup::default_response_id(&button));
         }
         let mut chosen = None;
         menu(&button, |ui| {
-            for (look, entry) in operations::entries(ctx.world, ctx.extensions, &MENU) {
+            for (look, entry) in operations::entries(ctx.world, ctx.extensions, &menus::UV) {
                 let line = Entry::new(tr(entry.label)).enabled(is_enabled);
                 if line.show(ui).clicked() {
                     chosen = Some((look, entry));
