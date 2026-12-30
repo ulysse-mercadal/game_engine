@@ -29,6 +29,7 @@ mod modifiers_panel;
 mod motion;
 mod next_motion;
 mod object_drag;
+mod object_entries;
 mod object_mode;
 mod objects;
 mod operation_handles;
@@ -71,6 +72,10 @@ use tool::ModelingTool;
 use tool_panel::ToolPanel;
 use toolbar::EditModes;
 use tools_panel::ToolsPanel;
+
+/// The settings are under the objects of the scene, which leave them most of the column.
+const SETTINGS: Place = Place::Below("scene.hierarchy");
+const SETTINGS_SHARE: f32 = 0.65;
 
 const TOOLS: &str = "modeling.tools";
 const TOOL: &str = "modeling.tool";
@@ -143,10 +148,10 @@ fn workspace() -> Workspace {
         .with_common_actions()
         .panel("scene.viewport", Place::Center)
         .panel(TOOLS, Place::Left)
-        .panel("scene.hierarchy", Place::Left)
-        .panel(TOOL, Place::Right)
-        .panel(MODIFIERS, Place::Right)
-        .panel("inspector.entity", Place::Right)
+        .panel("scene.hierarchy", Place::Right)
+        .split_panel(TOOL, SETTINGS, SETTINGS_SHARE)
+        .panel("inspector.entity", SETTINGS)
+        .panel(MODIFIERS, SETTINGS)
 }
 
 /// The vertices, the edges and the faces of the mesh that the user edits.

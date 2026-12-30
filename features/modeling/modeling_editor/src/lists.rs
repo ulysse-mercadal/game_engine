@@ -1,36 +1,14 @@
 //! The lists of what the user can do, in the row over the view.
 
 use crate::display::{LessonBeside, read_kept_lessons};
-use crate::keys;
 use crate::menus::{Line, entries, menus_of};
-use crate::object_mode::{OBJECT_ENTRIES, ObjectAction, ObjectEntry};
 use crate::state::Modeling;
 use edit_mesh_types::Domain;
 use editor_api::PanelContext;
 use editor_api::egui::Ui;
 use editor_api::ui_kit::{Entry, is_flyout_open, menu, tr};
-use modeling_editor_types::{MODELING, MenuHeads, OperationMenu, WorkOn, menus};
+use modeling_editor_types::{MODELING, MenuHeads, OperationMenu, menus};
 use scene_editor_types::{ViewButton, action_list};
-
-/// What the user clicked in a list. The tool of the workspace does it in the next frame.
-pub enum Asked {
-    Line(Line),
-    /// What to do to the selected objects, and what the user reads for it.
-    Object(ObjectAction, &'static str),
-}
-
-impl Asked {
-    /// The line of a menu. `None` for something else.
-    pub fn line(self) -> Option<Line> {
-        match self {
-            Self::Line(line) => Some(line),
-            Self::Object(..) => None,
-        }
-    }
-}
-
-/// The menus of the elements, for the ones that the user selects.
-const ELEMENTS: [&OperationMenu; 3] = [&menus::VERTEX, &menus::EDGE, &menus::FACE];
 
 /// The lists for the mesh that the user edits, or for the objects.
 pub struct ActionLists;
@@ -58,90 +36,41 @@ impl ViewButton for ActionLists {
     }
 }
 
-/// The lists for a mesh: what to select, what to do to the selected elements, and the rest.
+/// The lists for a mesh. Those of the elements that the user does not select stay, for the row not to move.
 ///
 /// # Arguments
 ///
 /// * `ui` - The row.
 /// * `ctx` - What the lists can read and change.
 /// * `selects` - The kind of the elements that the user selects.
-fn mesh_lists(ui: &mut Ui, ctx: &mut PanelContext, selects: Domain) -> Option<Asked> {
+fn mesh_lists(ui: &mut Ui, ctx: &mut PanelContext, selects: Domain) -> Option<Line> {
     let mut lines = Line::of_mesh(ctx.world, ctx.extensions, selects);
     lines.retain(|line| !line.is_in(&menus::ADD));
-    let own = elements_menu(selects);
-    let mut asked = list(ui, ctx, &menus::SELECT, |ui| {
-        entries(ui, &lines, menus::SELECT.id).map(Asked::Line)
-    });
-    let of_elements = list(ui, ctx, own, |ui| {
-        let mut chosen = entries(ui, &lines, own.id);
-        Entry::separator(ui);
-        for other in ELEMENTS.iter().filter(|menu| menu.id != own.id) {
-            Entry::new(tr(other.label)).show_menu(ui, |ui| {
-                chosen = entries(ui, &lines, other.id).or(chosen.take());
-            });
-        }
-        chosen.map(Asked::Line)
-    });
-    asked = asked.or(of_elements);
-    let known = [&menus::SELECT, &menus::OBJECT].into_iter().chain(ELEMENTS);
-    let known: Vec<_> = known.map(|menu| menu.id).collect();
-    for other in lists_of(&lines, &known) {
-        let chosen = list(ui, ctx, other, |ui| {
-            entries(ui, &lines, other.id).map(Asked::Line)
-        });
-        asked = asked.or(chosen);
-    }
-    asked
+    lists_of(ui, ctx, &lines)
 }
 
-/// The lists for objects: what to do to the selected ones, then the rest.
+/// The lists for objects.
 ///
 /// # Arguments
 ///
 /// * `ui` - The row.
 /// * `ctx` - What the lists can read and change.
-fn object_lists(ui: &mut Ui, ctx: &mut PanelContext) -> Option<Asked> {
-    let mut lines = Line::all(Vec::new(), ctx.extensions, WorkOn::Objects);
-    lines.retain(|line| !line.is_in(&menus::ADD));
-    let mut asked = None;
-    if !ctx.selection.entities().is_empty() {
-        asked = list(ui, ctx, &menus::OBJECT, |ui| {
-            let own = object_entries(ui);
-            own.or(entries(ui, &lines, menus::OBJECT.id).map(Asked::Line))
-        });
-    }
-    let align = OperationMenu {
-        label: "Align",
-        ..menus::ALIGN
-    };
-    let aligned = list(ui, ctx, &align, |ui| {
-        entries(ui, &lines, align.id).map(Asked::Line)
-    });
-    asked = asked.or(aligned);
-    for other in lists_of(&lines, &[menus::OBJECT.id, menus::MESH.id]) {
-        let chosen = list(ui, ctx, other, |ui| {
-            entries(ui, &lines, other.id).map(Asked::Line)
-        });
-        asked = asked.or(chosen);
-    }
-    asked
+fn object_lists(ui: &mut Ui, ctx: &mut PanelContext) -> Option<Line> {
+    lists_of(ui, ctx, &Line::of_objects(ctx.extensions))
 }
 
-/// What the user can do to objects in every workspace, except what the tools beside the view and the
-/// menu "Edit" of the window do.
+/// A list for each menu that is not in another one.
 ///
 /// # Arguments
 ///
-/// * `ui` - The list.
-fn object_entries(ui: &mut Ui) -> Option<Asked> {
+/// * `ui` - The row.
+/// * `ctx` - What the lists can read and change.
+/// * `lines` - What is in the menus.
+fn lists_of(ui: &mut Ui, ctx: &mut PanelContext, lines: &[Line]) -> Option<Line> {
     let mut asked = None;
-    let is_listed = |entry: &&ObjectEntry| matches!(entry.action, ObjectAction::DuplicateLinked);
-    for entry in OBJECT_ENTRIES.iter().filter(is_listed) {
-        let line = Entry::new(tr(entry.label)).icon(entry.icon);
-        let line = line.shortcut(keys::name(ui, entry.shortcuts));
-        if line.show(ui).clicked() {
-            asked = Some(Asked::Object(entry.action, entry.label));
-        }
+    for shown in menus_of(lines).into_iter().filter(|it| it.inside.is_none()) {
+        let chosen = list(ui, ctx, shown, |ui| entries(ui, lines, shown.id));
+        asked = asked.or(chosen);
     }
     asked
 }
@@ -158,8 +87,8 @@ fn list(
     ui: &mut Ui,
     ctx: &mut PanelContext,
     shown: &OperationMenu,
-    lines: impl FnOnce(&mut Ui) -> Option<Asked>,
-) -> Option<Asked> {
+    lines: impl FnOnce(&mut Ui) -> Option<Line>,
+) -> Option<Line> {
     let mut asked = None;
     menu(&action_list(ui, tr(shown.label)), |ui| {
         for head in ctx.extensions.get::<MenuHeads>() {
@@ -173,29 +102,4 @@ fn list(
         asked = lines(ui);
     });
     asked
-}
-
-/// The menus that no other one has, except those that are already there.
-///
-/// # Arguments
-///
-/// * `lines` - What is in the menus.
-/// * `known` - The ids of those that are there.
-fn lists_of(lines: &[Line], known: &[&str]) -> Vec<&'static OperationMenu> {
-    let mut menus = menus_of(lines);
-    menus.retain(|menu| menu.inside.is_none() && !known.contains(&menu.id));
-    menus
-}
-
-/// The menu of what the user selects, which is also the one of the right button of the mouse.
-///
-/// # Arguments
-///
-/// * `selects` - The kind of the elements that they select.
-pub fn elements_menu(selects: Domain) -> &'static OperationMenu {
-    match selects {
-        Domain::Vertex => &menus::VERTEX,
-        Domain::Edge => &menus::EDGE,
-        Domain::Face | Domain::Corner => &menus::FACE,
-    }
 }

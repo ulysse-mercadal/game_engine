@@ -12,6 +12,7 @@ mod groups;
 mod kept;
 mod lessons;
 mod marks;
+mod menu_places;
 mod moves;
 mod normals;
 mod open;
@@ -42,7 +43,7 @@ impl EditorPlugin for MeshOperationsEditor {
             .depends_on("mesh_operations")
     }
 
-    /// Operations are in the menus in the order of these lists.
+    /// Operations that have no place of their own are in the menus in the order of these lists.
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         let looks = [
@@ -64,6 +65,7 @@ impl EditorPlugin for MeshOperationsEditor {
             whole::looks(),
         ];
         for look in looks.into_iter().flatten() {
+            let look = menu_places::put_in_menus(look);
             registrar.provide::<OperationLooks>(Box::new(look));
         }
         normals::register(registrar);

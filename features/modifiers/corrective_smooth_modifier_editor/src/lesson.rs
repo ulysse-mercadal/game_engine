@@ -27,7 +27,9 @@ fn sample(part: f32) -> Sample {
 ///
 /// # Arguments
 ///
-/// * `place` - The place.
+/// * `x` - How far to the right the place is.
+/// * `y` - How high it is.
+/// * `z` - How far to the front it is.
 fn bent([x, y, z]: [f32; 3]) -> [f32; 3] {
     const LENGTH: f32 = 1.4;
     let turn = (y / LENGTH + 0.5) * 1.3;

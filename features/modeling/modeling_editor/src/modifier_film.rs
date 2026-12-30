@@ -97,7 +97,8 @@ pub fn show_beside(
 /// * `ctx` - What the panel can read and change.
 /// * `cards` - Draws the pictures.
 /// * `area` - Where to draw.
-/// * `example` - The component of the modifier, and its example.
+/// * `component` - The component of the modifier.
+/// * `lesson` - Its example.
 fn play(
     ui: &Ui,
     ctx: &mut PanelContext,

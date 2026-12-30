@@ -64,7 +64,8 @@ pub(super) fn ui(
     }
 }
 
-/// Draws the tabs of a stack. Those that do not fit are in a menu.
+/// Draws the tabs of a stack. Those that do not fit are in a menu. The menu of the panel leaves its
+/// place to the last tab if this is all that it needs: a tab can be closed without the menu.
 ///
 /// # Arguments
 ///
@@ -80,7 +81,12 @@ fn show_bar(ui: &mut Ui, bar: Rect, stack: &mut Stack, contents: &Contents, chan
         .map(|panel| tab(panel, contents))
         .collect();
     let widths: Vec<_> = tabs.iter().map(|tab| width(ui, tab)).collect();
-    let room = bar.width() - MARGIN - BUTTON_SPACE;
+    let whole = bar.width() - 2.0 * MARGIN;
+    let is_tight = total(&widths) > bar.width() - MARGIN - BUTTON_SPACE && total(&widths) <= whole;
+    let room = match is_tight {
+        true => whole,
+        false => bar.width() - MARGIN - BUTTON_SPACE,
+    };
     let visible = visible(&widths, stack.active, room);
     let mut left = bar.left() + MARGIN;
     let mut activated = None;
@@ -100,7 +106,9 @@ fn show_bar(ui: &mut Ui, bar: Rect, stack: &mut Stack, contents: &Contents, chan
         let hidden: Vec<_> = hidden.map(|index| (index, &tabs[index])).collect();
         activated = activated.or(show_more(ui, area, &hidden));
     }
-    options(ui, bar, stack, &tabs, changes);
+    if !is_tight {
+        options(ui, bar, stack, &tabs, changes);
+    }
     stack.active = activated.unwrap_or(stack.active);
 }
 
@@ -120,6 +128,16 @@ fn tab(panel: &str, contents: &Contents) -> Tab {
     })
 }
 
+/// The width that all the tabs need, with what is between them.
+///
+/// # Arguments
+///
+/// * `widths` - The width of each tab.
+fn total(widths: &[f32]) -> f32 {
+    let gaps = 2.0 * widths.len().saturating_sub(1) as f32;
+    widths.iter().sum::<f32>() + gaps
+}
+
 /// Which tabs fit. The active one always does.
 ///
 /// # Arguments
@@ -128,8 +146,7 @@ fn tab(panel: &str, contents: &Contents) -> Tab {
 /// * `active` - The position of the active one.
 /// * `room` - The width that they have together.
 fn visible(widths: &[f32], active: usize, room: f32) -> Vec<usize> {
-    let gaps = 2.0 * widths.len().saturating_sub(1) as f32;
-    if widths.iter().sum::<f32>() + gaps <= room {
+    if total(widths) <= room {
         return (0..widths.len()).collect();
     }
     let mut left = room - MORE_SPACE - widths.get(active).copied().unwrap_or_default();

@@ -11,9 +11,9 @@ use editor_api::ui_kit::{
 use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
 use engine_api::ecs::{ChildOf, Entity, SceneNumber};
 use scene_editor_types::{
-    ActivateObjects, AddObject, Align as AlignObjects, Axis, DeleteObjects, DuplicateObjects,
-    MakeGroup, MoveObjects, RenameObject, ShowObjects, ancestors, is_any_active, is_any_visible,
-    is_hidden, parent_of,
+    ActivateObjects, AddObject, Align as AlignObjects, AskedName, Axis, DeleteObjects,
+    DuplicateObjects, MakeGroup, MoveObjects, RenameObject, ShowObjects, ancestors, is_any_active,
+    is_any_visible, is_hidden, parent_of,
 };
 use scene_types::{Hidden, Name};
 use std::collections::HashSet;
@@ -70,7 +70,8 @@ impl Panel for Hierarchy {
             self.renamed = None;
         }
         let wants_rename = ui.ui_contains_pointer() && is_shortcut_pressed(ui, Key::F2);
-        if let Some(entity) = selected.filter(|_| wants_rename) {
+        let asked = ctx.session.get_or_default::<AskedName>().0.take();
+        if let Some(entity) = asked.or(selected.filter(|_| wants_rename)) {
             open_parents(ui, ctx.world, entity);
             self.renamed = Some(entity);
         }

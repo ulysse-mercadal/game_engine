@@ -1,5 +1,6 @@
 //! Meshes made in the workspace "Modeling".
 
+use crate::choose;
 use crate::scenes::Copy;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Topology};
@@ -116,6 +117,18 @@ fn choose_above(window: &mut Window, button: &str, role: Role, choice: &str) {
     window.run_steps(3);
     window.key_press(Key::Escape);
     window.run_steps(3);
+}
+
+/// A line of a list. The hierarchy, at the right of the window, can have an object with the same name.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the user reads.
+fn beside_the_hierarchy<'a>(window: &'a Window, name: &'a str) -> Node<'a> {
+    let mut lines = window.get_all_by_role_and_label(Role::Button, name);
+    let line = lines.find(|line| line.rect().right() < 1120.0);
+    line.expect("the list has the line")
 }
 
 /// Hides the example of the tool that is held, which is over the view.
@@ -824,16 +837,18 @@ fn objects_are_deleted_from_the_hierarchy_too() {
 fn the_lists_scroll_in_a_narrow_view() {
     let mut window = edit_cube();
     let place = |window: &Window, name| window.get_by_role_and_label(Role::Button, name).rect();
-    let [first, last] = ["Sélection", "Maillage"].map(|name| place(&window, name));
+    let [first, last] = ["Sélection", "UV"].map(|name| place(&window, name));
     assert_eq!(first.top(), last.top());
     window.set_size(vec2(960.0, 900.0));
     window.run_steps(3);
     let axes = place(&window, "Tourner la vue");
-    let render = window.get_by_role_and_label(Role::ComboBox, "Rendu").rect();
-    let before = place(&window, "Maillage");
-    assert_eq!(render.top(), before.top());
-    assert!(before.right() > axes.left(), "{before} {axes}");
-    window.hover_at(render.center());
+    let views = window.get_by_role_and_label(Role::ComboBox, "Vue").rect();
+    let sight = window.get_by_role_and_label(Role::ComboBox, "Rendu").rect();
+    assert!(sight.right() <= axes.left(), "{sight} {axes}");
+    let before = place(&window, "UV");
+    assert_eq!(views.top(), before.top());
+    assert!(before.right() > sight.left(), "{before} {sight}");
+    window.hover_at(views.center());
     window.event(Event::MouseWheel {
         unit: MouseWheelUnit::Point,
         delta: vec2(0.0, -400.0),
@@ -842,8 +857,8 @@ fn the_lists_scroll_in_a_narrow_view() {
         modifiers: Modifiers::NONE,
     });
     window.run_steps(20);
-    let after = place(&window, "Maillage");
-    assert!(after.right() <= axes.left(), "{after} {axes}");
+    let after = place(&window, "UV");
+    assert!(after.right() <= sight.left(), "{after} {sight}");
     no_message(&window);
 }
 
@@ -962,11 +977,7 @@ fn an_axis_changes_alone_for_several_mirrors() {
     });
     window.state_mut().selection().select_all(mirrors);
     window.run_steps(3);
-    window.get_by_label_contains("autres onglets").click();
-    window.run_steps(3);
-    let tab = window.query_by_label("Propriétés");
-    tab.expect("the panel is in the menu").click();
-    window.run_steps(3);
+    open_tab(&mut window, "Propriétés");
     let axes = |window: &Window| {
         let world = window.state().world();
         mirrors.map(|mirror| {
@@ -1432,9 +1443,7 @@ fn area_in_outlines(window: &mut Window, objects: &[Entity]) -> f32 {
         .select_all(objects.iter().copied());
     window.run_steps(1);
     let before = mesh(window);
-    click(window, "Faces");
-    click(window, "Arêtes");
-    click(window, "Couper et tourner");
+    click(window, "Maillage");
     click(window, "Couper le long du contour des autres objets");
     let after = mesh(window);
     let inside: Vec<_> = Selection::of(&after).elements(Domain::Face).collect();
@@ -1592,9 +1601,7 @@ fn choose_with_the_mouse(window: &mut Window, name: &str) {
     let shapes = shapes.last().expect("the tool has settings");
     shapes.click();
     window.run_steps(3);
-    let shape = window.get_all_by_role_and_label(Role::Button, name);
-    let shape = shape.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
-    shape.expect("the list has the shape").click();
+    beside_the_hierarchy(window, name).click();
     window.run_steps(3);
 }
 
@@ -2641,20 +2648,14 @@ fn what_is_wrong_in_a_mesh_is_found_again_when_it_changes() {
     assert!(window.query_by_label("Rien n'a été trouvé.").is_none());
 }
 
-/// The list of the mesh fits on a screen, and does not repeat the tools beside the view.
+/// The longest list fits on a screen.
 #[test]
-fn the_list_of_the_mesh_is_short() {
+fn the_list_of_the_mesh_fits_on_a_screen() {
     let mut window = edit_cube();
     click(&mut window, "Maillage");
     let line = |name| window.get_by_role_and_label(Role::Button, name).rect();
-    let height = line("Autres outils").bottom() - line("Faces planes").top();
-    assert!(height < 360.0, "{height}");
-    for tool in ["Déplacer", "Tourner"] {
-        assert_eq!(window.query_all_by_label(tool).count(), 1, "{tool}");
-    }
-    for tool in ["Lisser", "Couteau", "Déchirer"] {
-        assert!(!is_shown(&window, tool), "{tool}");
-    }
+    assert!(line("Supprimer").bottom() < 850.0);
+    no_message(&window);
 }
 
 /// The list shows how light goes over the mesh now, and changes it.
@@ -2664,7 +2665,7 @@ fn the_shading_is_chosen_in_the_list_of_the_mesh() {
     let choices = ["Faces planes", "Lisser selon l'angle", "Lisser partout"];
     let chosen = |window: &Window| {
         choices.map(|name| {
-            let line = window.get_by_role_and_label(Role::Button, name);
+            let line = beside_the_hierarchy(window, name);
             line.accesskit_node().toggled() == Some(Toggled::True)
         })
     };
@@ -2725,9 +2726,7 @@ fn cuts_are_chosen_after_a_subdivision() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::NONE, Key::A);
     open_tab(&mut window, "Modificateurs");
-    click(&mut window, "Sommets");
-    click(&mut window, "Arêtes");
-    click(&mut window, "Subdiviser");
+    choose(&mut window, "Arête", "Subdiviser");
     wait(&mut window);
     assert_eq!(counts(&mut window), [26, 48, 24]);
     write_number(&mut window, "Coupes", "3");
@@ -2743,9 +2742,7 @@ fn cuts_are_chosen_after_a_subdivision() {
 fn the_box_of_an_operation_grows() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::NONE, Key::A);
-    click(&mut window, "Sommets");
-    click(&mut window, "Arêtes");
-    click(&mut window, "Subdiviser");
+    choose(&mut window, "Arête", "Subdiviser");
     wait(&mut window);
     let place = title(&window, "Subdiviser").rect();
     click(&mut window, "Subdiviser");
@@ -2754,8 +2751,8 @@ fn the_box_of_an_operation_grows() {
     assert_eq!(title(&window, "Subdiviser").rect(), place);
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::Num3);
-    click(&mut window, "Faces");
-    title(&window, "Incruster").click();
+    click(&mut window, "Face");
+    click_last(&mut window, "Incruster");
     window.run_steps(6);
     press(&mut window, Modifiers::NONE, Key::Enter);
     wait(&mut window);
@@ -2770,9 +2767,7 @@ fn the_box_of_an_operation_grows() {
 fn an_undo_forgets_the_new_settings() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::NONE, Key::A);
-    click(&mut window, "Sommets");
-    click(&mut window, "Arêtes");
-    click(&mut window, "Subdiviser");
+    choose(&mut window, "Arête", "Subdiviser");
     finish_tasks(&mut window);
     let (is_free, _blocked) = block_tasks(&window);
     write_number(&mut window, "Coupes", "3");

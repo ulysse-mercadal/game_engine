@@ -34,7 +34,7 @@ pub fn looks() -> Vec<OperationLook> {
 ///
 /// * `label` - What the user reads.
 fn deform(label: &'static str) -> OperationEntry {
-    OperationEntry::new(label, &menus::DEFORM).follows_mouse()
+    OperationEntry::new(label, &menus::TRANSFORM).follows_mouse()
 }
 
 /// A part of something, from 0 to 1.
@@ -124,7 +124,7 @@ fn offset_loops() -> OperationLook {
     )
     .in_family(&families::LOOP)
     .taught_by(lessons::OFFSET_LOOPS);
-    let entry = OperationEntry::new("Cut on both sides", &menus::EDGE_CUT)
+    let entry = OperationEntry::new("Cut on both sides", &menus::EDGE)
         .held_as(tool)
         .handle(MotionHandle::Middle)
         .by_mouse(&["slide"]);

@@ -38,6 +38,10 @@ pub struct OperationEntry {
     pub icon: Option<Icon>,
     /// `None` for one that only has a shortcut.
     pub menu: Option<&'static OperationMenu>,
+    /// Where it is in its menu, see [`OperationMenu::order`].
+    pub order: i32,
+    /// Where it is in the menu of the right button of the mouse. `None` if it is not there.
+    pub right_click: Option<RightClick>,
     /// While the mouse is over the view, and the user edits a mesh.
     pub shortcuts: Vec<KeyboardShortcut>,
     /// Starts with a click of this button while these keys are held.
@@ -157,18 +161,64 @@ pub enum Given {
     CopiedNormal,
 }
 
+/// The place of a line, or of a menu, in the menu that the right button of the mouse opens over the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RightClick {
+    /// See [`OperationMenu::order`].
+    pub order: i32,
+    /// The elements that the user must select to see it. Empty for any of them, and for objects.
+    pub selects: &'static [Domain],
+}
+
+impl RightClick {
+    /// A place for whatever the user selects.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` - Where it is.
+    pub const fn new(order: i32) -> Self {
+        Self {
+            order,
+            selects: &[],
+        }
+    }
+
+    /// Only shows it while the user selects some elements.
+    ///
+    /// # Arguments
+    ///
+    /// * `selects` - The kinds of elements.
+    #[must_use]
+    pub const fn only_for(mut self, selects: &'static [Domain]) -> Self {
+        self.selects = selects;
+        self
+    }
+
+    /// Whether it is there.
+    ///
+    /// # Arguments
+    ///
+    /// * `selects` - The kind of the elements that the user selects. `None` for objects.
+    pub fn is_for(&self, selects: Option<Domain>) -> bool {
+        self.selects.is_empty() || selects.is_some_and(|selects| self.selects.contains(&selects))
+    }
+}
+
 /// Operations that are together in a list over the view and in the menu of the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperationMenu {
     /// A stable name, prefixed by the plugin.
     pub id: &'static str,
     pub label: &'static str,
-    /// The one with the smallest number comes first.
+    /// The one with the smallest number comes first. In a menu, a line is drawn between those that do not have the
+    /// same tens.
     pub order: i32,
     /// They open it under the mouse.
     pub shortcuts: &'static [KeyboardShortcut],
     /// The menu that has it as one of its lines, instead of the row over the view.
     pub inside: Option<&'static OperationMenu>,
+    /// Where it is in the menu of the right button of the mouse. `None` if it is not there.
+    pub right_click: Option<RightClick>,
 }
 
 impl OperationMenu {
@@ -186,6 +236,7 @@ impl OperationMenu {
             order,
             shortcuts: &[],
             inside: None,
+            right_click: None,
         }
     }
 
@@ -208,6 +259,17 @@ impl OperationMenu {
     #[must_use]
     pub const fn inside(mut self, menu: &'static Self) -> Self {
         self.inside = Some(menu);
+        self
+    }
+
+    /// Also puts the menu in the one of the right button of the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is there.
+    #[must_use]
+    pub const fn at_right_click(mut self, place: RightClick) -> Self {
+        self.right_click = Some(place);
         self
     }
 }
@@ -326,6 +388,8 @@ impl OperationEntry {
             label,
             icon: None,
             menu: None,
+            order: 0,
+            right_click: None,
             shortcuts: Vec::new(),
             click: None,
             selects: None,
@@ -497,6 +561,28 @@ impl OperationEntry {
         self
     }
 
+    /// Puts it somewhere in its menu.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` - See [`OperationMenu::order`].
+    #[must_use]
+    pub fn at(mut self, order: i32) -> Self {
+        self.order = order;
+        self
+    }
+
+    /// Also puts it in the menu of the right button of the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is there.
+    #[must_use]
+    pub fn at_right_click(mut self, place: RightClick) -> Self {
+        self.right_click = Some(place);
+        self
+    }
+
     /// See [`by_mouse`](Self::by_mouse).
     ///
     /// # Arguments
@@ -544,7 +630,7 @@ impl OperationEntry {
 
 /// The usual menus. Plugins can have others.
 pub mod menus {
-    use super::{Key, KeyboardShortcut, Modifiers, OperationMenu};
+    use super::{Domain, Key, KeyboardShortcut, Modifiers, OperationMenu, RightClick};
 
     /// Keys that open a menu.
     ///
@@ -560,91 +646,109 @@ pub mod menus {
     /// for where they go: `center`, `turn` in degrees, `scale` and `stretch`.
     pub const ADD: OperationMenu =
         OperationMenu::new("modeling.add", "Add", 0).opened_with(&[key(Modifiers::SHIFT, Key::A)]);
-    /// What is done to whole objects.
-    pub const OBJECT: OperationMenu = OperationMenu::new("modeling.object", "Object", 5);
+
     pub const SELECT: OperationMenu = OperationMenu::new("modeling.select", "Selection", 10);
-    pub const SELECT_BY: OperationMenu =
-        OperationMenu::new("modeling.select_by", "Select by trait", 11).inside(&SELECT);
-    pub const SIMILAR: OperationMenu = OperationMenu::new("modeling.similar", "Select similar", 12)
+    /// What goes along the edges.
+    pub const SELECT_LOOPS: OperationMenu =
+        OperationMenu::new("modeling.select_loops", "Loops", 30).inside(&SELECT);
+    pub const SIMILAR: OperationMenu = OperationMenu::new("modeling.similar", "Select similar", 40)
         .opened_with(&[key(Modifiers::SHIFT, Key::G)])
         .inside(&SELECT);
+    pub const SELECT_BY: OperationMenu =
+        OperationMenu::new("modeling.select_by", "Select by trait", 41).inside(&SELECT);
+    /// What leaves out a part of the mesh.
+    pub const SELECT_SOME: OperationMenu =
+        OperationMenu::new("modeling.select_some", "Select a part", 42).inside(&SELECT);
+
+    /// What is done to whole objects.
+    pub const OBJECT: OperationMenu = OperationMenu::new("modeling.object", "Object", 20);
+    /// What puts whole objects somewhere.
+    pub const ALIGN_OBJECTS: OperationMenu =
+        OperationMenu::new("modeling.align_objects", "Align", 15)
+            .opened_with(&[key(Modifiers::SHIFT, Key::S)])
+            .inside(&OBJECT)
+            .at_right_click(RightClick::new(24));
+    /// Where the cursor goes, from the objects.
+    pub const CURSOR_OF_OBJECTS: OperationMenu =
+        OperationMenu::new("modeling.cursor_of_objects", "Place the cursor", 20)
+            .inside(&ALIGN_OBJECTS);
+
     /// What is not only for one kind of elements.
     pub const MESH: OperationMenu = OperationMenu::new("modeling.mesh", "Mesh", 20);
-    /// A list of its own for objects.
-    pub const ALIGN: OperationMenu = OperationMenu::new("modeling.align", "Adjust and align", 21)
+    /// What moves the selection and changes its shape, whatever is around.
+    pub const TRANSFORM: OperationMenu =
+        OperationMenu::new("modeling.transform", "Transform", 10).inside(&MESH);
+    pub const MIRROR: OperationMenu = OperationMenu::new("modeling.mirror", "Mirror", 11)
+        .opened_with(&[key(Modifiers::COMMAND, Key::M)])
+        .inside(&MESH)
+        .at_right_click(RightClick::new(70).only_for(&[Domain::Vertex]));
+    pub const ALIGN: OperationMenu = OperationMenu::new("modeling.align", "Align", 12)
         .opened_with(&[key(Modifiers::SHIFT, Key::S)])
+        .inside(&MESH)
+        .at_right_click(RightClick::new(71).only_for(&[Domain::Vertex]));
+    /// Where the cursor goes.
+    pub const CURSOR: OperationMenu =
+        OperationMenu::new("modeling.cursor", "Place the cursor", 20).inside(&ALIGN);
+    pub const EXTRUDE: OperationMenu = OperationMenu::new("modeling.extrude", "Extrude", 21)
+        .opened_with(&[key(Modifiers::ALT, Key::E)])
         .inside(&MESH);
-    pub const MERGE: OperationMenu = OperationMenu::new("modeling.merge", "Merge", 22)
+    pub const MERGE: OperationMenu = OperationMenu::new("modeling.merge", "Merge", 30)
         .opened_with(&[key(Modifiers::NONE, Key::M)])
-        .inside(&MESH);
-    pub const DELETE: OperationMenu = OperationMenu::new("modeling.delete", "Delete", 23)
+        .inside(&MESH)
+        .at_right_click(RightClick::new(80).only_for(&[Domain::Vertex]));
+    /// Where light sees that faces look.
+    pub const NORMALS: OperationMenu = OperationMenu::new("modeling.normals", "Normals", 50)
+        .opened_with(&[key(Modifiers::ALT, Key::N)])
+        .inside(&MESH)
+        .at_right_click(RightClick::new(50).only_for(&[Domain::Face]));
+    pub const SET_NORMALS: OperationMenu =
+        OperationMenu::new("modeling.set_normals", "Adjust the normals", 20).inside(&NORMALS);
+    pub const SET_STRENGTH: OperationMenu =
+        OperationMenu::new("modeling.set_strength", "Set the strength", 20).inside(&SET_NORMALS);
+    pub const SELECT_STRENGTH: OperationMenu =
+        OperationMenu::new("modeling.select_strength", "Select by strength", 21)
+            .inside(&SET_NORMALS);
+    /// What the elements keep for the other tools and for games.
+    pub const DATA: OperationMenu = OperationMenu::new("modeling.data", "Data", 51).inside(&MESH);
+    pub const SORT: OperationMenu =
+        OperationMenu::new("modeling.sort", "Sort the elements", 20).inside(&DATA);
+    pub const SHOW: OperationMenu =
+        OperationMenu::new("modeling.show", "Show and hide", 60).inside(&MESH);
+    pub const CLEAN: OperationMenu =
+        OperationMenu::new("modeling.clean", "Clean up", 61).inside(&MESH);
+    pub const DELETE: OperationMenu = OperationMenu::new("modeling.delete", "Delete", 70)
         .opened_with(&[
             key(Modifiers::NONE, Key::X),
             key(Modifiers::NONE, Key::Delete),
         ])
-        .inside(&MESH);
-    /// Where light sees that faces look.
-    pub const NORMALS: OperationMenu = OperationMenu::new("modeling.normals", "Normals", 24)
-        .opened_with(&[key(Modifiers::ALT, Key::N)])
-        .inside(&MESH);
-    pub const SET_STRENGTH: OperationMenu =
-        OperationMenu::new("modeling.set_strength", "Set the strength", 25).inside(&SET_NORMALS);
-    pub const SELECT_STRENGTH: OperationMenu =
-        OperationMenu::new("modeling.select_strength", "Select by strength", 26)
-            .inside(&SET_NORMALS);
-    pub const MIRROR: OperationMenu = OperationMenu::new("modeling.mirror", "Mirror", 28)
-        .opened_with(&[key(Modifiers::COMMAND, Key::M)])
-        .inside(&MESH_MORE);
-    pub const CLEAN: OperationMenu =
-        OperationMenu::new("modeling.clean", "Clean up", 29).inside(&MESH_MORE);
-    pub const SORT: OperationMenu =
-        OperationMenu::new("modeling.sort", "Sort the elements", 30).inside(&MESH_MORE);
-    pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertices", 30);
-    pub const GROUPS: OperationMenu =
-        OperationMenu::new("modeling.groups", "Groups of vertices", 31)
-            .opened_with(&[key(Modifiers::COMMAND, Key::G)])
-            .inside(&VERTEX_MORE);
-    pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edges", 40)
-        .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
-    pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Faces", 50)
-        .opened_with(&[key(Modifiers::COMMAND, Key::F)]);
-
-    /// What starts from the selection to select more or less.
-    pub const GROW: OperationMenu =
-        OperationMenu::new("modeling.grow", "Extend or reduce", 11).inside(&SELECT);
-    /// What leaves out a part of the mesh.
-    pub const SELECT_SOME: OperationMenu =
-        OperationMenu::new("modeling.select_some", "Select a part", 13).inside(&SELECT);
-    /// Where the cursor goes.
-    pub const CURSOR: OperationMenu =
-        OperationMenu::new("modeling.cursor", "Place the cursor", 30).inside(&ALIGN);
-    /// What changes the shape of the selection, whatever is around.
-    pub const DEFORM: OperationMenu =
-        OperationMenu::new("modeling.deform", "Deform", 20).inside(&ALIGN);
+        .inside(&MESH)
+        .at_right_click(RightClick::new(91));
     /// What removes elements without a hole.
     pub const DISSOLVE: OperationMenu =
-        OperationMenu::new("modeling.dissolve", "Dissolve", 10).inside(&DELETE);
-    pub const SET_NORMALS: OperationMenu =
-        OperationMenu::new("modeling.set_normals", "Adjust the normals", 10).inside(&NORMALS);
-    pub const EDGE_CUT: OperationMenu =
-        OperationMenu::new("modeling.edge_cut", "Cut and turn", 10).inside(&EDGE);
+        OperationMenu::new("modeling.dissolve", "Dissolve", 20).inside(&DELETE);
+
+    pub const VERTEX: OperationMenu = OperationMenu::new("modeling.vertex", "Vertex", 30);
+    pub const GROUPS: OperationMenu =
+        OperationMenu::new("modeling.groups", "Groups of vertices", 51)
+            .opened_with(&[key(Modifiers::COMMAND, Key::G)])
+            .inside(&VERTEX);
+
+    pub const EDGE: OperationMenu = OperationMenu::new("modeling.edge", "Edge", 40)
+        .opened_with(&[key(Modifiers::COMMAND, Key::E)]);
     /// What edges keep for the other tools.
-    pub const MARKS: OperationMenu =
-        OperationMenu::new("modeling.marks", "Marks and creases", 20).inside(&EDGE);
-    pub const EXTRUDE: OperationMenu =
-        OperationMenu::new("modeling.extrude", "Extrude in other ways", 12)
-            .opened_with(&[key(Modifiers::ALT, Key::E)])
-            .inside(&MESH);
-    /// What few users need. It comes last, for the list to stay short.
-    pub const OBJECT_MORE: OperationMenu =
-        OperationMenu::new("modeling.object_more", "Other tools", 90).inside(&OBJECT);
-    /// See [`OBJECT_MORE`].
-    pub const MESH_MORE: OperationMenu =
-        OperationMenu::new("modeling.mesh_more", "Other tools", 90).inside(&MESH);
-    /// See [`OBJECT_MORE`].
-    pub const VERTEX_MORE: OperationMenu =
-        OperationMenu::new("modeling.vertex_more", "Other tools", 90).inside(&VERTEX);
-    /// See [`OBJECT_MORE`].
-    pub const FACE_MORE: OperationMenu =
-        OperationMenu::new("modeling.face_more", "Fill, cut and join", 90).inside(&FACE);
+    pub const MARKS: OperationMenu = OperationMenu::new("modeling.marks", "Marks and creases", 40)
+        .inside(&EDGE)
+        .at_right_click(RightClick::new(50).only_for(&[Domain::Edge]));
+    /// What changes the shape of loops of edges.
+    pub const LOOPS: OperationMenu = OperationMenu::new("modeling.loops", "Loops", 41)
+        .inside(&EDGE)
+        .at_right_click(RightClick::new(51).only_for(&[Domain::Edge]));
+
+    pub const FACE: OperationMenu = OperationMenu::new("modeling.face", "Face", 50)
+        .opened_with(&[key(Modifiers::COMMAND, Key::F)]);
+
+    /// How images go over the faces.
+    pub const UV: OperationMenu = OperationMenu::new("modeling.uv", "UV", 60)
+        .opened_with(&[key(Modifiers::NONE, Key::U)])
+        .at_right_click(RightClick::new(51).only_for(&[Domain::Face]));
 }

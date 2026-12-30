@@ -18,7 +18,7 @@ const LEFT_TO_THE_MESH: [&str; 6] = [
     "Attacher aux os",
 ];
 /// What the menus do to objects, and that the workspace of modeling does by itself.
-const SAME_IN_MODELING: [&str; 1] = ["Supprimer"];
+const SAME_IN_MODELING: [&str; 3] = ["Supprimer", "Grouper", "Masquer ou afficher"];
 
 /// What the menus do to objects, and that the keys do to the faces of a sculpture.
 const LEFT_TO_THE_SCULPTURE: [&str; 1] = ["Masquer ou afficher"];

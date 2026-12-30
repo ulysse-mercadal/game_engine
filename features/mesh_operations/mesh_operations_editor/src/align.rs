@@ -80,7 +80,7 @@ fn space_loops() -> OperationLook {
         .field(strength())
         .entry(OperationEntry::new(
             "Space the loops evenly",
-            &menus::DEFORM,
+            &menus::TRANSFORM,
         ))
 }
 
@@ -89,7 +89,7 @@ fn relax_loops() -> OperationLook {
         .field(FieldLook::new("repeat", "Iterations").limits(1.0, 100.0))
         .field(is_round())
         .field(is_even())
-        .entry(OperationEntry::new("Relax the loops", &menus::DEFORM))
+        .entry(OperationEntry::new("Relax the loops", &menus::TRANSFORM))
 }
 
 fn curve_loops() -> OperationLook {
@@ -98,7 +98,7 @@ fn curve_loops() -> OperationLook {
         .field(strength())
         .entry(OperationEntry::new(
             "Curve between two loops",
-            &menus::DEFORM,
+            &menus::TRANSFORM,
         ))
 }
 
@@ -121,7 +121,7 @@ fn warp() -> OperationLook {
         let angle = FieldLook::new(name, label).kind(FieldKind::Angle);
         angle.unit("°").decimals(1)
     };
-    let entry = OperationEntry::new("Bend around the cursor", &menus::DEFORM).with("angle", TAU);
+    let entry = OperationEntry::new("Bend around the cursor", &menus::TRANSFORM).with("angle", TAU);
     let entry = entry.given("center", Given::Cursor);
     OperationLook::new("mesh.warp")
         .field(angle("angle", "Angle"))

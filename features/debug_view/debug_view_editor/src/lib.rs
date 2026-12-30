@@ -1,6 +1,6 @@
 //! Lists the ways to look at a scene in its view.
 
-use editor_api::ui_kit::Language;
+use editor_api::ui_kit::{Icon, Language};
 use editor_api::{EditorPlugin, EditorRegistrar, export_editor_plugin};
 use engine_api::Manifest;
 use render_api::Pipeline;
@@ -23,21 +23,33 @@ impl EditorPlugin for DebugViewEditor {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         let (work, check) = (ViewModeUse::Work, ViewModeUse::Check);
-        for (label, usage, pipeline) in [
-            ("Solid", work, include_str!("solid.json")),
+        for (label, usage, icon, pipeline) in [
+            (
+                "Wireframe",
+                work,
+                Icon::Grid,
+                include_str!("wireframe.json"),
+            ),
+            ("Solid", work, Icon::Sphere, include_str!("solid.json")),
             (
                 "Material preview",
                 work,
+                Icon::Material,
                 include_str!("material_preview.json"),
             ),
-            ("Unlit", check, include_str!("unlit.json")),
-            ("Wireframe", check, include_str!("wireframe.json")),
-            ("Normals", check, include_str!("normals.json")),
-            ("Depth", check, include_str!("depth.json")),
+            ("Unlit", check, Icon::Blob, include_str!("unlit.json")),
+            (
+                "Normals",
+                check,
+                Icon::AlongNormals,
+                include_str!("normals.json"),
+            ),
+            ("Depth", check, Icon::Layer, include_str!("depth.json")),
         ] {
             registrar.provide::<ViewModes>(Box::new(ViewMode {
                 label,
                 usage,
+                icon,
                 pipeline: read(pipeline),
             }));
         }

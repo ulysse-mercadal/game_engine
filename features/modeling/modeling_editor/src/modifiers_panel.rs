@@ -311,7 +311,8 @@ pub fn known(world: WorldView) -> Vec<&'static str> {
 /// * `cards` - Draws the examples.
 /// * `object` - The object.
 /// * `modifier` - The modifier.
-/// * `index` - Its place among those of the object, and how many of them there are.
+/// * `index` - Its place among those of the object.
+/// * `count` - How many of them there are.
 fn modifier_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,

@@ -289,7 +289,7 @@ fn smooth() -> OperationLook {
 
 fn smooth_in_place() -> OperationLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
-    let entry = OperationEntry::new("Smooth without shrinking", &menus::VERTEX_MORE)
+    let entry = OperationEntry::new("Smooth without shrinking", &menus::VERTEX)
         .way_of(SMOOTH)
         .handle(MotionHandle::Size)
         .by_mouse(&["factor"])

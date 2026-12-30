@@ -197,7 +197,7 @@ fn a_box_cuts_the_mesh_and_what_is_left_can_be_sculpted() {
     drag(
         &mut window,
         Modifiers::NONE,
-        vec2(-300.0, -300.0),
+        vec2(-300.0, -260.0),
         vec2(300.0, -60.0),
     );
     let cut = mesh(&window, object);
@@ -282,7 +282,7 @@ fn an_ai_cuts_the_other_side_of_a_line() {
 fn a_cut_around_its_start_can_be_drawn_from_beside_the_mesh() {
     let (mut window, object) = open_ball();
     click_tool(&mut window, "Couper");
-    let [from, to] = [vec2(-300.0, -300.0), vec2(20.0, 300.0)];
+    let [from, to] = [vec2(-300.0, -260.0), vec2(20.0, 300.0)];
     drag(&mut window, Modifiers::NONE, from, to);
     let whole = volume(&mesh(&window, object));
     undo(&mut window);

@@ -5,8 +5,7 @@ use crate::aimed::show_aimed;
 use crate::area::{Area, Mode, draw_circle, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls, pressed_at};
-use crate::lists::elements_menu;
-use crate::menus::{self as lists, Line, entries, menus_at_pointer, shortcuts};
+use crate::menus::{self as lists, Line, menus_at_pointer, right_click_entries, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
 use crate::own_tool::OwnTool;
@@ -64,7 +63,7 @@ pub fn edit(
         pointer(ui, ctx, state, edited, &lines, &mut chosen);
         if chosen.is_none() || !ctx.view.secondary_clicked() {
             context_menu(ctx.view, |ui| {
-                chosen = entries(ui, &lines, elements_menu(state.selects).id).or(chosen.take());
+                chosen = right_click_entries(ui, &lines, Some(state.selects)).or(chosen.take());
             });
         }
     }
@@ -74,7 +73,7 @@ pub fn edit(
             start(ui, ctx, state, edited, *choice);
         }
         Some(Line::Action(action)) => ctx.commands.request(action.request),
-        None => {}
+        Some(Line::Object(_)) | None => {}
     }
 }
 
