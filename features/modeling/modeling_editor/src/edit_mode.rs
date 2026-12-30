@@ -10,6 +10,7 @@ use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
 use crate::own_tool::OwnTool;
 use crate::pick::Picker;
+use crate::search::show_search;
 use crate::state::{Awaited, Edited, Modeling};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
@@ -58,7 +59,8 @@ pub fn edit(
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
         chosen = chosen.or(keys(ui, ctx, state, &lines));
     }
-    chosen = menus_at_pointer(ui, &lines, is_over).or(chosen);
+    let found = show_search(ui, ctx, &lines, Some(edited.object), is_over);
+    chosen = menus_at_pointer(ui, &lines, is_over).or(found).or(chosen);
     if state.cursor_button.is_none() {
         pointer(ui, ctx, state, edited, &lines, &mut chosen);
         if chosen.is_none() || !ctx.view.secondary_clicked() {

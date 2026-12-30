@@ -193,6 +193,7 @@ impl ObjectDrag {
             if let Some(places) = place_objects(ctx.world, new) {
                 ctx.commands.preview(places);
             }
+            self.motion.keep_inside(ui, ctx.view.rect);
             return Some(self);
         };
         self.give_up(ctx);

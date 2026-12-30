@@ -1,5 +1,6 @@
 //! The tools of the view, and the one that the user holds.
 
+use crate::add_mesh::shapes_to_draw;
 use crate::aimed::Aimed;
 use crate::keys;
 use crate::operation_handles::{KnownAnchor, use_operation};
@@ -241,6 +242,31 @@ pub fn hold(extensions: &Extensions, session: &mut ResourceMap, new: HeldTool) {
         leave(extensions, session, old);
     }
     session.insert(new);
+}
+
+/// Gives a tool to the user, or takes it back if they hold it. One that draws shapes starts with the first of them.
+///
+/// # Arguments
+///
+/// * `world` - The scene, which has the operations.
+/// * `extensions` - What the plugins bring to the editor.
+/// * `session` - What has the tool.
+/// * `tool` - The tool.
+/// * `held` - What the user holds.
+pub fn take(
+    world: WorldView,
+    extensions: &Extensions,
+    session: &mut ResourceMap,
+    tool: &Tool,
+    held: HeldTool,
+) {
+    if tool.look.draws_shapes && session.get::<ShapeToDraw>().is_none() {
+        let shapes = shapes_to_draw(world, extensions);
+        if let Some(first) = shapes.into_iter().next() {
+            session.insert(first);
+        }
+    }
+    hold(extensions, session, tool.chosen(held));
 }
 
 /// Does what the tool that the user holds does.

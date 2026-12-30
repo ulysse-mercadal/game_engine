@@ -9,7 +9,7 @@ use editor_api::egui::accesskit::{Role, Toggled};
 use editor_api::egui::util::IdTypeMap;
 use editor_api::egui::{
     Event, Id, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase,
-    Vec2, pos2, vec2,
+    Vec2, ViewportCommand, pos2, vec2,
 };
 use egui_kittest::Node;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -1595,13 +1595,17 @@ fn a_mesh_has_no_outline_while_it_is_edited() {
 /// * `window` - The window.
 /// * `name` - What the user clicks for the shape.
 fn choose_with_the_mouse(window: &mut Window, name: &str) {
+    const LIST: f32 = 1200.0;
     click(window, "Tracer une forme");
     hide_example(window);
     let shapes = window.get_all_by_role_and_label(Role::ComboBox, "Forme");
     let shapes = shapes.last().expect("the tool has settings");
     shapes.click();
     window.run_steps(3);
-    beside_the_hierarchy(window, name).click();
+    let shapes = window.get_all_by_role_and_label(Role::Button, name);
+    let place = shapes.map(|shape| shape.rect()).find(|it| it.left() > LIST);
+    let place = place.expect("the list has the shape").center();
+    click_at(window, place);
     window.run_steps(3);
 }
 
@@ -2558,15 +2562,14 @@ fn show(window: &mut Window, name: &str) {
 }
 
 #[test]
-fn the_elements_are_counted_in_the_view() {
+fn the_elements_are_counted_below_the_panels() {
     let mut window = edit_cube();
     window.hover_at(OVER);
     press(&mut window, Modifiers::ALT, Key::A);
     let none = "Sommets 0 / 8   Arêtes 0 / 12   Faces 0 / 6   Triangles 12";
-    let tab = window.get_by_role_and_label(Role::Tab, "Scène").rect();
     let counts = window.get_by_label(none).rect();
-    assert!(counts.bottom() > 865.0, "{counts}");
-    assert!(counts.left() < tab.left() + 20.0, "{counts}");
+    assert!(counts.top() > 888.0, "{counts}");
+    assert!(counts.right() > 1410.0, "{counts}");
     click_at(&mut window, CORNER);
     let one = "Sommets 1 / 8   Arêtes 0 / 12   Faces 0 / 6   Triangles 12";
     assert!(window.query_by_label(one).is_some());
@@ -3182,4 +3185,86 @@ fn every_modifier_has_an_example() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Enter does the first operation that is found.
+#[test]
+fn an_operation_is_found_by_its_name() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::F3);
+    window.run_steps(3);
+    type_text(&mut window, "subdiv");
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.run_steps(3);
+    assert!(!is_shown(&window, "Subdiviser"));
+    click(&mut window, "Chercher");
+    window.run_steps(3);
+    type_text(&mut window, "subdiv");
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [26, 48, 24]);
+    no_message(&window);
+}
+
+/// The line at the bottom tells other keys for objects, for a mesh, and during a motion.
+#[test]
+fn the_keys_are_told_below_the_panels() {
+    let mut window = edit_cube();
+    let is_told = |window: &Window, text| window.query_by_label(text).is_some();
+    assert!(is_told(&window, "Tab: Finir"));
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.run_steps(2);
+    assert!(is_told(&window, "X Y Z: Bloque sur un axe"));
+    assert!(!is_told(&window, "Tab: Finir"));
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    wait(&mut window);
+    assert!(is_told(&window, "Tab: Modifier le maillage"));
+    open_workspace(&mut window, "Scène");
+    assert!(!is_told(&window, "Tab: Modifier le maillage"));
+}
+
+/// The mouse goes out of the view on the right, and comes back on the left. What it moves goes on.
+#[test]
+fn a_motion_goes_on_from_the_other_side_of_the_view() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::S);
+    let width = |window: &mut Window| {
+        let mesh = mesh(window);
+        let places = mesh.positions().iter().map(|place| place.x);
+        places.fold(f32::MIN, f32::max)
+    };
+    window.hover_at(OVER + vec2(300.0, 0.0));
+    window.run_steps(2);
+    let before = width(&mut window);
+    window.hover_at(OVER + vec2(440.0, 0.0));
+    window.step();
+    let outside = width(&mut window);
+    let place = window.output().viewport_output.values().find_map(|output| {
+        output.commands.iter().find_map(|command| match command {
+            ViewportCommand::CursorPosition(place) => Some(*place),
+            _ => None,
+        })
+    });
+    let place = place.expect("the mouse is sent to the other side");
+    assert!(place.x < 300.0, "{place}");
+    window.hover_at(place);
+    window.run_steps(2);
+    assert!((width(&mut window) - outside).abs() < 1e-3);
+    window.hover_at(place + vec2(100.0, 0.0));
+    window.run_steps(2);
+    let after = width(&mut window);
+    assert!(
+        before < outside && outside < after,
+        "{before} {outside} {after}"
+    );
 }

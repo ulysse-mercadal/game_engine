@@ -4,7 +4,7 @@ use bevy_reflect::Reflect;
 use editor::{Editor, Project};
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Ui, Vec2};
-use editor_api::ui_kit::{Icon, Language};
+use editor_api::ui_kit::{Icon, Language, size};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Panel, PanelContext, Place,
     ViewRequest, WorldView,
@@ -509,12 +509,19 @@ pub fn open_tab(window: &mut Window, title: &str) {
 /// # Arguments
 ///
 /// * `window` - The window.
-/// * `name` - What the workspace is called.
+/// * `name` - What the workspace is called. The window grows for the line at the bottom of some of them, for the
+///   panels to always have the same room.
 pub fn open_workspace(window: &mut Window, name: &str) {
     let places = |window: &Window| {
         let buttons = window.query_all_by_role_and_label(Role::Button, name);
         buttons.map(|button| button.rect()).collect::<Vec<_>>()
     };
+    let footer = match name {
+        "Modélisation" | "UV" => size::FOOTER - size::GAP,
+        _ => 0.0,
+    };
+    window.set_size(SIZE + Vec2::new(0.0, footer));
+    window.run_steps(1);
     let before = places(window);
     let list = window.get_by_role_and_label(Role::ComboBox, WORKSPACES);
     list.click();

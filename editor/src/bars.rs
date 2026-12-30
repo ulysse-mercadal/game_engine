@@ -12,7 +12,7 @@ use editor_api::ui_kit::{
     Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button, tr,
     tr_with,
 };
-use editor_api::{GameState, ToolbarPart, ToolbarParts};
+use editor_api::{FooterPart, FooterParts, GameState, ToolbarPart, ToolbarParts};
 
 /// Between the buttons of a bar.
 const SPACING: f32 = 2.0;
@@ -269,6 +269,37 @@ impl Editor {
             self.report("extension", error);
         }
         row.min_rect().right()
+    }
+
+    /// Whether the workspace writes something at the bottom of the window.
+    pub(crate) fn has_footer(&self) -> bool {
+        let workspace = self.workspace();
+        let is_here = |part: &dyn FooterPart| workspace.uses(part.workspace());
+        let mut parts = self.panels.extensions().get::<FooterParts>();
+        parts.any(|part| part.call(is_here) == Some(true))
+    }
+
+    /// The line at the bottom of the window.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the line is.
+    pub(crate) fn footer(&mut self, ui: &mut Ui, area: Rect) {
+        const MARGIN: f32 = 14.0;
+        let mut row = row(ui, area.shrink2(vec2(MARGIN, 0.0)), Align::Min);
+        let workspace = self.workspace();
+        let is_here = |part: &dyn FooterPart| workspace.uses(part.workspace());
+        let window = ui.ctx().clone();
+        let result = self.with_actions(&window, |ctx| {
+            let parts = ctx.extensions.get::<FooterParts>();
+            for part in parts.filter(|part| part.call(is_here) == Some(true)) {
+                part.call(|part| part.ui(&mut row, ctx));
+            }
+        });
+        if let Err(error) = result {
+            self.report("extension", error);
+        }
     }
 }
 

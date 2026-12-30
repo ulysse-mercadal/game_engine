@@ -82,7 +82,7 @@ impl Adding<'_> {
     }
 
     /// The types, in the order of the plugins. Those that are only for whole objects are at the end.
-    fn lines(&self) -> Vec<Line> {
+    pub fn lines(&self) -> Vec<Line> {
         let mut choices = choices(self.world, self.extensions);
         choices.retain(|choice| self.edited.is_none() || !choice.entry.is_for_objects);
         choices.sort_by_key(|choice| choice.entry.is_for_objects);
@@ -100,7 +100,7 @@ impl Adding<'_> {
     /// # Arguments
     ///
     /// * `line` - The type that the user chose.
-    fn add(&self, line: Line) -> Option<ActionRequest> {
+    pub fn add(&self, line: Line) -> Option<ActionRequest> {
         let choice = match line {
             Line::Operation(choice) => choice,
             Line::Action(action) => return Some(action.request),

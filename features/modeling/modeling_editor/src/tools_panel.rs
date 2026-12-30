@@ -1,5 +1,5 @@
-use crate::add_mesh::{add_window, shapes_to_draw};
-use crate::held_tool::{Tool, hold};
+use crate::add_mesh::add_window;
+use crate::held_tool::{Tool, take};
 use crate::keys;
 use crate::lesson::LessonCard;
 use crate::lesson_example::Example;
@@ -11,7 +11,7 @@ use editor_api::ui_kit::{
 use editor_api::{Panel, PanelContext};
 use engine_api::ecs::Resource;
 use modeling_editor_types::menus::ADD;
-use modeling_editor_types::{HeldTool, ShapeToDraw, ToolChoices, ToolFamily, WorkOn};
+use modeling_editor_types::{HeldTool, ToolChoices, ToolFamily, WorkOn};
 use std::collections::HashMap;
 
 /// Between the title of a section and what is above it.
@@ -148,7 +148,7 @@ impl ToolsPanel {
         let line = line.opens(variants.len() > 1).keys(&keys);
         let line = line.show(ui, ui.available_width());
         if line.clicked() {
-            take(ctx, tool, held);
+            take(ctx.world, ctx.extensions, ctx.session, tool, held);
         }
         let choices = ctx.session.get_or_default::<ToolChoices>();
         let way = choices.way(tool.look.id);
@@ -304,23 +304,12 @@ impl<'a> Variant<'a> {
             let choices = ctx.session.get_or_default::<ToolChoices>();
             choices.choose_way(self.tool.look.id, way.label);
         }
-        take(ctx, self.tool, HeldTool::default());
+        take(
+            ctx.world,
+            ctx.extensions,
+            ctx.session,
+            self.tool,
+            HeldTool::default(),
+        );
     }
-}
-
-/// Gives a tool to the user, or takes it back if they hold it. One that draws shapes starts with the first of them.
-///
-/// # Arguments
-///
-/// * `ctx` - What the panel can change.
-/// * `tool` - The tool.
-/// * `held` - What the user holds.
-fn take(ctx: &mut PanelContext, tool: &Tool, held: HeldTool) {
-    if tool.look.draws_shapes && ctx.session.get::<ShapeToDraw>().is_none() {
-        let shapes = shapes_to_draw(ctx.world, ctx.extensions);
-        if let Some(first) = shapes.into_iter().next() {
-            ctx.session.insert(first);
-        }
-    }
-    hold(ctx.extensions, ctx.session, tool.chosen(held));
 }

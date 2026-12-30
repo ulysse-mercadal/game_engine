@@ -1,7 +1,10 @@
-use crate::paint::line_text;
+use crate::paint::{line_text, text_width};
 use crate::{CHEVRON, Icon, Theme, size, tr, tr_with};
+use egui::emath::GuiRounding;
+use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, Align2, FontId, Id, Layout, Rect, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
+    Align, Align2, Color32, FontId, Id, Layout, Rect, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 /// Left of the labels of a component.
@@ -90,7 +93,7 @@ impl<'a> Property<'a> {
         (field(&mut inside), is_reset)
     }
 
-    /// Writes the label. It is also in a tooltip if there is no room for it.
+    /// Writes the label, on two lines if it is long. It is also in a tooltip if there is no room for it.
     ///
     /// # Arguments
     ///
@@ -104,8 +107,12 @@ impl<'a> Property<'a> {
             (true, true) => theme.text,
         };
         let font = FontId::proportional(12.0);
-        let shown = line_text(ui, area, self.label, font, color, Align2::LEFT_CENTER);
-        if shown.is_cut {
+        let has_room = text_width(ui, self.label, font.clone()) <= area.width();
+        let is_cut = match has_room {
+            true => line_text(ui, area, self.label, font, color, Align2::LEFT_CENTER).is_cut,
+            false => two_lines(ui, area, self.label, color),
+        };
+        if is_cut {
             let id = ui.scope_id().with(("label", self.label));
             let response = ui.interact(area, id, Sense::hover());
             response.on_hover_text(self.label);
@@ -123,6 +130,32 @@ impl<'a> Property<'a> {
         let name = tr_with("Reset {name}", &[("name", &self.label)]);
         side_button(ui, id, area, Icon::Reset, &name, tr("Original value"))
     }
+}
+
+/// Writes a text on two lines at most, in the middle of the height of an area. Returns whether its end is cut.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `area` - Where to write.
+/// * `text` - The text.
+/// * `color` - Its color.
+fn two_lines(ui: &Ui, area: Rect, text: &str, color: Color32) -> bool {
+    const SIZE: f32 = 11.0;
+    const LINE: f32 = 12.0;
+    let format = TextFormat {
+        line_height: Some(LINE),
+        ..TextFormat::simple(FontId::proportional(SIZE), color)
+    };
+    let mut job = LayoutJob::single_section(text.to_owned(), format);
+    job.wrap.max_width = area.width();
+    job.wrap.max_rows = 2;
+    let galley = ui.painter().layout_job(job);
+    let is_cut = galley.elided;
+    let top = area.center().y - galley.size().y / 2.0;
+    let place = pos2(area.left(), top.round_to_pixels(ui.pixels_per_point()));
+    ui.painter().galley(place, galley, color);
+    is_cut
 }
 
 /// Two controls in the place of one. Returns what both of them do.
