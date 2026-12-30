@@ -40,7 +40,7 @@ fn look() -> ComponentLook {
     ];
     let ratio = FieldLook::new("ratio", "Weight of the main faces").limits(0.01, 1000.0);
     let closer = FieldLook::new("closer_than", "Same size closer than").at_least(0.0);
-    ComponentLook::new(COMPONENT, Icon::Face)
+    ComponentLook::new(COMPONENT, Icon::ModifierWeightedNormals)
         .named("Weighted normals")
         .added_elsewhere()
         .field(FieldLook::new("by", "Faces count by").variants(weights))

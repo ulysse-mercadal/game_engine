@@ -29,7 +29,7 @@ impl EditorPlugin for SmoothEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Sky)
+    ComponentLook::new(COMPONENT, Icon::ModifierSmooth)
         .named("Smoothing")
         .added_elsewhere()
         .field(

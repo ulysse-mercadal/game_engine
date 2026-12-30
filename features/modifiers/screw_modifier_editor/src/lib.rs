@@ -31,7 +31,7 @@ impl EditorPlugin for ScrewEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Rotate)
+    ComponentLook::new(COMPONENT, Icon::ModifierScrew)
         .named("Screw")
         .added_elsewhere()
         .field(FieldLook::new("axis", "Axis").variants(&[("X", "X"), ("Y", "Y"), ("Z", "Z")]))

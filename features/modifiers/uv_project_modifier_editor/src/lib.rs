@@ -34,7 +34,7 @@ impl EditorPlugin for UvProjectEditor {
 fn look() -> ComponentLook {
     let angle = FieldLook::new("angle", "Angle of view").kind(FieldKind::Angle);
     let angle = angle.limits(1.0, 179.0).unit("°").decimals(1);
-    ComponentLook::new(COMPONENT, Icon::Camera)
+    ComponentLook::new(COMPONENT, Icon::ModifierUvProject)
         .named("Project the UVs")
         .added_elsewhere()
         .field(FieldLook::new("projectors", "Projectors"))

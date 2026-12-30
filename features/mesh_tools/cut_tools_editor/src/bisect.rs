@@ -6,7 +6,8 @@ use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{
-    Drawn, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolChoices, ToolStep, WorkOn, sections,
+    Drawn, MeshTool, MeshToolContext, MeshToolLook, Sketch, ToolChoices, ToolStep, WorkOn,
+    families, sections,
 };
 use scene_editor_types::Projection;
 use serde_json::{Value, json};
@@ -27,6 +28,7 @@ impl MeshTool for BisectTool {
         let look = MeshToolLook::new(ID, "Cut in two", Icon::Bisect, &sections::CUT, 40);
         look.does(OPERATION, &["point", "normal", "seen_from"])
             .only_on(WorkOn::Mesh)
+            .in_family(&families::CUT)
             .taught_by(lessons::BISECT)
     }
 

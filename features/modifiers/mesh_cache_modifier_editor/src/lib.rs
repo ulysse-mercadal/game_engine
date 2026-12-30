@@ -40,7 +40,7 @@ fn look() -> ComponentLook {
     let file = FieldLook::new("file", "File").kind(FieldKind::File(CacheFiles::ID));
     let up = FieldLook::new("up", "Axis that goes up").variants(&[("Y", "Y"), ("Z", "Z")]);
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Animation)
+    ComponentLook::new(COMPONENT, Icon::ModifierMeshCache)
         .named("Mesh cache")
         .added_elsewhere()
         .field(file)

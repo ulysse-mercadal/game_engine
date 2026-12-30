@@ -29,7 +29,7 @@ impl EditorPlugin for ArrayEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Duplicate)
+    ComponentLook::new(COMPONENT, Icon::ModifierArray)
         .named("Array")
         .added_elsewhere()
         .field(FieldLook::new("count", "Copies").limits(1.0, 10_000.0))

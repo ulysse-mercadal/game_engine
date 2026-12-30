@@ -4,7 +4,9 @@ use crate::change::SYMMETRY;
 use crate::kept::{keep, kept};
 use bevy_reflect::Reflect;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, Property, axis_toggles, check_row, tool_with_options, tr};
+use editor_api::ui_kit::{
+    ChoiceMark, Drawing, Entry, Icon, ToolPicker, check_line, picture_choice, tr, view,
+};
 use editor_api::{
     Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook, ToolbarPart,
 };
@@ -15,6 +17,13 @@ use serde_json::json;
 
 const LABEL: &str = "Symmetry";
 const NAMES: [&str; 3] = ["x", "y", "z"];
+const LETTERS: [&str; 3] = ["X", "Y", "Z"];
+/// What each axis goes from and to, with its name.
+const DIRECTIONS: [(&str, &str); 3] = [
+    ("Left and right", "X axis"),
+    ("Top and bottom", "Y axis"),
+    ("Front and back", "Z axis"),
+];
 
 /// Changes how moves, turns, sizes and the other deformations also change the other side of the mesh, the
 /// opposite way. What smooths, slides or jostles vertices does not follow it. Without any setting, turns it on along the last axes, or off. This is not undone.
@@ -84,7 +93,11 @@ pub struct SymmetryToggle;
 
 impl ToolbarPart for SymmetryToggle {
     fn order(&self) -> i32 {
-        49
+        50
+    }
+
+    fn follows_others(&self) -> bool {
+        true
     }
 
     fn workspace(&self) -> Option<&str> {
@@ -92,15 +105,26 @@ impl ToolbarPart for SymmetryToggle {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
-        let name = tr(LABEL);
-        let help = tr("Symmetry: change the other side of the mesh too");
         let sides = Sides::kept(ctx.session);
+        let axes = LETTERS.iter().zip(sides.axes);
+        let axes: Vec<_> = axes
+            .filter_map(|(letter, is_on)| is_on.then_some(*letter))
+            .collect();
+        let value = match sides.is_on() {
+            true => axes.join(" "),
+            false => String::new(),
+        };
+        let picker = ToolPicker {
+            icon: Some(Icon::Symmetry),
+            name: tr(LABEL),
+            value: &value,
+            is_on: sides.is_on(),
+            title: tr("Change both sides at once"),
+            keys: "",
+        };
         let mut change = None;
-        let is_on = sides.is_on();
-        let is_clicked = tool_with_options(ui, Icon::Symmetry, name, help, is_on, |ui| {
-            change = sides.ui(ui);
-        });
-        if let Some(change) = change.or(is_clicked.then(ToggleSymmetry::default)) {
+        picker.show(ui, |ui| change = sides.ui(ui));
+        if let Some(change) = change {
             ctx.commands.act(&change);
         }
     }
@@ -145,21 +169,61 @@ impl Sides {
     ///
     /// * `ui` - The window.
     fn ui(self, ui: &mut Ui) -> Option<ToggleSymmetry> {
-        let label = tr("Axes");
-        let field = |ui: &mut Ui| axis_toggles(ui, label, self.axes.map(Some));
-        let axis = Property::new(label).show(ui, field).0;
-        let of = |index: usize| (axis == Some(index)).then(|| !self.axes[index]);
-        let name = tr("Do not go across");
-        let field = |ui: &mut Ui| check_row(ui, name, self.stays_on_side);
-        let is_checked = Property::new(name).show(ui, field).0;
-        let change = ToggleSymmetry {
-            x: of(0),
-            y: of(1),
-            z: of(2),
-            stays_on_side: is_checked.then_some(!self.stays_on_side),
-        };
-        (axis.is_some() || is_checked).then_some(change)
+        let mut change = ToggleSymmetry::default();
+        let asked = [&mut change.x, &mut change.y, &mut change.z];
+        for (axis, asked) in asked.into_iter().enumerate() {
+            let (name, help) = DIRECTIONS[axis];
+            let is_on = self.axes[axis];
+            let picture = |drawing: &Drawing| two_sides(drawing, axis);
+            let mark = ChoiceMark::OneOfSeveral;
+            let line = picture_choice(ui, tr(name), tr(help), is_on, mark, picture);
+            *asked = line.clicked().then_some(!is_on);
+        }
+        if self.is_on() {
+            Entry::separator(ui);
+            let is_checked = check_line(ui, tr("Do not go across"), self.stays_on_side);
+            change.stays_on_side = is_checked.then_some(!self.stays_on_side);
+        }
+        let is_changed = [change.x, change.y, change.z, change.stays_on_side] != [None; 4];
+        is_changed.then_some(change)
     }
+}
+
+/// Shows two shapes, on both sides of the middle.
+///
+/// # Arguments
+///
+/// * `drawing` - The picture.
+/// * `axis` - The one that goes from a side to the other.
+fn two_sides(drawing: &Drawing, axis: usize) {
+    let theme = drawing.theme;
+    let (middle, sides) = match axis {
+        0 => (
+            [[22.0, 5.0], [22.0, 39.0]],
+            [
+                [[17.0, 12.0], [17.0, 32.0], [6.0, 32.0]],
+                [[27.0, 12.0], [38.0, 32.0], [27.0, 32.0]],
+            ],
+        ),
+        1 => (
+            [[4.0, 22.0], [40.0, 22.0]],
+            [
+                [[10.0, 18.0], [22.0, 6.0], [34.0, 18.0]],
+                [[10.0, 26.0], [34.0, 26.0], [22.0, 38.0]],
+            ],
+        ),
+        _ => (
+            [[8.0, 36.0], [36.0, 8.0]],
+            [
+                [[8.0, 27.0], [8.0, 9.0], [26.0, 9.0]],
+                [[36.0, 17.0], [36.0, 35.0], [18.0, 35.0]],
+            ],
+        ),
+    };
+    for corners in sides {
+        drawing.shape(&corners, theme.hover, theme.secondary);
+    }
+    drawing.dashes(&middle, view::AXES[axis]);
 }
 
 #[cfg(test)]

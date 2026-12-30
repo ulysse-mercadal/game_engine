@@ -50,7 +50,7 @@ struct Pressed {
 
 impl MeshTool for BuildTool {
     fn look(&self) -> MeshToolLook {
-        let look = MeshToolLook::new(ID, "Free faces", Icon::Build, &sections::BUILD, 40);
+        let look = MeshToolLook::new(ID, "Free faces", Icon::FillHollow, &sections::BUILD, 40);
         look.does(OPERATION, &["edge", "point", "direction"])
             .only_on(WorkOn::Mesh)
             .taught_by(lessons::BUILD)

@@ -7,7 +7,7 @@ use editor_api::ui_kit::{Icon, KeyPart};
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{
     Carried, Given, MeshToolLook, MotionHandle, OperationEntry, OperationLook, Switch, Target,
-    fade_field, menus, sections,
+    fade_field, families, menus, sections,
 };
 
 /// The setting that changes what is around the selection.
@@ -197,6 +197,7 @@ fn push() -> OperationLook {
         &sections::DEFORM,
         50,
     )
+    .in_family(&families::VOLUME)
     .taught_by(lessons::PUSH);
     let entry = OperationEntry::hidden("Push along the normals")
         .shortcut(Modifiers::ALT, Key::S)
@@ -212,6 +213,7 @@ fn push() -> OperationLook {
 
 fn extrude() -> OperationLook {
     let tool = MeshToolLook::new(EXTRUDE, "Extrude", Icon::Extrude, &sections::BUILD, 10)
+        .in_family(&families::EXTRUDE)
         .taught_by(lessons::EXTRUDE);
     let entry = OperationEntry::hidden("Extrude")
         .key(Key::E)
@@ -273,6 +275,7 @@ fn with_axes(look: OperationLook) -> OperationLook {
 fn smooth() -> OperationLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
     let tool = MeshToolLook::new(SMOOTH, "Smooth out", Icon::Smooth, &sections::DEFORM, 10)
+        .in_family(&families::SURFACE)
         .taught_by(lessons::SMOOTH);
     let held = OperationEntry::hidden("Smooth the vertices")
         .held_as(tool)
@@ -360,6 +363,7 @@ fn bevel_vertices() -> OperationLook {
 
 fn bevel_edges() -> OperationLook {
     let tool = MeshToolLook::new(BEVEL, "Chamfer", Icon::Bevel, &sections::BUILD, 30)
+        .in_family(&families::BEVEL)
         .taught_by(lessons::BEVEL);
     let entry = edge("Bevel edges")
         .shortcut(Modifiers::COMMAND, Key::B)
@@ -384,6 +388,7 @@ fn loop_cut() -> OperationLook {
         &sections::CUT,
         10,
     )
+    .in_family(&families::LOOP)
     .taught_by(lessons::LOOP_CUT);
     let entry = edge("Loop cut")
         .shortcut(Modifiers::COMMAND, Key::R)

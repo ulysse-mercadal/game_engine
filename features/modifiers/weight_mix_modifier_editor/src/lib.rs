@@ -49,7 +49,7 @@ fn look() -> ComponentLook {
         ("Any", "Those of at least one group"),
         ("Both", "Those of both groups"),
     ];
-    ComponentLook::new(COMPONENT, Icon::Merge)
+    ComponentLook::new(COMPONENT, Icon::ModifierWeightMix)
         .named("Mix the weights")
         .added_elsewhere()
         .field(group_field())

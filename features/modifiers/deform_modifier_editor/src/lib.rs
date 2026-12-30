@@ -31,7 +31,7 @@ impl EditorPlugin for DeformEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Script)
+    ComponentLook::new(COMPONENT, Icon::ModifierDeform)
         .named("Deform")
         .added_elsewhere()
         .field(FieldLook::new("kind", "How").variants(&[

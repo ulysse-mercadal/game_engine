@@ -52,7 +52,7 @@ impl EditorPlugin for MultiresolutionEditor {
 /// How the settings of the modifier are shown.
 fn look() -> ComponentLook {
     let most = f64::from(Relief::MOST_LEVELS);
-    ComponentLook::new(COMPONENT, Icon::Grid)
+    ComponentLook::new(COMPONENT, Icon::ModifierMultiresolution)
         .named(NAME)
         .added_elsewhere()
         .field(FieldLook::new("levels", "Shown level").limits(0.0, most))

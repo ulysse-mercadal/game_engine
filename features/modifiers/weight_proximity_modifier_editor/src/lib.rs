@@ -45,7 +45,7 @@ fn look() -> ComponentLook {
         ("Edges", "Edges"),
         ("Surface", "Surface"),
     ];
-    ComponentLook::new(COMPONENT, Icon::Measure)
+    ComponentLook::new(COMPONENT, Icon::ModifierWeightProximity)
         .named("Weights from the distance")
         .added_elsewhere()
         .field(group_field())

@@ -29,7 +29,7 @@ impl EditorPlugin for SubdivisionEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Grid)
+    ComponentLook::new(COMPONENT, Icon::ModifierSubdivision)
         .named("Subdivision")
         .added_elsewhere()
         .field(FieldLook::new("levels", "Levels").limits(0.0, 6.0))

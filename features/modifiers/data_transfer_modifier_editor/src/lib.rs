@@ -44,7 +44,7 @@ fn look() -> ComponentLook {
     let farthest = FieldLook::new("farthest", "Farthest")
         .unit("m")
         .at_least(0.0);
-    ComponentLook::new(COMPONENT, Icon::Clone)
+    ComponentLook::new(COMPONENT, Icon::ModifierDataTransfer)
         .named("Copy data")
         .added_elsewhere()
         .field(FieldLook::new("object", "Source"))

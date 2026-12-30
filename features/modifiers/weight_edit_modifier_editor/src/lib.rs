@@ -31,7 +31,7 @@ impl EditorPlugin for WeightEditEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let part = |name, label| FieldLook::new(name, label).limits(0.0, 1.0).decimals(2);
-    ComponentLook::new(COMPONENT, Icon::Brush)
+    ComponentLook::new(COMPONENT, Icon::ModifierWeightEdit)
         .named("Edit the weights")
         .added_elsewhere()
         .field(group_field())

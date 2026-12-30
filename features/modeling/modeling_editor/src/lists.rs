@@ -1,6 +1,6 @@
 //! The lists of what the user can do, in the row over the view.
 
-use crate::display::read_kept_lessons;
+use crate::display::{LessonBeside, read_kept_lessons};
 use crate::keys;
 use crate::menus::{Line, entries, menus_of};
 use crate::object_mode::{OBJECT_ENTRIES, ObjectAction, ObjectEntry};
@@ -8,7 +8,7 @@ use crate::state::Modeling;
 use edit_mesh_types::Domain;
 use editor_api::PanelContext;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Entry, menu, tr};
+use editor_api::ui_kit::{Entry, is_flyout_open, menu, tr};
 use modeling_editor_types::{MODELING, MenuHeads, OperationMenu, WorkOn, menus};
 use scene_editor_types::{ViewButton, action_list};
 
@@ -46,6 +46,7 @@ impl ViewButton for ActionLists {
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
         read_kept_lessons(ui, ctx);
+        ctx.session.insert(LessonBeside(is_flyout_open(ui.ctx())));
         let mut state = ctx.session.remove::<Modeling>().unwrap_or_default();
         let edited = state.edited(ctx.world, ctx.selection.main());
         let asked = match edited {

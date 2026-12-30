@@ -1,6 +1,6 @@
-use crate::paint::{focus_ring, outline, pill};
+use crate::paint::{focus_ring, line_text, outline, pill};
 use crate::{Theme, size};
-use egui::{Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
+use egui::{Align2, FontId, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
 
 /// A box to check, with its name in a tooltip. Returns whether it was clicked. The
 /// caller changes the value.
@@ -30,6 +30,26 @@ pub fn check_row(ui: &mut Ui, name: &str, is_checked: impl Into<Option<bool>>) -
     let area = Rect::from_min_size(row.min, Vec2::splat(size::CHECK_BOX));
     let area = area.translate(vec2(0.0, (row.height() - area.height()) / 2.0));
     draw(ui, area, &response, name, is_checked.into());
+    response.clicked()
+}
+
+/// A box with its name beside it. Returns whether it was clicked. The caller changes the value.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `name` - What the box is for.
+/// * `is_checked` - Whether it is checked. `None` if several things differ.
+pub fn check_line(ui: &mut Ui, name: &str, is_checked: impl Into<Option<bool>>) -> bool {
+    let space = vec2(ui.available_width(), size::FIELD);
+    let (row, response) = ui.allocate_exact_size(space, Sense::click());
+    let middle = row.left_center() + vec2(size::GAP + size::CHECK_BOX / 2.0, 0.0);
+    let area = Rect::from_center_size(middle, Vec2::splat(size::CHECK_BOX));
+    draw(ui, area, &response, name, is_checked.into());
+    let label = row.with_min_x(area.right() + 1.5 * size::GAP);
+    let font = FontId::proportional(12.0);
+    let ink = Theme::of(ui).text;
+    line_text(ui, label, name, font, ink, Align2::LEFT_CENTER);
     response.clicked()
 }
 

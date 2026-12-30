@@ -3,7 +3,7 @@ use crate::filter_settings::Filtered;
 use crate::settings::{Held, SculptSettings};
 use crate::transform_view::TransformTool;
 use editor_api::egui::{Response, Ui, vec2};
-use editor_api::ui_kit::{Icon, segments, semibold, size, text_width, tool_line, tool_toggle, tr};
+use editor_api::ui_kit::{Icon, ToolLine, segments, semibold, size, text_width, tool_toggle, tr};
 use editor_api::{ActionContext, ToolbarPart};
 use sculpt_editor_types::{AreaShape, AreaTool, area_tools};
 
@@ -167,7 +167,7 @@ fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_on: bool, has_name: bool)
         return tool_toggle(ui, icon, name, is_on);
     }
     let width = name_width(ui, name);
-    tool_line(ui, icon, name, is_on, width)
+    ToolLine::new(icon, name).on(is_on).show(ui, width)
 }
 
 /// What the user reads for a shape.

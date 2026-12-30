@@ -1,6 +1,7 @@
-//! The box that shows how to use the tool that the user holds.
+//! The card that shows how to use a tool, and the box of the one that the user holds.
 
-use crate::display::{Display, show_lessons};
+use crate::cursor_tool::mark;
+use crate::display::{Display, LessonBeside, show_lessons};
 use crate::keys;
 use crate::last_operation::hold_shortcuts;
 use crate::lesson_example::Example;
@@ -9,10 +10,10 @@ use crate::pipeline;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::epaint::RectShape;
 use editor_api::egui::{
-    Align, Color32, Label, Layout, Pos2, Rect, Response, RichText, Role, Sense, Shape, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, style::ScrollAnimation, vec2,
+    Align, Color32, Label, Layout, Pos2, Rect, RichText, Role, Sense, Shape, Stroke, Ui,
+    WidgetInfo, pos2, vec2,
 };
-use editor_api::ui_kit::{Icon, Theme, icon_button, round_toggle, semibold, size, tr};
+use editor_api::ui_kit::{Icon, Theme, icon_button, key_cap, semibold, size, tr};
 use editor_api::{PanelContext, ViewRequest};
 use engine_api::Assets;
 use engine_api::ecs::{Entity, World};
@@ -28,24 +29,14 @@ use std::sync::Arc;
 /// The name of the cube in the world of the example.
 const CUBE: &str = "lesson";
 
-/// How far the button of the help is from the edges of what is in the box.
-const BULB_MARGIN: f32 = 4.0;
-
-/// What the box remembers about the help.
-#[derive(Clone, Copy, Default)]
-struct Help {
-    is_open: bool,
-    /// Whether it opened or closed since the last time that it was drawn.
-    is_new: bool,
-}
-
-/// Plays the [`Lesson`] of the tool that the user holds, until they close it.
-pub struct LessonBox {
+/// What draws the examples of the tools: the one that the user holds, or the one under the mouse.
+#[derive(Clone)]
+pub struct LessonCard {
     picture: Arc<Pipeline>,
     cage: Arc<Pipeline>,
 }
 
-impl Default for LessonBox {
+impl Default for LessonCard {
     fn default() -> Self {
         Self {
             picture: pipeline(include_str!("lesson.json")),
@@ -53,6 +44,10 @@ impl Default for LessonBox {
         }
     }
 }
+
+/// Plays the [`Lesson`] of the tool that the user holds, until they close it. It hides while the one of another
+/// tool is beside the list of the tools.
+pub struct LessonBox(pub LessonCard);
 
 impl ViewBox for LessonBox {
     fn workspace(&self) -> Option<&str> {
@@ -65,55 +60,84 @@ impl ViewBox for LessonBox {
 
     fn is_shown(&self, ctx: &PanelContext) -> bool {
         let display = ctx.session.get::<Display>();
-        display.is_some_and(|display| display.lessons) && Example::of_held(ctx).is_some()
+        let is_wanted = display.is_some_and(|display| display.lessons);
+        let beside = ctx.session.get::<LessonBeside>();
+        is_wanted && beside.is_none_or(|beside| !beside.0) && Example::of_held(ctx).is_some()
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
         let Some(example) = Example::of_held(ctx) else {
             return;
         };
-        let theme = Theme::of(ui);
-        ui.horizontal(|ui| {
-            let title = RichText::new(tr(example.look.label)).font(semibold(12.0));
-            ui.add(Label::new(title.color(theme.text)).selectable(false));
-            let keys = RichText::new(keys::name(ui, example.shortcuts())).size(12.0);
-            ui.add(Label::new(keys.color(theme.muted)).selectable(false));
-            let close = tr("Hide the example");
-            let space = vec2(ui.available_width(), ui.available_height());
-            let layout = Layout::right_to_left(Align::Center);
-            let button = |ui: &mut Ui| icon_button(ui, Icon::Close, close);
-            let button = ui.allocate_ui_with_layout(space, layout, button).inner;
-            if button.clicked() {
-                show_lessons(ui, ctx, false);
-            }
-        });
-        let picture = self.play(ui, ctx, &example);
-        let id = ui.scope_id().with("help");
-        let mut help_state = ui
-            .data(|data| data.get_temp::<Help>(id))
-            .unwrap_or_default();
-        if help_state.is_open {
-            let switches = example.switches();
-            ui.scope(|ui| help(ui, &example.lesson, switches));
+        if self.0.show(ui, ctx, &example, true) {
+            show_lessons(ui, ctx, false);
         }
-        bulb(ui, &picture, &mut help_state);
-        ui.data_mut(|data| data.insert_temp(id, help_state));
         if ui.ui_contains_pointer() {
             hold_shortcuts(ctx);
         }
     }
 }
 
-impl LessonBox {
-    /// The moving picture. Returns where it is.
+impl LessonCard {
+    /// Draws the name of the tool, its example, what it does and its keys. Returns whether the user closes it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `ctx` - What the editor gives to the box.
+    /// * `example` - What to show.
+    /// * `can_close` - Whether there is a button that closes it.
+    pub fn show(
+        &self,
+        ui: &mut Ui,
+        ctx: &mut PanelContext,
+        example: &Example,
+        can_close: bool,
+    ) -> bool {
+        let is_closed = heading(ui, example, can_close);
+        self.play(ui, ctx, example);
+        help(ui, &example.lesson, example.switches());
+        is_closed
+    }
+}
+
+/// The name of the tool with its key. Returns whether the user closes the example.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `example` - What is shown.
+/// * `can_close` - Whether there is a button that closes it.
+fn heading(ui: &mut Ui, example: &Example, can_close: bool) -> bool {
+    let theme = Theme::of(ui);
+    let line = vec2(ui.available_width(), size::ROW);
+    let layout = Layout::left_to_right(Align::Center);
+    let shown = ui.allocate_ui_with_layout(line, layout, |ui| {
+        let title = RichText::new(tr(example.name)).font(semibold(13.0));
+        ui.add(Label::new(title.color(theme.text)).selectable(false));
+        key_cap(ui, &keys::name(ui, example.shortcuts()));
+        if !can_close {
+            return false;
+        }
+        let space = vec2(ui.available_width(), ui.available_height());
+        let layout = Layout::right_to_left(Align::Center);
+        let button = |ui: &mut Ui| icon_button(ui, Icon::Close, tr("Hide the example"));
+        let button = ui.allocate_ui_with_layout(space, layout, button).inner;
+        button.clicked()
+    });
+    shown.inner
+}
+
+impl LessonCard {
+    /// The moving picture.
     ///
     /// # Arguments
     ///
     /// * `ui` - The box.
     /// * `ctx` - What the editor gives to the box.
     /// * `example` - What to show.
-    fn play(&self, ui: &mut Ui, ctx: &mut PanelContext, example: &Example) -> Response {
-        const RATIO: f32 = 0.62;
+    fn play(&self, ui: &mut Ui, ctx: &mut PanelContext, example: &Example) {
+        const RATIO: f32 = 0.58;
         const ROUND: f32 = 6.0;
         let width = ui.available_width();
         let (area, response) = ui.allocate_exact_size(vec2(width, width * RATIO), Sense::hover());
@@ -122,7 +146,7 @@ impl LessonBox {
         let frame = play.frame(ui, example, area);
         ctx.session.insert(play);
         let Some(frame) = frame else {
-            return response;
+            return;
         };
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, tr("Example of the tool")));
         let scale = ui.pixels_per_point();
@@ -153,70 +177,32 @@ impl LessonBox {
             ui.painter().add(image.with_texture(texture, whole));
             show(ui, area, &frame);
         }
-        response
     }
 }
 
-/// What the tool does, then its keys. The last one leaves room for the [button](bulb).
+/// What the tool does, then its keys.
 ///
 /// # Arguments
 ///
-/// * `ui` - The box.
+/// * `ui` - Where to draw.
 /// * `lesson` - Has the texts.
 /// * `switches` - The keys of the operation.
 fn help(ui: &mut Ui, lesson: &Lesson, switches: &[Switch]) {
-    const LINE: f32 = 7.0;
     let theme = Theme::of(ui);
-    let purpose = RichText::new(tr(lesson.purpose)).font(semibold(12.0));
-    ui.add(Label::new(purpose.color(theme.text)).selectable(false));
-    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), LINE), Sense::hover());
-    let stroke = Stroke::new(1.0, theme.line);
-    ui.painter().hline(line.x_range(), line.center().y, stroke);
+    let purpose = RichText::new(tr(lesson.purpose)).size(12.0);
+    ui.add(
+        Label::new(purpose.color(theme.text))
+            .wrap()
+            .selectable(false),
+    );
     ui.spacing_mut().item_spacing.y = 1.0;
     let (last, others) = match lesson.keys.split_last() {
         Some((last, others)) => (Some(last), others),
         None => (None, &[][..]),
     };
     let switches = switches.iter().map(|switch| &switch.help);
-    for keys in others.iter().chain(switches) {
-        keys.show(ui, 0.0);
-    }
-    if let Some(last) = last {
-        last.show(ui, size::ROW + 2.0 * BULB_MARGIN);
-    }
-    ui.add_space(BULB_MARGIN);
-}
-
-/// A button that shows or hides what there is to know about the tool. It is in the bottom right corner of the box,
-/// which grows upwards, so it stays under the mouse. It is only seen over the picture while nothing is shown.
-///
-/// # Arguments
-///
-/// * `ui` - The box, with everything else in it already.
-/// * `picture` - Where the picture is.
-/// * `help` - Whether it is shown.
-fn bulb(ui: &mut Ui, picture: &Response, help: &mut Help) {
-    let corner = pos2(picture.rect.right(), ui.min_rect().bottom()) - Vec2::splat(BULB_MARGIN);
-    let place = Rect::from_min_max(corner - Vec2::splat(size::ROW), corner);
-    if help.is_new {
-        help.is_new = false;
-        let below = place.translate(vec2(0.0, place.height()));
-        ui.scroll_to_rect_animation(below, Some(Align::BOTTOM), ScrollAnimation::none());
-        ui.ctx()
-            .request_discard("the box has another height, and it is placed from its bottom");
-    }
-    let is_seen = help.is_open || ui.rect_contains_pointer(picture.rect);
-    let mut corner = ui.new_child(
-        UiBuilder::new()
-            .scope_id(ui.scope_id().with("bulb"))
-            .max_rect(place),
-    );
-    corner.set_opacity(if is_seen { 1.0 } else { 0.0 });
-    let name = tr("How to use this tool");
-    if round_toggle(&mut corner, Icon::PointLight, name, help.is_open).clicked() {
-        help.is_open = !help.is_open;
-        help.is_new = true;
-        ui.ctx().request_repaint();
+    for keys in others.iter().chain(switches).chain(last) {
+        keys.show(ui);
     }
 }
 
@@ -280,10 +266,26 @@ fn show(ui: &Ui, area: Rect, frame: &Frame) {
     if let Some(on_edge) = &frame.on_edge {
         on_edge.show(&sketch(Sketch::DRAWN));
     }
+    if let Some(around) = &frame.around {
+        painter.add(Shape::convex_polygon(
+            around.clone(),
+            Sketch::DRAWN.gamma_multiply(0.14),
+            Stroke::NONE,
+        ));
+        painter.add(Shape::closed_line(
+            around.clone(),
+            Stroke::new(1.5, Sketch::DRAWN),
+        ));
+    }
+    if let Some(place) = frame.cursor.and_then(|place| frame.projection.point(place)) {
+        mark(&painter, place);
+    }
     if frame.drawn.len() > 1 {
         let sketch = sketch(Sketch::DRAWN);
         sketch.path(&frame.drawn);
-        frame.drawn.iter().for_each(|place| sketch.dot(*place, 2.5));
+        if frame.has_corners {
+            frame.drawn.iter().for_each(|place| sketch.dot(*place, 2.5));
+        }
     }
     if let Some((place, value)) = &frame.value {
         sketch(Sketch::STILL).text_on_screen(*place, value);

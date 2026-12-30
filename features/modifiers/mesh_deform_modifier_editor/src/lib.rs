@@ -37,7 +37,7 @@ impl EditorPlugin for MeshDeformEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Icosphere)
+    ComponentLook::new(COMPONENT, Icon::ModifierMeshDeform)
         .named("Mesh cage")
         .added_elsewhere()
         .field(FieldLook::new("cage", "Cage"))

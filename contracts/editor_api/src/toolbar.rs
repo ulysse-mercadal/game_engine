@@ -17,6 +17,11 @@ pub trait ToolbarPart: Send + Sync {
         None
     }
 
+    /// Whether it goes with the part before it, without a line between them.
+    fn follows_others(&self) -> bool {
+        false
+    }
+
     /// Draws the controls. Called at each frame. They follow each other from left to
     /// right. What the user chooses there is usually kept in
     /// [`ActionContext::session`].

@@ -29,7 +29,7 @@ impl EditorPlugin for SolidifyEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Group)
+    ComponentLook::new(COMPONENT, Icon::ModifierSolidify)
         .named("Solidify")
         .added_elsewhere()
         .field(

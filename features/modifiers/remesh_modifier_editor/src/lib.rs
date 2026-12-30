@@ -41,7 +41,7 @@ fn look() -> ComponentLook {
     let size = FieldLook::new("size", "Size").unit("m").at_least(0.001);
     let angle = FieldLook::new("flattens", "Merge flat faces").kind(FieldKind::Angle);
     let angle = angle.limits(0.0, 90.0).unit("°").decimals(1);
-    ComponentLook::new(COMPONENT, Icon::Grid)
+    ComponentLook::new(COMPONENT, Icon::ModifierRemesh)
         .named("Remesh")
         .added_elsewhere()
         .field(FieldLook::new("shape", "Shape").variants(shapes))

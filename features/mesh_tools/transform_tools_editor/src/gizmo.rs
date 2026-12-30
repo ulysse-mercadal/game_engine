@@ -5,8 +5,8 @@ use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use glam::Vec3;
 use modeling_editor_types::{
-    Gizmo, Handle, MeshTool, MeshToolContext, MeshToolLook, ToolStep, on_screen, sections,
-    use_handles,
+    Gizmo, Handle, MeshTool, MeshToolContext, MeshToolLook, ToolStep, families, on_screen,
+    sections, use_handles,
 };
 use scene_editor_types::ToolSettings;
 
@@ -44,7 +44,9 @@ impl MeshTool for GizmoTool {
         match self {
             Self::Move | Self::All => look.does("mesh.move", &["offset"]),
             Self::Rotate => look.does("mesh.rotate", &["angle", "axis", "center", "stretch"]),
-            Self::Resize => look.does("mesh.resize", &["factors", "center"]),
+            Self::Resize => look
+                .in_family(&families::SIZE)
+                .does("mesh.resize", &["factors", "center"]),
         }
         .taught_by(match self {
             Self::Move => lessons::MOVE,

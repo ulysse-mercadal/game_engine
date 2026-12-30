@@ -37,7 +37,7 @@ impl EditorPlugin for SurfaceDeformEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Clone)
+    ComponentLook::new(COMPONENT, Icon::ModifierSurfaceDeform)
         .named("Follow a surface")
         .added_elsewhere()
         .field(FieldLook::new("object", "Object"))

@@ -1,6 +1,6 @@
 use crate::settings::{Held, SculptSettings};
 use editor_api::egui::{ScrollArea, Ui, vec2};
-use editor_api::ui_kit::{Icon, caption, search, section, tool_line, tr};
+use editor_api::ui_kit::{Icon, ToolLine, caption, search, section, tr};
 use editor_api::{Panel, PanelContext};
 use sculpt_editor_types::{SculptBrushKind, sculpt_brushes};
 
@@ -69,7 +69,9 @@ fn lines(ui: &mut Ui, brushes: &[SculptBrushKind], current: Option<&str>) -> Opt
         ui.horizontal(|ui| {
             for kind in brushes {
                 let is_held = current == Some(kind.id);
-                let line = tool_line(ui, kind.icon, tr(kind.label), is_held, width);
+                let line = ToolLine::new(kind.icon, tr(kind.label))
+                    .on(is_held)
+                    .show(ui, width);
                 if line.on_hover_text(tr(kind.help)).clicked() {
                     chosen = Some(kind.id);
                 }

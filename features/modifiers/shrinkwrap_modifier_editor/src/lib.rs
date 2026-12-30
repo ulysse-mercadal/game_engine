@@ -44,7 +44,7 @@ fn look() -> ComponentLook {
         ("Inside", "Only push inside"),
     ];
     let farthest = FieldLook::new("farthest", "Farthest").unit("m");
-    ComponentLook::new(COMPONENT, Icon::Magnet)
+    ComponentLook::new(COMPONENT, Icon::ModifierShrinkwrap)
         .named("Stick to a surface")
         .added_elsewhere()
         .field(FieldLook::new("object", "Object"))

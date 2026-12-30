@@ -4,13 +4,11 @@ use crate::change::MERGE_CLOSER_THAN;
 use crate::kept::{check_length, keep, kept};
 use bevy_reflect::Reflect;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, Number, Property, caption, number, tool_with_options, tr};
-use editor_api::{
-    Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook, ToolbarPart,
-};
+use editor_api::ui_kit::{Icon, Number, Property, check_line, number, tr};
+use editor_api::{Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Component, Resource, Value};
-use modeling_editor_types::MODELING;
+use modeling_editor_types::{MODELING, MagnetOption};
 
 const LABEL: &str = "Merge automatically";
 /// How close vertices have to be when it is turned on, in meters.
@@ -64,22 +62,17 @@ pub fn action() -> ActionLook<ToggleAutoMerge> {
     look.entry(entry.icon(Icon::Merge).only_in(MODELING))
 }
 
-pub struct AutoMergeToggle;
+/// The line of the magnet that merges what it sticks together.
+pub struct AutoMergeOption;
 
-impl ToolbarPart for AutoMergeToggle {
-    fn order(&self) -> i32 {
-        51
-    }
-
-    fn workspace(&self) -> Option<&str> {
-        Some(MODELING)
-    }
-
+impl MagnetOption for AutoMergeOption {
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext) {
-        let (name, old) = (tr(LABEL), distance(ctx.session));
-        let mut new = None;
-        let is_clicked = tool_with_options(ui, Icon::Merge, name, name, old > 0.0, |ui| {
-            let label = tr("Distance");
+        let old = distance(ctx.session);
+        let is_on = old > 0.0;
+        let name = tr("Merge what touches");
+        let mut change = check_line(ui, name, is_on).then(ToggleAutoMerge::default);
+        if is_on {
+            let label = tr("Merge closer than");
             let options = Number {
                 unit: "m",
                 decimals: 4,
@@ -88,15 +81,13 @@ impl ToolbarPart for AutoMergeToggle {
                 ..Number::default()
             };
             let field = |ui: &mut Ui| number(ui, label, old, &options);
-            let edited = Property::new(label).show(ui, field).0;
-            new = edited.map(|edited| edited.value as f32);
-            caption(
-                ui,
-                tr("Vertices that end closer than this to another one become one with it."),
-            );
-        });
-        if is_clicked || new.is_some() {
-            ctx.commands.act(&ToggleAutoMerge { distance: new });
+            if let Some(edited) = Property::new(label).show(ui, field).0 {
+                let distance = Some(edited.value as f32);
+                change = Some(ToggleAutoMerge { distance });
+            }
+        }
+        if let Some(change) = change {
+            ctx.commands.act(&change);
         }
     }
 }

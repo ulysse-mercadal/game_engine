@@ -31,7 +31,7 @@ impl EditorPlugin for BevelEditor {
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Mesh)
+    ComponentLook::new(COMPONENT, Icon::Bevel)
         .named("Bevel")
         .added_elsewhere()
         .field(

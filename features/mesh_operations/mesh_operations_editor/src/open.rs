@@ -7,7 +7,7 @@ use editor_api::FieldLook;
 use editor_api::egui::{Key, Modifiers};
 use editor_api::ui_kit::Icon;
 use modeling_editor_types::{
-    Carried, MeshToolLook, MotionHandle, OperationEntry, OperationLook, menus, sections,
+    Carried, MeshToolLook, MotionHandle, OperationEntry, OperationLook, families, menus, sections,
 };
 
 /// How to show the operations that open or cut a surface.
@@ -21,6 +21,7 @@ pub fn looks() -> Vec<OperationLook> {
         &sections::CUT,
         60,
     )
+    .in_family(&families::RIP)
     .taught_by(lessons::RIP_EXTEND);
     vec![
         OperationLook::new("mesh.connect_path").entry(path),
@@ -51,6 +52,7 @@ fn vertex(label: &'static str) -> OperationEntry {
 
 fn rip() -> OperationLook {
     let tool = MeshToolLook::new("mesh_operations.rip", "Rip", Icon::Rip, &sections::CUT, 50)
+        .in_family(&families::RIP)
         .taught_by(lessons::RIP);
     let fill =
         OperationEntry::new("Rip and fill", &menus::VERTEX_MORE).shortcut(Modifiers::ALT, Key::V);
