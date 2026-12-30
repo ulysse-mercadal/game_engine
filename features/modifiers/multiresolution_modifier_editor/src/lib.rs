@@ -2,6 +2,7 @@
 
 mod change;
 mod choose;
+mod lesson;
 mod levelled;
 mod part;
 mod section;
@@ -41,6 +42,7 @@ impl EditorPlugin for MultiresolutionEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
         registrar.provide::<ModifierParts>(Box::new(LevelButtons));
         registrar.provide::<SculptSections>(Box::new(LevelSection));

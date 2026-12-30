@@ -2,6 +2,7 @@
 
 mod add;
 mod bound;
+mod lesson;
 mod marks;
 
 use bound::BoundHook;
@@ -31,6 +32,7 @@ impl EditorPlugin for HookEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
         registrar.provide::<ModifierBindings>(Box::new(ModifierBinding::of::<BoundHook>()));
         registrar.provide::<ViewMarks>(Box::new(marks::HookMarks));

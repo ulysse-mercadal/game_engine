@@ -245,6 +245,7 @@ pub struct ToolLine<'a> {
     keys: &'a str,
     is_on: bool,
     opens: bool,
+    role: Role,
 }
 
 impl<'a> ToolLine<'a> {
@@ -263,6 +264,7 @@ impl<'a> ToolLine<'a> {
             keys: "",
             is_on: false,
             opens: false,
+            role: Role::Button,
         }
     }
 
@@ -293,6 +295,15 @@ impl<'a> ToolLine<'a> {
     /// * `opens` - Whether there are others.
     pub fn opens(mut self, opens: bool) -> Self {
         self.opens = opens;
+        if opens {
+            self.role = Role::ComboBox;
+        }
+        self
+    }
+
+    /// Makes it one of several choices where a single one counts at a time, for those who do not see the screen.
+    pub fn exclusive(mut self) -> Self {
+        self.role = Role::RadioButton;
         self
     }
 
@@ -320,7 +331,9 @@ impl<'a> ToolLine<'a> {
     pub fn show(self, ui: &mut Ui, width: f32) -> Response {
         let theme = Theme::of(ui);
         let (area, response) = ui.allocate_exact_size(vec2(width, size::FIELD), Sense::click());
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, self.is_on, self.name));
+        response.widget_info(|| {
+            WidgetInfo::selected(self.role, ui.is_enabled(), self.is_on, self.name)
+        });
         let (fill, ink, faint) = match (self.is_on, response.hovered()) {
             (true, false) => (theme.green, theme.on_green, theme.on_green),
             (true, true) => (theme.green_hover, theme.on_green, theme.on_green),

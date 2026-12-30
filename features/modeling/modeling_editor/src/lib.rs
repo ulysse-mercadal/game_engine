@@ -24,6 +24,7 @@ mod magnet;
 mod menus;
 mod mesh_actions;
 mod modifier_actions;
+mod modifier_film;
 mod modifiers_panel;
 mod motion;
 mod next_motion;
@@ -95,7 +96,7 @@ impl EditorPlugin for ModelingEditor {
         let lessons = lesson::LessonCard::default();
         registrar.workspace_panel(TOOLS, ToolsPanel::new(lessons.clone()));
         registrar.workspace_panel(TOOL, ToolPanel);
-        registrar.workspace_panel(MODIFIERS, ModifiersPanel);
+        registrar.workspace_panel(MODIFIERS, ModifiersPanel(lessons.clone()));
         registrar.extension_point::<OperationLooks>();
         registrar.extension_point::<CheckLooks>();
         registrar.extension_point::<MagnetOptions>();

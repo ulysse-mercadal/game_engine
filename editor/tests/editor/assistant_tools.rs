@@ -6,8 +6,8 @@ use crate::texture_coordinates::{editor_of, mesh, squares};
 use crate::window::*;
 use animation_types::Curves;
 use edit_mesh_types::{Domain, EditableMesh, StoredMesh, names};
-use editor_api::egui::accesskit::{Role, Toggled};
-use egui_kittest::kittest::{NodeT, Queryable};
+use editor_api::egui::accesskit::Role;
+use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
 use glam::{Vec2, vec2};
@@ -386,9 +386,9 @@ fn the_settings_of_an_ai_are_not_kept_for_the_user() {
         ]),
     );
     session.window.run_steps(3);
-    let name = "Déplacer aussi autour de la sélection";
-    let button = session.window.get_by_role_and_label(Role::Button, name);
-    assert_eq!(button.accesskit_node().toggled(), Some(Toggled::False));
+    let window = &session.window;
+    let button = window.get_by_role_and_label(Role::ComboBox, "Influence");
+    assert_eq!(button.value().unwrap_or_default(), "");
 }
 
 #[test]

@@ -22,6 +22,7 @@ mod pivot;
 mod quiet;
 mod readable;
 mod running;
+mod sample;
 mod shape_to_draw;
 mod sketch;
 mod start_motion;
@@ -48,7 +49,7 @@ pub use mesh_tool::{
     Aimed, HeldTool, MeshInView, MeshSight, MeshTool, MeshToolContext, MeshToolLook, MeshTools,
     ToolOperation, ToolStep,
 };
-pub use modifier::{ModifierLook, ModifierLooks, fade_field};
+pub use modifier::{ModifierLesson, ModifierLook, ModifierLooks, fade_field};
 pub use modifier_part::{ModifierPart, ModifierParts};
 pub use operate::{
     AddMesh, ChangeLast, Operate, ReadyOperation, base_of, counts, new_mesh, operation_descriptor,
@@ -62,6 +63,7 @@ pub use pivot::{Pivot, active_place};
 pub use quiet::Quiet;
 pub use readable::{readable_area, readable_length};
 pub use running::{RunningOperation, apply_operation, find_operation, missing};
+pub use sample::{Paint, Sample, SampleObject};
 pub use shape_to_draw::ShapeToDraw;
 pub use sketch::Sketch;
 pub use start_motion::{HeldAxis, StartMotion};

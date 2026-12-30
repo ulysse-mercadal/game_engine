@@ -14,4 +14,5 @@ workspace = true
 [dependencies]
 editor_api.workspace = true
 engine_api.workspace = true
+glam.workspace = true
 modeling_editor_types.workspace = true

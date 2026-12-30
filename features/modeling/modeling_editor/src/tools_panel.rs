@@ -5,7 +5,9 @@ use crate::lesson::LessonCard;
 use crate::lesson_example::Example;
 use crate::state::Modeling;
 use editor_api::egui::{Popup, Response, RichText, ScrollArea, Ui, vec2};
-use editor_api::ui_kit::{Button, Icon, Theme, ToolLine, close_flyout, flyout, flyout_card, tr};
+use editor_api::ui_kit::{
+    Button, Icon, Theme, ToolLine, close_flyout, flyout, flyout_beside, flyout_card, tr,
+};
 use editor_api::{Panel, PanelContext};
 use engine_api::ecs::Resource;
 use modeling_editor_types::menus::ADD;
@@ -181,28 +183,33 @@ impl ToolsPanel {
         flyout(line, |ui| {
             let seen = ui.scope_id().with("seen");
             let mut aimed = ui.data(|data| data.get_temp::<usize>(seen));
-            ui.horizontal_top(|ui| {
-                if variants.len() > 1 {
-                    let chosen = flyout_card(ui, |ui| {
-                        ui.set_width(LIST);
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        list(ui, ctx, variants, first, held, &mut aimed)
-                    });
-                    if let Some(chosen) = chosen {
-                        chosen.take(ctx);
-                        close_flyout(ui.ctx());
-                    }
+            let has_list = variants.len() > 1;
+            if has_list {
+                let chosen = flyout_card(ui, |ui| {
+                    ui.set_width(LIST);
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    list(ui, ctx, variants, first, held, &mut aimed)
+                });
+                if let Some(chosen) = chosen {
+                    chosen.take(ctx);
+                    close_flyout(ui.ctx());
                 }
-                let shown = aimed.and_then(|index| variants.get(index));
-                let shown = shown.unwrap_or(first);
-                let way = shown.way.map(|way| way.label);
-                if let Some(example) = Example::of(ctx, shown.tool, way) {
+            }
+            let shown = aimed.and_then(|index| variants.get(index));
+            let shown = shown.unwrap_or(first);
+            let way = shown.way.map(|way| way.label);
+            if let Some(example) = Example::of(ctx, shown.tool, way) {
+                let mut card = |ui: &mut Ui| {
                     flyout_card(ui, |ui| {
                         ui.set_width(CARD);
                         self.lessons.show(ui, ctx, &example, false);
                     });
+                };
+                match has_list {
+                    true => flyout_beside(ui, card),
+                    false => card(ui),
                 }
-            });
+            }
             if let Some(aimed) = aimed {
                 ui.data_mut(|data| data.insert_temp(seen, aimed));
             }

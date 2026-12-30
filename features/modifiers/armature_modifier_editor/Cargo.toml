@@ -17,5 +17,6 @@ editor_api.workspace = true
 engine_api.workspace = true
 glam.workspace = true
 modeling_editor_types.workspace = true
+serde_json.workspace = true
 skeleton_editor_types.workspace = true
 skeleton_types.workspace = true

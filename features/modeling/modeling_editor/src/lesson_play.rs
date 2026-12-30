@@ -294,7 +294,7 @@ fn beside(end: Pos2, area: Rect) -> Vec2 {
 /// # Arguments
 ///
 /// * `room` - How much room to leave above the cube, in meters.
-fn eye(room: f32) -> Viewpoint {
+pub fn eye(room: f32) -> Viewpoint {
     const FROM: Vec3 = Vec3::new(2.6, 2.3, 4.4);
     /// How high the cube looks from there, in meters.
     const CUBE: f32 = 1.85;
@@ -331,7 +331,7 @@ fn until_next(time: f64) -> Duration {
 /// * `time` - Now.
 /// * `start` - When it starts.
 /// * `end` - When it ends.
-fn part(time: f64, start: f64, end: f64) -> f32 {
+pub fn part(time: f64, start: f64, end: f64) -> f32 {
     let done = ((time - start) / (end - start)).clamp(0.0, 1.0) as f32;
     done * done * (3.0 - 2.0 * done)
 }

@@ -418,7 +418,9 @@ pub fn choose_in(window: &mut Window, field: &str, entry: &str) {
     window.run_steps(3);
     window.get_by_role_and_label(role, field).click();
     window.run_steps(3);
-    click(window, entry);
+    let entries = window.query_all_by_role_and_label(Role::Button, entry);
+    entries.last().expect("the list has it").click();
+    window.run_steps(3);
 }
 
 /// Clicks twice on a button.

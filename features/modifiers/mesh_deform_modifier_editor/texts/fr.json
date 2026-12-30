@@ -1,5 +1,6 @@
 {
   "Cage": "Cage",
+  "Deforms by following another mesh around it": "Déforme en suivant un autre maillage qui l'entoure",
   "Mesh cage": "Cage de maillage",
   "Strength": "Force",
   "the cage has too many vertices for this mesh: a simple shape is enough": "la cage a trop de sommets pour ce maillage : une forme simple suffit"
