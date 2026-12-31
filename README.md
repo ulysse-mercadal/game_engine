@@ -428,7 +428,12 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - The toolbar has what every move follows, and an arrow next to a button opens its options. The magnet stops
   moves on steps, vertices, edges or faces, and Ctrl does the opposite while it is held. The symmetry moves
   the other side of the mesh too. O makes what is around the selection follow it, and the wheel changes how far.
-  The two lists choose the axes, and the point that things turn and grow around.
+  The two lists choose the axes, and the point that things turn and grow around, or each around its own. The keys
+  comma and point open them under the mouse.
+- The numeric keypad turns the view: 1, 3 and 7 look from the front, the right and the top, 5 takes the perspective
+  away and the point goes to what is selected. / only shows what is selected, until it is pressed again. Ctrl+C and
+  Ctrl+V copy objects.
+- T leaves only the icons of the tools, and N hides the column on the right.
 - The list `Display`, over the view, also chooses what is seen of the mesh: the edges
   with a mark, the normals, and the lengths, angles and areas of what is selected.
 - `Flaw to show`, in the same list, colors what may be wrong: overhangs and thin walls for a 3D printer, faces that cross,
@@ -443,14 +448,15 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - `Shade`, at the top of the lists `Object` and `Mesh`, makes the faces flat, or smooths what is between them.
 - The panel `Tools` has what the left button of the mouse does in the view: select in several ways, move,
   turn or resize with handles, cut, build faces, measure. An operation that is held as a tool, such as
-  `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
+  `Extrude`, starts each time the mouse is dragged, and has a handle with a plus to pull, or the
   circle of `Resize` for a size. What it gives is written beside the mouse.
   Escape lets the tool go. K takes the knife.
 - The panel shows the tools by what they are for, and an arrow at the end of a line opens those that do almost the
   same. The objects of the scene are on the right, above the settings of the tool, the properties and the modifiers.
 - An example of the tool plays in a corner of the view, such as an arrow that pulls a
   face for `Extrude`. A light
-  bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and the list
+  bulb over it opens the rest below. The same help is there when a key starts the tool. The cross closes it, for every
+  tool and for the next times, and the list
   `Display` brings it back.
 - D draws a note on what is under the mouse, for a single line. Notes are an object of the scene, that
   the game does not show, and `Follow a note` in the menu of Shift+S bends the selected edges along it.
