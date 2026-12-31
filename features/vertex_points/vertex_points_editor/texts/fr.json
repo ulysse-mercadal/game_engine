@@ -1,4 +1,5 @@
 {
+  "An object cannot go below itself": "Un objet ne peut pas aller sous lui-même",
   "Attach objects to the vertices": "Attacher des objets aux sommets",
   "Point": "Point",
   "Point of a mesh": "Point d'un maillage",

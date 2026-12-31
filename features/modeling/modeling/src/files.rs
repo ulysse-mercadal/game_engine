@@ -3,7 +3,7 @@ use engine_api::ecs::{Resource, World};
 use engine_api::{Assets, Task, Tasks};
 use import_types::SourceFile;
 use modeling_types::{MeshFile, MeshFiles};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 type ReadMesh = Result<EditMesh, String>;
@@ -49,6 +49,9 @@ pub(crate) fn follow(world: &World) {
         reading: &mut reading,
     };
     let may_have_changed = reader.follow_disk();
+    if may_have_changed {
+        reader.follow_unused();
+    }
     for object in world.query::<&EditableMesh>().iter() {
         if !object.path.is_empty() {
             reader.need(&object.path, may_have_changed);
@@ -75,6 +78,18 @@ impl FileReader<'_> {
         let files = &mut self.files.0;
         files.retain(|_, file| !matches!(file, MeshFile::Failed(_)));
         true
+    }
+
+    /// Reads again the files whose mesh is in memory, even those that no object uses now: one can use
+    /// them again later.
+    fn follow_unused(&mut self) {
+        let meshes = self.assets.names::<StoredMesh>().into_iter();
+        let read = meshes.filter(|path| self.known(path).is_some());
+        let started = self.reading.tasks.keys().map(String::as_str);
+        let paths: BTreeSet<_> = read.chain(started).map(str::to_owned).collect();
+        for path in paths {
+            self.need(&path, true);
+        }
     }
 
     /// Reads a file if its mesh is not there, or if it may have changed.
@@ -148,7 +163,8 @@ impl FileReader<'_> {
     /// Follows what a file has now. What was changed here stays.
     ///
     /// If the file has the same mesh, the one in memory stays, so that nothing is
-    /// computed again.
+    /// computed again. If it did not change, what is known of it stays too, so that undoing what
+    /// was changed here gives what is on the disk.
     ///
     /// # Arguments
     ///
@@ -160,16 +176,17 @@ impl FileReader<'_> {
         let current = current.map(|mesh| mesh.0.clone());
         let is_changed_here = current.is_some() && !is_same(known.as_ref(), current.as_ref());
         self.reading.lost.remove(path);
-        let file = match (mesh, current) {
-            (Ok(mesh), Some(current)) if *current == mesh => MeshFile::Known(current),
-            (Ok(mesh), _) => {
+        let file = match (mesh, current, known) {
+            (Ok(mesh), Some(current), _) if *current == mesh => MeshFile::Known(current),
+            (Ok(mesh), Some(_), Some(known)) if *known == mesh => MeshFile::Known(known),
+            (Ok(mesh), ..) => {
                 let mesh = Arc::new(mesh);
                 if !is_changed_here {
                     self.assets.insert(path, StoredMesh(mesh.clone()));
                 }
                 MeshFile::Known(mesh)
             }
-            (Err(error), _) => {
+            (Err(error), _, known) => {
                 let lost = known.map(|known| (path.to_owned(), known));
                 self.reading.lost.extend(lost);
                 MeshFile::Failed(error)
