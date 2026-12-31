@@ -145,6 +145,35 @@ fn a_new_scene_gets_a_name_when_it_is_saved() {
     no_message(&window);
 }
 
+/// A click on the button leaves the field, which then shows the last name that was accepted.
+#[test]
+fn a_refused_name_does_not_save_with_the_last_one() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    rename_lamp(&mut window);
+    let before = copy.read("start.scene");
+    press(&mut window, Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    write(&mut window, "Nom de la scène", "a: b");
+    click(&mut window, "Enregistrer");
+    assert_eq!(copy.read("start.scene"), before);
+    assert!(is_shown(&window, "Enregistrer"));
+}
+
+#[test]
+fn a_name_that_is_written_warns_before_it_replaces_a_scene() {
+    let copy = Copy::new();
+    std::fs::write(copy.0.path().join("scenes/cave.scene"), "kept").unwrap();
+    let mut window = copy.open();
+    rename_lamp(&mut window);
+    press(&mut window, Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    write(&mut window, "Nom de la scène", "cave");
+    assert!(!is_shown(&window, "Enregistrer"));
+    assert_eq!(copy.read("cave.scene"), "kept");
+    click(&mut window, "Remplacer");
+    assert!(copy.read("cave.scene").contains("Moon"));
+    no_message(&window);
+}
+
 /// Without changes, nothing is asked.
 #[test]
 fn changes_are_not_lost_without_asking() {

@@ -1,4 +1,4 @@
-use crate::property::side_button;
+use crate::property::{draw_side_icon, side_area};
 use crate::{Icon, Theme, size, tr, tr_with};
 use egui::epaint::RectShape;
 use egui::mutex::Mutex;
@@ -52,8 +52,7 @@ struct Search {
 /// * `field` - The field that the button is in.
 pub fn eyedropper(ui: &Ui, name: &str, field: Rect) -> Option<[u8; 3]> {
     let id = ui.scope_id().with(("eyedropper", name));
-    let is_shown = ui.rect_contains_pointer(field) || ui.memory(|memory| memory.has_focus(id));
-    if is_shown && button(ui, id, name, field) {
+    if button(ui, id, name, field) {
         start(ui.ctx(), id);
     }
     let found = continue_search(ui, id)?;
@@ -65,7 +64,9 @@ pub fn eyedropper_width() -> f32 {
     size::GUTTER + 6.0
 }
 
-/// Draws the button at the end of a field. Returns whether it was clicked.
+/// The button at the end of a field. Returns whether it was clicked.
+///
+/// It is there even while it is not drawn, for the keyboard to reach it.
 ///
 /// # Arguments
 ///
@@ -77,14 +78,11 @@ fn button(ui: &Ui, id: Id, name: &str, field: Rect) -> bool {
     let center = field.right_center() - vec2(eyedropper_width() / 2.0 + 2.0, 0.0);
     let area = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
     let label = tr_with("Pick the color: {name}", &[("name", &name)]);
-    side_button(
-        ui,
-        id,
-        area,
-        Icon::Eyedropper,
-        &label,
-        tr("Pick in the window"),
-    )
+    let response = side_area(ui, id, area, &label);
+    if ui.rect_contains_pointer(field) || response.has_focus() {
+        draw_side_icon(ui, &response, Icon::Eyedropper);
+    }
+    response.on_hover_text(tr("Pick in the window")).clicked()
 }
 
 fn search_id() -> Id {
@@ -371,6 +369,7 @@ fn code(painter: &Painter, area: Rect, color: Color32, ink: Color32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::{Event, RawInput};
 
     const WINDOW: Rect = Rect::from_min_max(Pos2::ZERO, pos2(800.0, 600.0));
 
@@ -392,5 +391,32 @@ mod tests {
             assert!(WINDOW.contains_rect(area), "{area:?}");
             assert!(!area.contains(point));
         }
+    }
+
+    #[test]
+    fn the_button_can_be_reached_with_the_keyboard() {
+        let ctx = Context::default();
+        crate::install(&ctx);
+        let mut was_reached = false;
+        for index in 0..8 {
+            let tab = Event::Key {
+                key: Key::Tab,
+                physical_key: None,
+                pressed: index % 2 == 0,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            let input = RawInput {
+                events: vec![tab],
+                ..RawInput::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                crate::color(ui, "Color", [1, 2, 3]);
+                let id = ui.scope_id().with(("eyedropper", "Color"));
+                was_reached |= ui.memory(|memory| memory.has_focus(id));
+            });
+            output.textures_delta.clear();
+        }
+        assert!(was_reached);
     }
 }

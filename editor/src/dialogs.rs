@@ -10,7 +10,7 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{
     Button, ButtonKind, Entry, Icon, Theme, check_box, error_details, icon_button, line_text,
-    semibold, size, text, tr, tr_with,
+    semibold, size, text, text_being_written, tr, tr_with,
 };
 use engine::PluginState;
 use serde_json::json;
@@ -324,10 +324,16 @@ fn save_ui(
     file: &SceneFile,
 ) -> Option<Option<String>> {
     title(ui, tr("Save the scene as"));
-    if let Some(new) = text(ui, tr("Name of the scene"), &**name, name_problem) {
-        *name = new;
+    let field = tr("Name of the scene");
+    let left = text_being_written(ui, field);
+    let accepted = text(ui, field, &**name, name_problem);
+    let draft = text_being_written(ui, field).or(left);
+    let written = accepted.clone().or(draft);
+    let written = written.unwrap_or_else(|| name.clone());
+    if let Some(accepted) = accepted {
+        *name = accepted;
     }
-    let replaces = file.would_replace(name);
+    let replaces = file.would_replace(&written);
     if replaces {
         ui.add_space(8.0);
         let warning = tr("A scene already has this name: it will be replaced.");
@@ -337,7 +343,7 @@ fn save_ui(
         ui.add_space(8.0);
         error_details(ui, error, WIDTH);
     }
-    let is_valid = name_problem(name).is_none();
+    let is_valid = name_problem(&written).is_none();
     buttons(ui, |ui| {
         let save = match replaces {
             true => Button::new(tr("Replace")).kind(ButtonKind::Risky),
@@ -346,7 +352,7 @@ fn save_ui(
         let save = ui.add_enabled_ui(is_valid, |ui| save.show(ui)).inner;
         let cancel = Button::new(tr("Cancel")).show(ui);
         match (save.clicked(), cancel.clicked()) {
-            (true, _) => Some(Some(name.clone())),
+            (true, _) => Some(Some(written)),
             (_, true) => Some(None),
             _ => None,
         }

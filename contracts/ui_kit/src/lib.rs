@@ -63,7 +63,7 @@ pub use press::is_pressed_on;
 pub use property::{Property, beside, link_toggle};
 pub use readings::{Reading, readings};
 pub use state::{badge, caption, empty_state, error_details, placeholder};
-pub use text::{Written, search, text, write_over};
+pub use text::{Written, search, text, text_being_written, write_over};
 pub use theme::{Category, DARK, LIGHT, Theme, size, view};
 pub use tile::{Tile, icon_tile};
 pub use toggles::{axis_toggles, segments};

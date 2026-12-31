@@ -3,8 +3,8 @@ use crate::{CHEVRON, Icon, Theme, size, tr, tr_with};
 use egui::emath::GuiRounding;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, Align2, Color32, FontId, Id, Layout, Rect, Role, Sense, Ui, UiBuilder, Vec2, WidgetInfo,
-    pos2, vec2,
+    Align, Align2, Color32, FontId, Id, Layout, Rect, Response, Role, Sense, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 
 /// Left of the labels of a component.
@@ -211,19 +211,43 @@ pub(crate) fn side_button(
     name: &str,
     tooltip: &str,
 ) -> bool {
-    let theme = Theme::of(ui);
+    let response = side_area(ui, id, area, name);
+    draw_side_icon(ui, &response, icon);
+    response.on_hover_text(tooltip).clicked()
+}
+
+/// What the user does with a small button beside a field, that is not drawn yet.
+///
+/// # Arguments
+///
+/// * `ui` - Where it is.
+/// * `id` - The id of the button.
+/// * `area` - Where it is.
+/// * `name` - What it does, for screen readers.
+pub(crate) fn side_area(ui: &Ui, id: Id, area: Rect, name: &str) -> Response {
     let enabled = ui.is_enabled();
     let response = ui.interact(area, id, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
-    let color = if !enabled {
+    response
+}
+
+/// Draws the icon of a small button beside a field.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+/// * `response` - The button, from [`side_area`].
+/// * `icon` - What it shows.
+pub(crate) fn draw_side_icon(ui: &Ui, response: &Response, icon: Icon) {
+    let theme = Theme::of(ui);
+    let color = if !ui.is_enabled() {
         theme.disabled
     } else if response.hovered() || response.has_focus() {
         theme.text
     } else {
         theme.secondary
     };
-    icon.paint(ui, area.center(), CHEVRON, color);
-    response.on_hover_text(tooltip).clicked()
+    icon.paint(ui, response.rect.center(), CHEVRON, color);
 }
 
 /// A small button at the end of the label of numbers that can keep their proportions.
