@@ -161,7 +161,7 @@ impl ToolsPanel {
         }
     }
 
-    /// Shows the variants of a line beside it, with the example of the one under the mouse.
+    /// Shows the variants of a line beside it, with the example of the last one under the mouse since it opened.
     ///
     /// # Arguments
     ///
@@ -182,7 +182,10 @@ impl ToolsPanel {
         const CARD: f32 = 288.0;
         flyout(line, |ui| {
             let seen = ui.scope_id().with("seen");
-            let mut aimed = ui.data(|data| data.get_temp::<usize>(seen));
+            let frame = ui.ctx().cumulative_frame_nr();
+            let last = ui.data(|data| data.get_temp::<(u64, usize)>(seen));
+            let last = last.filter(|(seen_at, _)| seen_at + 1 >= frame);
+            let mut aimed = last.map(|(_, index)| index);
             let has_list = variants.len() > 1;
             if has_list {
                 let chosen = flyout_card(ui, |ui| {
@@ -211,7 +214,7 @@ impl ToolsPanel {
                 }
             }
             if let Some(aimed) = aimed {
-                ui.data_mut(|data| data.insert_temp(seen, aimed));
+                ui.data_mut(|data| data.insert_temp(seen, (frame, aimed)));
             }
         });
     }

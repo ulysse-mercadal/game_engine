@@ -100,6 +100,11 @@ fn pointer(
     let modifiers = ui.input(|input| input.modifiers);
     if ui.input(|input| input.pointer.any_pressed()) {
         state.closes_menu = Popup::is_any_open(ui.ctx());
+    } else if ui.input(|input| !input.pointer.any_down() && !input.pointer.any_released()) {
+        state.closes_menu = false;
+    }
+    if state.closes_menu {
+        return;
     }
     let buttons = [PointerButton::Primary, PointerButton::Secondary];
     let clicked = buttons
@@ -120,7 +125,7 @@ fn pointer(
         }
     }
     match state.held_operation.clone() {
-        Some(_) if chosen.is_some() || state.closes_menu => {}
+        Some(_) if chosen.is_some() => {}
         Some(held) => use_held(ui, ctx, state, edited, &held),
         None => start_area(ui, ctx, state, edited, modifiers),
     }
@@ -420,6 +425,11 @@ pub fn start(
     for (name, wanted) in &choice.entry.given {
         set(&mut settings, name, given(*wanted, ctx, edited, pointer));
     }
+    let awaited = choice.entry.result.map(|result| Awaited {
+        mesh: edited.mesh.clone(),
+        operation: choice.look.id(),
+        result,
+    });
     if choice.entry.follows_mouse {
         state.drag = Drag::start(
             ctx,
@@ -429,6 +439,9 @@ pub fn start(
             pointer,
             state.selects,
         );
+        if state.drag.is_some() {
+            state.awaited = awaited;
+        }
         return;
     }
     if let Some(target) = choice.entry.target {
@@ -448,9 +461,5 @@ pub fn start(
         settings: ActionSettings(settings),
         ..Operate::default()
     });
-    state.awaited = choice.entry.result.map(|result| Awaited {
-        mesh: edited.mesh.clone(),
-        operation: choice.look.id(),
-        result,
-    });
+    state.awaited = awaited;
 }
