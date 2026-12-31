@@ -57,11 +57,7 @@ impl MeshTool for GizmoTool {
     }
 
     fn handles(&self, gizmo: &Gizmo, _: [Vec3; 2]) -> Vec<Handle> {
-        let mut handles = gizmo.handles_of(self.operation());
-        if *self == Self::Move {
-            handles.push(gizmo.middle());
-        }
-        handles
+        gizmo.handles_of(self.operation())
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -69,7 +65,7 @@ impl MeshTool for GizmoTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let is_local = ctx.tool.session.get_or_default::<ToolSettings>().is_local;
+        let axes = ctx.tool.session.get_or_default::<ToolSettings>().axes;
         let Some(selected) = Selected::of(ctx) else {
             return ToolStep::Waits;
         };
@@ -78,11 +74,11 @@ impl MeshTool for GizmoTool {
         };
         let gizmo = Gizmo {
             center: selected.center,
-            place: selected.place,
+            axes: selected.axes,
+            object: selected.object,
             eye: -ctx.tool.projection.forward(),
             unit,
-            is_local,
-            grows_local: is_local || ctx.edited.is_none(),
+            is_local: axes.is_local(),
         };
         let handles = self.handles(&gizmo, [selected.center; 2]);
         use_handles(ui, ctx, &handles)

@@ -3,6 +3,7 @@
 use crate::magnet::{Magnet, Stops};
 use crate::motion::{End, Motion, in_mesh};
 use crate::object_drag::Kind;
+use crate::operation_handles::{pieces, value};
 use crate::operations::{Choice, apply, follow, replace, set};
 use crate::pick::{Cage, Picker};
 use crate::state::Edited;
@@ -14,12 +15,15 @@ use engine_api::ecs::Value;
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
-    Carried, Cursor, HeldAxis, KeptSettings, Operate, Pivot, ReadyOperation, StartMotion, Switch,
-    Target, active_place,
+    Carried, Cursor, Facing, HeldAxis, KeptSettings, Operate, Pivot, ReadyOperation, StartMotion,
+    Switch, Target, active_place, chosen_axes,
 };
 use modeling_types::Gesture;
 use scene_editor_types::{Projection, ToolContext};
 use std::sync::Arc;
+
+/// The setting that turns and resizes each piece of the selection from its own middle.
+const EACH_ALONE: &str = "is_each_alone";
 
 pub struct Drag {
     choice: Choice,
@@ -33,6 +37,8 @@ pub struct Drag {
     /// Why the operation cannot be done now.
     error: Option<String>,
     motion: Motion,
+    /// What gives the local axes.
+    axes: Affine3A,
     aim: Aim,
     /// The point that the user chose to turn around, in the world, even for an operation that does not turn.
     pivot: Vec3,
@@ -70,13 +76,18 @@ impl Drag {
         ctx: &mut ToolContext,
         choice: Choice,
         edited: Edited,
-        settings: Value,
+        mut settings: Value,
         pointer: Pos2,
         selects: Domain,
     ) -> Option<Self> {
-        let cursor = ctx.session.get_or_default::<Cursor>().0;
+        let facing = || Facing::of(&edited.mesh);
+        let axes = chosen_axes(ctx, edited.object, &edited.place, Some(&facing));
+        let cursor = ctx.session.get_or_default::<Cursor>().place;
         let cursor = edited.place.inverse().transform_point3(cursor);
         let pivot = *ctx.session.get_or_default::<Pivot>();
+        if pivot == Pivot::Each {
+            set(&mut settings, EACH_ALONE, true.into());
+        }
         let pivot = pivot.in_mesh(&edited.mesh, selects, cursor);
         let center = match settings.get("center").is_some() {
             true => pivot,
@@ -101,6 +112,7 @@ impl Drag {
             settings,
             error: None,
             motion: Motion::new(center, pointer),
+            axes,
             aim,
             pivot,
             active,
@@ -126,6 +138,9 @@ impl Drag {
     /// * `pressed` - Where they pressed it.
     /// * `projection` - How the view shows the world.
     pub fn held_by(mut self, asked: &StartMotion, pressed: Pos2, projection: &Projection) -> Self {
+        if asked.center.is_some() {
+            set(&mut self.start, EACH_ALONE, false.into());
+        }
         let motion = self.motion.held_by(asked);
         self.motion = motion.started_at(pressed, projection);
         self
@@ -178,7 +193,7 @@ impl Drag {
     /// * `cage` - What finds the edges under the mouse.
     /// * `sees_through` - Whether what is behind the mesh can be chosen.
     /// * `stops` - What to stop on. `None` to move freely.
-    /// * `is_local` - Whether the first axis that the user holds to is one of the object.
+    /// * `is_local` - Whether the first axis that the user holds to is a local one.
     pub fn follow(
         mut self,
         ui: &Ui,
@@ -194,9 +209,8 @@ impl Drag {
             return Followed::Ended;
         };
         self.edited.place = current.place;
-        let place = &self.edited.place;
-        let motion = &mut self.motion;
-        let mut end = ui.input(|input| motion.follow(input, ctx.projection, place, is_local));
+        let (axes, motion) = (&self.axes, &mut self.motion);
+        let mut end = ui.input(|input| motion.follow(input, ctx.projection, axes, is_local));
         let is_switched = ui.input(|input| self.switch(input));
         let gives_up = end == Some(End::Cancel);
         if matches!(self.aim, Aim::Choosing { .. }) {
@@ -209,8 +223,7 @@ impl Drag {
                 }
                 _ => {
                     let steps = stops.map(|stops| stops.steps);
-                    let place = &self.edited.place;
-                    let gesture = self.motion.gesture(ctx.projection, place, steps);
+                    let gesture = self.motion.gesture(ctx.projection, &self.axes, steps);
                     self.stopped(ctx, gesture, stops, sees_through)
                 }
             };
@@ -494,14 +507,18 @@ impl Drag {
         self.edited
     }
 
-    /// What the user reads for the operation.
-    pub fn label(&self) -> &'static str {
-        self.choice.entry.label
-    }
-
-    /// Why the operation cannot be done now.
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+    /// What the mouse gives now, to read beside it. It is only how many cuts there are until the user chooses the
+    /// edge.
+    ///
+    /// # Errors
+    ///
+    /// Why the operation cannot be done.
+    pub fn value(&self) -> Result<Option<String>, &str> {
+        match (&self.error, self.aim) {
+            (Some(error), _) => Err(error),
+            (None, Aim::Choosing { edge, .. }) => Ok(edge.and_then(|_| pieces(&self.settings))),
+            (None, _) => Ok(value(&self.choice, &self.settings)),
+        }
     }
 
     /// The operation, with its line in the menus.
@@ -524,9 +541,9 @@ impl Drag {
         &self.motion
     }
 
-    /// Where the object of the mesh is.
-    pub fn place(&self) -> &Affine3A {
-        &self.edited.place
+    /// What gives the local axes.
+    pub fn axes(&self) -> &Affine3A {
+        &self.axes
     }
 }
 

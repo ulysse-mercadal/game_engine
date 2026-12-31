@@ -43,7 +43,7 @@ impl WorkPlane {
         if let Some((point, up)) = surface(ctx, pointer) {
             return Self::new(point, up);
         }
-        let cursor = ctx.session.get_or_default::<Cursor>().0;
+        let cursor = ctx.session.get_or_default::<Cursor>().place;
         let ray = ctx.projection.ray(pointer);
         let level = Self::new(cursor, Vec3::Y);
         let is_flat = ray.direction.normalize_or_zero().y.abs() < FLATTEST;

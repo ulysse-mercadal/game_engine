@@ -4,7 +4,7 @@ use crate::keys;
 use crate::lesson::LessonCard;
 use crate::lesson_example::Example;
 use crate::state::Modeling;
-use editor_api::egui::{Popup, Response, RichText, ScrollArea, Ui, vec2};
+use editor_api::egui::{Popup, Response, RichText, ScrollArea, Sense, Ui, vec2};
 use editor_api::ui_kit::{
     Button, Icon, Theme, ToolLine, close_flyout, flyout, flyout_beside, flyout_card, tr,
 };
@@ -59,14 +59,18 @@ impl Panel for ToolsPanel {
         Icon::Select
     }
 
+    fn can_be_narrow(&self) -> bool {
+        true
+    }
+
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         let main = ctx.selection.main();
         let edited = ctx.session.get::<Modeling>();
         let edited = edited.and_then(|state| state.edited(ctx.world, main));
         let edited = edited.map(|edited| edited.object);
-        let button = Button::new(tr("Add")).icon(Icon::Add).wide().show(ui);
-        let button = button.on_hover_text(keys::name(ui, ADD.shortcuts));
-        if button.clicked() {
+        let keys = keys::name(ui, ADD.shortcuts);
+        let button = Button::new(tr("Add")).icon(Icon::Add).keys(&keys).wide();
+        if button.show(ui).clicked() {
             Popup::toggle_id(ui.ctx(), add_window());
         }
         let work_on = match edited {
@@ -98,12 +102,7 @@ impl ToolsPanel {
     fn sections(&self, ui: &mut Ui, ctx: &mut PanelContext, tools: &[Tool], held: HeldTool) {
         ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
         for tools in tools.chunk_by(|a, b| a.look.section.id == b.look.section.id) {
-            let title = RichText::new(tr(tools[0].look.section.label)).size(11.0);
-            ui.add_space(ABOVE_TITLE);
-            ui.horizontal(|ui| {
-                ui.add_space(ABOVE_TITLE);
-                ui.label(title.color(Theme::of(ui).muted));
-            });
+            section_title(ui, tr(tools[0].look.section.label));
             let same = |a: &Tool, b: &Tool| {
                 let family = |tool: &Tool| tool.look.family.map(|family| family.id);
                 family(a).is_some() && family(a) == family(b)
@@ -218,6 +217,29 @@ impl ToolsPanel {
             }
         });
     }
+}
+
+/// The title of a section, or a line if the panel is too narrow for it.
+///
+/// # Arguments
+///
+/// * `ui` - The panel.
+/// * `title` - The title, in the language of the user.
+fn section_title(ui: &mut Ui, title: &str) {
+    /// A panel that is not as wide only shows icons.
+    const NARROW: f32 = 60.0;
+    let theme = Theme::of(ui);
+    ui.add_space(ABOVE_TITLE);
+    if ui.available_width() < NARROW {
+        let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+        let line = (1.0, theme.line);
+        ui.painter().hline(area.x_range(), area.top(), line);
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.add_space(ABOVE_TITLE);
+        ui.label(RichText::new(title).size(11.0).color(theme.muted));
+    });
 }
 
 /// What the user reads for the keys of a tool, or of the operation that it is for.

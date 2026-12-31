@@ -26,7 +26,7 @@ pub struct HeldAxis {
     pub axis: usize,
     /// Everything except this axis.
     pub is_plane: bool,
-    /// Of the object, instead of the world.
+    /// Of the [axes that the user chose](crate::chosen_axes), instead of the world.
     pub is_local: bool,
 }
 
@@ -36,11 +36,11 @@ impl HeldAxis {
     /// # Arguments
     ///
     /// * `axis` - The axis: X, Y or Z.
-    /// * `object` - Where the object is, which gives the local axes.
-    pub fn direction(self, axis: usize, object: &Affine3A) -> Vec3 {
+    /// * `axes` - What gives the local axes.
+    pub fn direction(self, axis: usize, axes: &Affine3A) -> Vec3 {
         let global = Vec3::AXES[axis];
         match self.is_local {
-            true => object.transform_vector3(global).normalize_or(global),
+            true => axes.transform_vector3(global).normalize_or(global),
             false => global,
         }
     }
@@ -49,13 +49,13 @@ impl HeldAxis {
     ///
     /// # Arguments
     ///
-    /// * `object` - Where the object is, which gives the local axes.
-    pub fn of(self, object: &Affine3A) -> Limit {
+    /// * `axes` - What gives the local axes.
+    pub fn of(self, axes: &Affine3A) -> Limit {
         if !self.is_plane {
-            return Limit::Axis(self.direction(self.axis, object));
+            return Limit::Axis(self.direction(self.axis, axes));
         }
         let [a, b] = [(self.axis + 1) % 3, (self.axis + 2) % 3];
-        let normal = self.direction(a, object).cross(self.direction(b, object));
+        let normal = self.direction(a, axes).cross(self.direction(b, axes));
         Limit::Plane(normal.normalize_or(Vec3::AXES[self.axis]))
     }
 }

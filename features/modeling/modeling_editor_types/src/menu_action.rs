@@ -1,7 +1,8 @@
-use crate::{OperationMenu, RightClick};
+use crate::OperationMenu;
 use editor_api::egui::KeyboardShortcut;
 use editor_api::ui_kit::Icon;
-use editor_api::{Action, ActionRequest};
+use editor_api::{Action, ActionRequest, WorldView};
+use engine_api::ecs::Entity;
 
 engine_api::extension_point! {
     /// Lines that run an action, next to the operations in the menus of the workspace.
@@ -46,14 +47,16 @@ pub struct MenuAction {
     pub menu: Option<&'static OperationMenu>,
     /// Where it is in its menu, see [`OperationMenu::order`].
     pub order: i32,
-    /// Where it is in the menu of the right button of the mouse. `None` if it is not there.
-    pub right_click: Option<RightClick>,
     /// While the mouse is over the view.
     pub shortcuts: Vec<KeyboardShortcut>,
     /// `None` for both.
     pub work_on: Option<WorkOn>,
     /// What it runs.
     pub request: ActionRequest,
+    /// Whether the last selected object already is as the line makes it. `None` for a line that is not such a choice.
+    pub is_chosen: Option<fn(WorldView, Entity) -> bool>,
+    /// Whether it is chosen now. The workspace finds it when it shows the menu.
+    pub is_on: bool,
 }
 
 impl MenuAction {
@@ -83,10 +86,11 @@ impl MenuAction {
             icon: None,
             menu: None,
             order: 0,
-            right_click: None,
             shortcuts: Vec::new(),
             work_on: None,
             request: ActionRequest::new(&action, None),
+            is_chosen: None,
+            is_on: false,
         }
     }
 
@@ -112,17 +116,6 @@ impl MenuAction {
         self
     }
 
-    /// Also puts it in the menu of the right button of the mouse.
-    ///
-    /// # Arguments
-    ///
-    /// * `place` - Where it is there.
-    #[must_use]
-    pub fn at_right_click(mut self, place: RightClick) -> Self {
-        self.right_click = Some(place);
-        self
-    }
-
     /// Also runs it with keys.
     ///
     /// # Arguments
@@ -142,6 +135,17 @@ impl MenuAction {
     #[must_use]
     pub fn only_on(mut self, work_on: WorkOn) -> Self {
         self.work_on = Some(work_on);
+        self
+    }
+
+    /// Shows a mark on it while the last selected object is as the line makes it.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_chosen` - Whether an object is so.
+    #[must_use]
+    pub fn chosen_when(mut self, is_chosen: fn(WorldView, Entity) -> bool) -> Self {
+        self.is_chosen = Some(is_chosen);
         self
     }
 }

@@ -2,23 +2,27 @@
 
 use crate::add_mesh::shapes_to_draw;
 use crate::aimed::Aimed;
+use crate::edit_mode::{BOX, CIRCLE};
 use crate::keys;
+use crate::menus::Line;
 use crate::operation_handles::{KnownAnchor, use_operation};
 use crate::operations::{Choice, choices};
 use crate::own_tool::OwnTool;
 use crate::pick::Picker;
-use crate::state::{Edited, Modeling};
+use crate::state::{Edited, Modeling, Running};
 use edit_mesh_types::Domain;
 use editor_api::WorldView;
-use editor_api::egui::{Key, KeyboardShortcut, Rect, Ui};
-use editor_api::ui_kit::{Theme, tr};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use engine_api::{Extensions, ResourceMap};
 use modeling_editor_types::menus::ADD;
 use modeling_editor_types::{
-    HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, MotionHandle, ShapeToDraw,
-    ToolChoices, ToolStep, WorkOn, operation_look,
+    HeldTool, MeshInView, MeshToolContext, MeshToolLook, MeshTools, ShapeToDraw, ToolChoices,
+    ToolStep, WorkOn, operation_look,
 };
-use scene_editor_types::{ToolContext, view_hint};
+use scene_editor_types::ToolContext;
+
+/// Goes from one tool that selects to the next one.
+pub const NEXT_WAY_TO_SELECT: Key = Key::W;
 
 /// A tool that the user can hold.
 #[derive(Clone)]
@@ -86,6 +90,39 @@ impl Tool {
         }
     }
 
+    /// The keys to write beside it in a menu. Those of the tools that select also work while another tool is held, so they
+    /// are not in [`shortcuts`](Self::shortcuts).
+    pub fn shown_shortcuts(&self) -> &[KeyboardShortcut] {
+        const BOXES: &[KeyboardShortcut] = &[KeyboardShortcut::new(Modifiers::NONE, BOX)];
+        const CIRCLES: &[KeyboardShortcut] = &[KeyboardShortcut::new(Modifiers::NONE, CIRCLE)];
+        match self.own() {
+            Some(OwnTool::Select) => BOXES,
+            Some(OwnTool::Circle) => CIRCLES,
+            _ => self.shortcuts(),
+        }
+    }
+
+    /// Whether a line of a menu does the same as the tool.
+    ///
+    /// # Arguments
+    ///
+    /// * `line` - The line.
+    pub fn does(&self, line: &Line) -> bool {
+        let has_its_name = line.label() == self.look.label;
+        match line {
+            Line::Operation(choice) => {
+                let is_it = |way: &Choice| {
+                    way.look.id() == choice.look.id() && way.entry.label == choice.entry.label
+                };
+                let is_usual = matches!(&self.kind, Kind::Operation(usual) if is_it(usual));
+                is_usual || has_its_name || self.ways.iter().any(is_it)
+            }
+            Line::Object(_) => has_its_name,
+            Line::Tool(tool) => tool.look.id == self.look.id,
+            Line::Action(_) => false,
+        }
+    }
+
     /// Whether the user holds it.
     ///
     /// # Arguments
@@ -129,6 +166,33 @@ impl Tool {
             Kind::Operation(usual) => Some((**usual).clone()),
             _ => Choice::of_tool(extensions, &self.look),
         }
+    }
+
+    /// The way to use the tool that does an operation: `Some(None)` for the usual one. `None` if the tool does not do
+    /// it.
+    ///
+    /// # Arguments
+    ///
+    /// * `extensions` - What the plugins bring to the editor.
+    /// * `running` - The operation.
+    pub fn way_of(
+        &self,
+        extensions: &Extensions,
+        running: Running,
+    ) -> Option<Option<&'static str>> {
+        let is_it = |choice: &Choice| {
+            let is_same = running.label.is_none_or(|it| choice.entry.label == it);
+            choice.look.id() == running.operation && is_same
+        };
+        if let Some(way) = self.ways.iter().find(|way| is_it(way)) {
+            return Some(Some(way.entry.label));
+        }
+        let usual = self.usual(extensions)?;
+        let does = match self.kind {
+            Kind::Operation(_) => is_it(&usual),
+            _ => usual.look.id() == running.operation,
+        };
+        does.then_some(None)
     }
 
     /// The operations that it can do while the user selects these elements, the usual one first. Empty if there
@@ -181,51 +245,6 @@ impl Tool {
         };
         let choices = session.get_or_default::<ToolChoices>();
         Some((choice.with(choices.of(id)), id))
-    }
-
-    /// Tells how to use a tool that has no [example](MeshToolLook::lesson). The tool of a plugin tells it by itself.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The view.
-    /// * `view` - Where the image is.
-    fn hint(&self, ui: &mut Ui, view: Rect) {
-        if self.look.lesson.is_some() {
-            return;
-        }
-        let help = match &self.kind {
-            Kind::Own(own) => own.help(),
-            Kind::Plugin => None,
-            Kind::Operation(choice) if choice.entry.target.is_some() => {
-                Some("Click an edge, or drag it to change the settings.")
-            }
-            Kind::Operation(choice) => choice.entry.handle.map(help_of).or(Some(ANYWHERE)),
-        };
-        if let Some(help) = help {
-            view_hint(ui, view, tr(self.look.label), tr(help), Theme::of(ui).muted);
-        }
-    }
-}
-
-/// How to use an operation without handles.
-const ANYWHERE: &str = "Drag to change what is selected. Click to select.";
-
-/// How to use the handles of an operation.
-///
-/// # Arguments
-///
-/// * `handle` - The handles.
-fn help_of(handle: MotionHandle) -> &'static str {
-    match handle {
-        MotionHandle::Move | MotionHandle::Pull => {
-            "Drag an arrow, or anywhere beside them. Click to select."
-        }
-        MotionHandle::Out => "Drag the arrow, or anywhere beside it. Click to select.",
-        MotionHandle::Size => "Pull the circle or push it, or drag beside it. Click to select.",
-        MotionHandle::Middle | MotionHandle::Closest => {
-            "Drag the point, or anywhere beside it. Click to select."
-        }
-        MotionHandle::AlongEdge => ANYWHERE,
     }
 }
 
@@ -316,9 +335,6 @@ pub fn use_tools(
         ctx.session.remove::<KnownAnchor>();
         ctx.session.remove::<Aimed>();
     }
-    if let Some(tool) = tool {
-        tool.hint(ui, ctx.view.rect);
-    }
     let step = held
         .id
         .and_then(|id| run(ui, ctx, state, edited, id, is_over));
@@ -359,6 +375,11 @@ fn by_key(
     for shortcut in tools.iter().flat_map(|tool| &tool.look.shortcuts) {
         ctx.commands.hold_shortcut(*shortcut);
     }
+    ctx.commands
+        .hold_shortcut(KeyboardShortcut::new(Modifiers::NONE, NEXT_WAY_TO_SELECT));
+    if keys::is_key_pressed(ui, NEXT_WAY_TO_SELECT) {
+        return next_way_to_select(tools, held);
+    }
     let mut looks = tools.iter().map(|tool| &tool.look);
     match looks.find(|look| keys::is_pressed(ui, &look.shortcuts)) {
         Some(look) => HeldTool {
@@ -367,6 +388,22 @@ fn by_key(
         },
         None => held,
     }
+}
+
+/// The next tool that selects, or the first one if the user holds something else.
+///
+/// # Arguments
+///
+/// * `tools` - The tools, in order.
+/// * `held` - What the user holds.
+fn next_way_to_select(tools: &[Tool], held: HeldTool) -> HeldTool {
+    let ways = tools.iter();
+    let ways = ways.filter(|tool| tool.own().is_some_and(|own| own != OwnTool::Cursor));
+    let ways: Vec<_> = ways.collect();
+    let current = ways.iter().position(|tool| tool.is_held(held));
+    let next = current.map_or(0, |current| (current + 1) % ways.len());
+    ways.get(next)
+        .map_or(held, |next| next.chosen(HeldTool::default()))
 }
 
 /// Lets the tool that the user holds follow the mouse. `None` if its plugin is gone.

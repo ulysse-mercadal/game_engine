@@ -80,7 +80,8 @@ impl MeshTool for KnifeTool {
         drawn.show(ui, ctx.tool, &edited, aimed);
         let modes = drawn.modes();
         if !modes.is_empty() {
-            ctx.hint(ui, tr("Knife"), &modes);
+            let mouse = pointer.unwrap_or(ctx.tool.view.rect.center());
+            Sketch::new(ui, ctx.tool, Sketch::STILL).beside_mouse(mouse, &modes);
         }
         match end {
             Some(End::Accept) if was_busy => {

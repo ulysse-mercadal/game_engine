@@ -76,7 +76,7 @@ impl Zone<'_> {
     /// # Arguments
     ///
     /// * `point` - The point, on the screen.
-    fn contains(self, point: Pos2) -> bool {
+    pub fn contains(self, point: Pos2) -> bool {
         match self {
             Self::Box(area) => area.contains(point),
             Self::Circle(center, radius) => center.distance(point) <= radius,
@@ -89,7 +89,7 @@ impl Zone<'_> {
     /// # Arguments
     ///
     /// * `ends` - The ends of the line, on the screen.
-    fn crosses(self, ends: [Pos2; 2]) -> bool {
+    pub fn crosses(self, ends: [Pos2; 2]) -> bool {
         match self {
             Self::Box(area) => area.intersects_segment(ends),
             Self::Circle(center, radius) => {

@@ -113,12 +113,12 @@ pub fn given(given: Given, ctx: &mut ToolContext, edited: &Edited, pointer: Pos2
     match given {
         Given::Cursor => {
             let cursor = ctx.session.get_or_default::<Cursor>();
-            json!(to_mesh.transform_point3(cursor.0))
+            json!(to_mesh.transform_point3(cursor.place))
         }
         Given::Pointer => {
             let selection = Selection::of(&edited.mesh);
             let depth = match selection.is_empty() {
-                true => ctx.session.get_or_default::<Cursor>().0,
+                true => ctx.session.get_or_default::<Cursor>().place,
                 false => place.transform_point3(selection.center(&edited.mesh)),
             };
             let point = ctx.projection.level_with(pointer, depth).unwrap_or(depth);

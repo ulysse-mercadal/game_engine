@@ -128,7 +128,7 @@ fn start_on_objects(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, next: 
     let action = kind.map(ObjectAction::Follow);
     let mut entries = OBJECT_ENTRIES.iter();
     if let Some(entry) = entries.find(|entry| Some(entry.action) == action) {
-        run_on_objects(ui, ctx, state, entry.action, entry.label);
+        run_on_objects(ui, ctx, state, entry.action);
     }
     let drag = state.object_drag.take();
     state.object_drag = drag.map(|drag| drag.held_to(limit));

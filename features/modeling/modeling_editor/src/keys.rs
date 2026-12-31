@@ -1,6 +1,12 @@
 //! The keys that the user presses over the view.
 
+use editor_api::KeypadKey;
 use editor_api::egui::{Event, FocusDirection, Key, KeyboardShortcut, Modifiers, Popup, Pos2, Ui};
+use editor_api::ui_kit::shortcut_text;
+
+/// The system turns these keys into events of their own.
+const COPY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
+const PASTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::V);
 
 /// Whether keys are for the view: not while the user writes, holds the mouse, or looks at a
 /// menu or a dialog.
@@ -15,8 +21,8 @@ pub fn are_free(ui: &Ui) -> bool {
     !has_dialog && !is_writing && !is_held && !Popup::is_any_open(ui.ctx())
 }
 
-/// Whether the user just pressed one of some keys, with exactly these modifiers. The
-/// caller knows that [keys are free](are_free).
+/// Whether the user just pressed one of some keys, with exactly these modifiers. The digits of the numeric keypad
+/// are for the view. The caller knows that [keys are free](are_free).
 ///
 /// Shift does not count for a plus that is not on the numeric keypad: most keyboards need it to
 /// write this sign. With Alt, the key of the equals sign is a plus too: macOS replaces both signs by another one, and only
@@ -28,6 +34,7 @@ pub fn are_free(ui: &Ui) -> bool {
 /// * `shortcuts` - The keys.
 pub fn is_pressed(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> bool {
     let is_one = |event: &Event| match event {
+        _ if KeypadKey::of(event).is_some() => false,
         Event::Key {
             key,
             pressed: true,
@@ -46,6 +53,8 @@ pub fn is_pressed(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> bool {
                 shortcut.logical_key == key && held.matches_exact(shortcut.modifiers)
             })
         }
+        Event::Copy => shortcuts.contains(&COPY),
+        Event::Paste(_) => shortcuts.contains(&PASTE),
         _ => false,
     };
     ui.input(|input| input.events.iter().any(is_one))
@@ -93,5 +102,5 @@ pub fn pressed_at(ui: &Ui) -> Option<Pos2> {
 /// * `shortcuts` - The keys.
 pub fn name(ui: &Ui, shortcuts: &[KeyboardShortcut]) -> String {
     let first = shortcuts.first();
-    first.map_or(String::new(), |first| ui.ctx().format_shortcut(first))
+    first.map_or(String::new(), |first| shortcut_text(ui, first))
 }

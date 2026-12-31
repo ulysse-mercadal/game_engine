@@ -3,8 +3,8 @@ use engine_api::Assets;
 use engine_api::ecs::{Entity, Resource};
 use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
-use modeling_editor_types::{Cursor, MeshToolContext, Pivot};
-use scene_editor_types::{ObjectBefore, ToolContext};
+use modeling_editor_types::{Cursor, Facing, MeshToolContext, Pivot, chosen_axes};
+use scene_editor_types::{ObjectBefore, ToolContext, ToolSettings};
 use scene_types::GlobalTransform;
 use std::sync::Arc;
 
@@ -13,13 +13,24 @@ use std::sync::Arc;
 pub struct Selected {
     /// In the world.
     pub center: Vec3,
-    /// Where the object that gives the axes is.
-    pub place: Affine3A,
-    /// The ends of the box around it, from this object. `None` for objects without a mesh.
-    pub bounds: Option<[Vec3; 2]>,
+    /// What gives the local axes.
+    pub axes: Affine3A,
+    /// Where the main object is. `None` for a mesh.
+    pub object: Option<Affine3A>,
 }
 
-/// The box and the center of what is selected in the meshes that were asked for. Going through a large
+/// The box around what the user works on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    /// What gives the directions of its sides.
+    pub axes: Affine3A,
+    /// Whether they are the local axes, instead of those of the world.
+    pub is_local: bool,
+    /// Its ends, from `axes`.
+    pub ends: [Vec3; 2],
+}
+
+/// The boxes and the centers of what is selected in the meshes that were asked for. Going through a large
 /// mesh at each frame would be slow.
 #[derive(Resource, Default)]
 #[resource(id = "transform_tools.known")]
@@ -36,18 +47,22 @@ struct KnownMesh {
     around: Option<Around>,
 }
 
-/// What to look at in a mesh. The center of a selection depends on the pivot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What to look for in a mesh.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
+    /// The box around all of it.
     Whole,
+    /// The box around the selection, once the mesh is moved like this.
+    Box(Affine3A),
+    /// The center of the selection, which depends on the pivot, and where it looks.
     Selection { pivot: Pivot, selects: Domain },
 }
 
-/// What is around some vertices.
+/// What was found in a part of a mesh.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Around {
-    center: Vec3,
-    bounds: [Vec3; 2],
+enum Around {
+    Box([Vec3; 2]),
+    Selection { center: Vec3, facing: Facing },
 }
 
 impl Selected {
@@ -57,64 +72,135 @@ impl Selected {
     ///
     /// * `ctx` - Where the user works.
     pub fn of(ctx: &mut MeshToolContext) -> Option<Self> {
-        let known = ctx.tool.session.get_or_default::<Known>();
-        known.before = std::mem::take(&mut known.now);
+        Known::start(ctx.tool);
         let Some(edited) = &ctx.edited else {
             return Self::of_objects(ctx.tool);
         };
         let pivot = *ctx.tool.session.get_or_default::<Pivot>();
-        let cursor = ctx.tool.session.get_or_default::<Cursor>().0;
+        let cursor = ctx.tool.session.get_or_default::<Cursor>().place;
         let known = ctx.tool.session.get_or_default::<Known>();
         let selects = edited.selects;
-        let around = known.find(&edited.mesh, Part::Selection { pivot, selects })?;
+        let part = Part::Selection { pivot, selects };
+        let Around::Selection { center, facing } = known.find(&edited.mesh, part)? else {
+            return None;
+        };
+        let place = &edited.place;
         Some(Self {
             center: match pivot {
                 Pivot::Cursor => cursor,
-                _ => edited.place.transform_point3(around.center),
+                _ => place.transform_point3(center),
             },
-            place: edited.place,
-            bounds: Some(around.bounds),
+            axes: chosen_axes(ctx.tool, edited.object, place, Some(&|| facing)),
+            object: None,
         })
     }
 
-    /// The selected objects, with a box along the axes of the last one.
+    /// The selected objects.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    fn of_objects(ctx: &mut ToolContext) -> Option<Self> {
+        let main = ctx.selection.main()?;
+        let place = ctx.world.get::<GlobalTransform>(main)?.affine;
+        let tops = ObjectBefore::of_all(ctx.world, ctx.selection.entities());
+        let pivot = *ctx.session.get_or_default::<Pivot>();
+        let cursor = ctx.session.get_or_default::<Cursor>().place;
+        let places = tops.iter().map(ObjectBefore::position);
+        Some(Self {
+            center: pivot.around(places, Some(place.translation.into()), cursor),
+            axes: chosen_axes(ctx, main, &place, None),
+            object: Some(place),
+        })
+    }
+}
+
+impl Bounds {
+    /// The box around what the user works on, along the axes that they chose. The one of objects is along the
+    /// axes of the last one. `None` if nothing is selected, or for objects without a mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    pub fn of(ctx: &mut MeshToolContext) -> Option<Self> {
+        Known::start(ctx.tool);
+        let Some(edited) = &ctx.edited else {
+            return Self::of_objects(ctx.tool);
+        };
+        let is_local = ctx
+            .tool
+            .session
+            .get_or_default::<ToolSettings>()
+            .axes
+            .is_local();
+        let place = &edited.place;
+        let axes = match is_local {
+            true => {
+                let facing = || Facing::of(&edited.mesh);
+                chosen_axes(ctx.tool, edited.object, place, Some(&facing))
+            }
+            false => Affine3A::IDENTITY,
+        };
+        let known = ctx.tool.session.get_or_default::<Known>();
+        let part = Part::Box(axes.inverse() * *place);
+        let Around::Box(ends) = known.find(&edited.mesh, part)? else {
+            return None;
+        };
+        let new = Self {
+            axes,
+            is_local,
+            ends,
+        };
+        new.checked()
+    }
+
+    /// The box around the selected objects.
     ///
     /// # Arguments
     ///
     /// * `ctx` - Where the user works.
     fn of_objects(ctx: &mut ToolContext) -> Option<Self> {
         let place_of = |object| Some(ctx.world.get::<GlobalTransform>(object)?.affine);
-        let place = place_of(ctx.selection.main()?)?;
+        let axes = place_of(ctx.selection.main()?)?;
         let objects = ctx.selection.entities().iter();
         let objects = objects.filter_map(|object| Some((*object, place_of(*object)?)));
         let objects: Vec<(Entity, Affine3A)> = objects.collect();
-        let tops = ObjectBefore::of_all(ctx.world, ctx.selection.entities());
-        let pivot = *ctx.session.get_or_default::<Pivot>();
-        let cursor = ctx.session.get_or_default::<Cursor>().0;
-        let places = tops.iter().map(ObjectBefore::position);
-        let center = pivot.around(places, Some(place.translation.into()), cursor);
         let mut corners = Vec::new();
         for (object, from) in &objects {
-            let to_main = place.inverse() * *from;
+            let to_main = axes.inverse() * *from;
             let mesh = mesh_of(ctx, *object);
             let known = ctx.session.get_or_default::<Known>();
             let around = mesh.and_then(|mesh| known.find(&mesh, Part::Whole));
-            let around = around.map(|around| corners_of(around.bounds)).into_iter();
-            corners.extend(
-                around
-                    .flatten()
-                    .map(|corner| to_main.transform_point3(corner)),
-            );
+            if let Some(Around::Box(ends)) = around {
+                let around = corners_of(ends).into_iter();
+                corners.extend(around.map(|corner| to_main.transform_point3(corner)));
+            }
         }
-        Some(Self {
-            center,
-            place,
-            bounds: bounds(corners.into_iter()).filter(|ends| ends.iter().all(|it| it.is_finite())),
-        })
+        let new = Self {
+            axes,
+            is_local: true,
+            ends: bounds(corners.into_iter())?,
+        };
+        new.checked()
+    }
+
+    /// The same if it can be shown: an object without a size gives no axes.
+    fn checked(self) -> Option<Self> {
+        self.ends.iter().all(|it| it.is_finite()).then_some(self)
     }
 }
 
 impl Known {
+    /// Starts a frame: what is not asked for in it is forgotten.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - Where the user works.
+    fn start(ctx: &mut ToolContext) {
+        let known = ctx.session.get_or_default::<Self>();
+        known.before = std::mem::take(&mut known.now);
+    }
+
     /// What is around a part of a mesh. It is only looked for once.
     ///
     /// # Arguments
@@ -149,16 +235,22 @@ impl Around {
     /// * `mesh` - The mesh.
     /// * `part` - What to look at.
     fn of(mesh: &EditMesh, part: Part) -> Option<Self> {
-        let Part::Selection { pivot, selects } = part else {
-            let bounds = bounds(mesh.positions().iter().copied())?;
-            let center = bounds[0].midpoint(bounds[1]);
-            return Some(Self { center, bounds });
+        let selected = || {
+            let selection = Selection::of(mesh);
+            let vertices: Vec<_> = selection.elements(Domain::Vertex).collect();
+            vertices.into_iter().map(|vertex| mesh.position(vertex))
         };
-        let selection = Selection::of(mesh);
-        let vertices = selection.elements(Domain::Vertex);
-        let bounds = bounds(vertices.map(|vertex| mesh.position(vertex)))?;
-        let center = pivot.in_mesh(mesh, selects, Vec3::ZERO);
-        Some(Self { center, bounds })
+        Some(match part {
+            Part::Whole => Self::Box(bounds(mesh.positions().iter().copied())?),
+            Part::Box(place) => Self::Box(bounds(selected().map(|it| place.transform_point3(it)))?),
+            Part::Selection { pivot, selects } => {
+                selected().next()?;
+                Self::Selection {
+                    center: pivot.in_mesh(mesh, selects, Vec3::ZERO),
+                    facing: Facing::of(mesh),
+                }
+            }
+        })
     }
 }
 

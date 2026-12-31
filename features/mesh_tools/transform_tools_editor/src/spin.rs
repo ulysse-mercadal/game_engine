@@ -33,7 +33,7 @@ impl MeshTool for SpinTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let center = ctx.tool.session.get_or_default::<Cursor>().0;
+        let center = ctx.tool.session.get_or_default::<Cursor>().place;
         let Some(radius) = on_screen(ctx.tool, center, RADIUS) else {
             return ToolStep::Waits;
         };

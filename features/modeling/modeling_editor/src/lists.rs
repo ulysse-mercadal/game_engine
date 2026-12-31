@@ -1,14 +1,20 @@
 //! The lists of what the user can do, in the row over the view.
 
 use crate::display::{LessonBeside, read_kept_lessons};
-use crate::menus::{Line, entries, menus_of};
+use crate::held_tool::Tool;
+use crate::keys;
+use crate::menu_layout::SIGHT;
+use crate::menus::{Line, entries, entries_of, menus_of};
+use crate::mesh_actions::SetMode;
+use crate::object_entries::object_lines;
 use crate::state::Modeling;
+use crate::view_keys::SEE_THROUGH;
 use edit_mesh_types::Domain;
 use editor_api::PanelContext;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Entry, is_flyout_open, menu, tr};
-use modeling_editor_types::{MODELING, MenuHeads, OperationMenu, menus};
-use scene_editor_types::{ViewButton, action_list};
+use editor_api::ui_kit::{Entry, Icon, is_flyout_open, menu, tr};
+use modeling_editor_types::{MODELING, OperationMenu, WorkOn, menus};
+use scene_editor_types::{ToolView, ViewButton, ViewDisplay, action_list};
 
 /// The lists for the mesh that the user edits, or for the objects.
 pub struct ActionLists;
@@ -46,7 +52,8 @@ impl ViewButton for ActionLists {
 fn mesh_lists(ui: &mut Ui, ctx: &mut PanelContext, selects: Domain) -> Option<Line> {
     let mut lines = Line::of_mesh(ctx.world, ctx.extensions, selects);
     lines.retain(|line| !line.is_in(&menus::ADD));
-    lists_of(ui, ctx, &lines)
+    leave_out_tools(&mut lines, ctx, WorkOn::Mesh);
+    lists_of(ui, &lines)
 }
 
 /// The lists for objects.
@@ -56,7 +63,21 @@ fn mesh_lists(ui: &mut Ui, ctx: &mut PanelContext, selects: Domain) -> Option<Li
 /// * `ui` - The row.
 /// * `ctx` - What the lists can read and change.
 fn object_lists(ui: &mut Ui, ctx: &mut PanelContext) -> Option<Line> {
-    lists_of(ui, ctx, &Line::of_objects(ctx.extensions))
+    let mut lines = object_lines(&ToolView::of(ctx));
+    leave_out_tools(&mut lines, ctx, WorkOn::Objects);
+    lists_of(ui, &lines)
+}
+
+/// Removes the lines that do the same as a tool of the column beside the view, for the user not to have them twice.
+///
+/// # Arguments
+///
+/// * `lines` - The lines.
+/// * `ctx` - What brings the tools.
+/// * `work_on` - What the user changes.
+fn leave_out_tools(lines: &mut Vec<Line>, ctx: &PanelContext, work_on: WorkOn) {
+    let tools = Tool::all(ctx.world, ctx.extensions, work_on);
+    lines.retain(|line| !tools.iter().any(|tool| tool.does(line)));
 }
 
 /// A list for each menu that is not in another one.
@@ -64,42 +85,68 @@ fn object_lists(ui: &mut Ui, ctx: &mut PanelContext) -> Option<Line> {
 /// # Arguments
 ///
 /// * `ui` - The row.
-/// * `ctx` - What the lists can read and change.
 /// * `lines` - What is in the menus.
-fn lists_of(ui: &mut Ui, ctx: &mut PanelContext, lines: &[Line]) -> Option<Line> {
+fn lists_of(ui: &mut Ui, lines: &[Line]) -> Option<Line> {
     let mut asked = None;
     for shown in menus_of(lines).into_iter().filter(|it| it.inside.is_none()) {
-        let chosen = list(ui, ctx, shown, |ui| entries(ui, lines, shown.id));
+        let chosen = list(ui, shown, |ui| entries(ui, lines, shown.id));
         asked = asked.or(chosen);
     }
     asked
 }
 
-/// A button that opens a list: what plugins put at the top, then its lines.
+/// A button that opens a list.
 ///
 /// # Arguments
 ///
 /// * `ui` - The row.
-/// * `ctx` - What the list can read and change.
 /// * `shown` - The menu of the list.
 /// * `lines` - Draws the lines, and returns the one that the user clicks.
 fn list(
     ui: &mut Ui,
-    ctx: &mut PanelContext,
     shown: &OperationMenu,
     lines: impl FnOnce(&mut Ui) -> Option<Line>,
 ) -> Option<Line> {
     let mut asked = None;
     menu(&action_list(ui, tr(shown.label)), |ui| {
-        for head in ctx.extensions.get::<MenuHeads>() {
-            head.call(|head| {
-                if head.menu().id == shown.id {
-                    head.ui(ui, ctx);
-                    Entry::separator(ui);
-                }
-            });
-        }
         asked = lines(ui);
     });
     asked
+}
+
+/// What hides a part of the scene or of the mesh, at the end of the menu of the view.
+pub struct SightEntries;
+
+impl ViewDisplay for SightEntries {
+    fn order(&self) -> i32 {
+        10
+    }
+
+    fn workspace(&self) -> Option<&str> {
+        Some(MODELING)
+    }
+
+    fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
+        let state = ctx.session.get_or_default::<Modeling>();
+        let (selects, sees_through) = (state.selects, state.sees_through);
+        let edited = state.edited(ctx.world, ctx.selection.main());
+        let lines = match edited {
+            Some(_) => {
+                let keys = keys::name(ui, &[SEE_THROUGH]);
+                let entry = Entry::new(tr("See through the mesh")).icon(Icon::SeeThrough);
+                if entry.shortcut(keys).toggle(sees_through).show(ui).clicked() {
+                    ctx.commands.act(&SetMode {
+                        sees_through: Some(!sees_through),
+                        ..SetMode::default()
+                    });
+                }
+                Line::of_mesh(ctx.world, ctx.extensions, selects)
+            }
+            None => object_lines(&ToolView::of(ctx)),
+        };
+        Entry::separator(ui);
+        if let Some(asked) = entries_of(ui, &lines, SIGHT) {
+            ctx.session.get_or_default::<Modeling>().asked = Some(asked);
+        }
+    }
 }

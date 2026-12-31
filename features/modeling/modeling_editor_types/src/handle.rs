@@ -1,6 +1,7 @@
 use crate::{HeldAxis, MeshToolContext, Sketch, StartMotion, ToolStep};
 use editor_api::egui::{Color32, Pos2, Ui};
 use editor_api::ui_kit::view;
+use engine_api::ecs::Resource;
 use glam::Vec3;
 use scene_editor_types::{Projection, ToolContext, distance_to_line};
 use std::f32::consts::TAU;
@@ -16,9 +17,18 @@ pub struct Handle {
 pub enum Shape {
     Path(Vec<Vec3>),
     Arrow([Vec3; 2]),
+    /// A line with a square at its end.
+    Lever([Vec3; 2]),
+    /// A line with a round button at its end, that adds something.
+    Stem {
+        ends: [Vec3; 2],
+        /// Of the button, in points of the screen.
+        radius: f32,
+    },
     /// A flat shape without hollows.
     Area(Vec<Vec3>),
     Dot(Vec3),
+    Square(Vec3),
 }
 
 /// The color of an axis.
@@ -71,6 +81,11 @@ pub fn ring(center: Vec3, around: Vec3, radius: f32, eye: Option<Vec3>) -> Vec<V
     (0..=STEPS).map(point).collect()
 }
 
+/// Whether the view shows the handles of the tools. It is in the session once the user chose it.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+#[resource(id = "modeling.shown_handles")]
+pub struct ShownHandles(pub bool);
+
 /// Shows handles, and starts the operation of the one that the user presses.
 ///
 /// # Arguments
@@ -79,6 +94,14 @@ pub fn ring(center: Vec3, around: Vec3, radius: f32, eye: Option<Vec3>) -> Vec<V
 /// * `ctx` - Where the user works.
 /// * `handles` - The handles. The last ones are in front.
 pub fn use_handles(ui: &Ui, ctx: &mut MeshToolContext, handles: &[Handle]) -> ToolStep {
+    if ctx
+        .tool
+        .session
+        .get::<ShownHandles>()
+        .is_some_and(|it| !it.0)
+    {
+        return ToolStep::Waits;
+    }
     let pointer = ctx.tool.view.hover_pos();
     let under = pointer.and_then(|pointer| under(handles, ctx.tool.projection, pointer));
     for (index, handle) in handles.iter().enumerate() {
@@ -146,8 +169,9 @@ impl Handle {
         match &self.shape {
             Shape::Path(points) => points[points.len() / 8],
             Shape::Arrow([start, end]) => start.lerp(*end, 0.8),
+            Shape::Lever([_, end]) | Shape::Stem { ends: [_, end], .. } => *end,
             Shape::Area(corners) => corners.iter().sum::<Vec3>() / corners.len() as f32,
-            Shape::Dot(place) => *place,
+            Shape::Dot(place) | Shape::Square(place) => *place,
         }
     }
 
@@ -160,8 +184,11 @@ impl Handle {
         match &self.shape {
             Shape::Path(points) => sketch.path(points),
             Shape::Arrow(ends) => sketch.arrow(*ends),
+            Shape::Lever(ends) => sketch.lever(*ends),
+            Shape::Stem { ends, radius } => sketch.stem(*ends, *radius),
             Shape::Area(corners) => sketch.area(corners),
             Shape::Dot(place) => sketch.dot(*place, 4.5),
+            Shape::Square(place) => sketch.square(*place, 4.5),
         }
     }
 
@@ -182,12 +209,21 @@ impl Handle {
             |points: &[Vec3]| points.windows(2).map(to_line).fold(f32::INFINITY, f32::min);
         match &self.shape {
             Shape::Path(points) => to_path(points),
-            Shape::Arrow([start, end]) => to_path(&[start.lerp(*end, APART), *end]),
+            Shape::Arrow([start, end]) | Shape::Lever([start, end]) => {
+                to_path(&[start.lerp(*end, APART), *end])
+            }
+            Shape::Stem {
+                ends: [start, end],
+                radius,
+            } => {
+                let button = (to_line(&[*end, *end]) - radius).max(0.0);
+                button.min(to_path(&[start.lerp(*end, APART), *end]))
+            }
             Shape::Area(corners) => {
                 let middle = self.grip();
                 to_path(corners).min(to_line(&[middle, middle]))
             }
-            Shape::Dot(place) => to_line(&[*place, *place]),
+            Shape::Dot(place) | Shape::Square(place) => to_line(&[*place, *place]),
         }
     }
 }

@@ -19,13 +19,22 @@ pub enum Pivot {
     Cursor,
     /// The last one that was selected.
     Active,
+    /// Each object, or each piece of the selection of a mesh, turns and grows around its own middle.
+    Each,
 }
 
 impl Pivot {
     /// Every one, in the order of the list to choose from.
-    pub const ALL: [Self; 4] = [Self::Middle, Self::Box, Self::Cursor, Self::Active];
+    pub const ALL: [Self; 5] = [
+        Self::Middle,
+        Self::Active,
+        Self::Each,
+        Self::Cursor,
+        Self::Box,
+    ];
 
-    /// The point, for what is at some places. The answer is in the same space as them.
+    /// The point, for what is at some places. The answer is in the same space as them. It is the middle for
+    /// [`Each`](Self::Each), since only the handles are there.
     ///
     /// # Arguments
     ///
@@ -41,7 +50,7 @@ impl Pivot {
         let chosen = match self {
             Self::Cursor => Some(cursor),
             Self::Active => active,
-            Self::Middle | Self::Box => None,
+            Self::Middle | Self::Box | Self::Each => None,
         };
         if let Some(chosen) = chosen {
             return chosen;

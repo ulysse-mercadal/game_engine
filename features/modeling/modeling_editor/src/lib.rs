@@ -5,6 +5,7 @@ mod add_mesh;
 mod aimed;
 mod analysis;
 mod area;
+mod clipboard;
 mod cursor;
 mod cursor_tool;
 mod display;
@@ -18,11 +19,13 @@ mod hint;
 mod in_edit;
 mod keys;
 mod last_operation;
+mod layers;
 mod lesson;
 mod lesson_example;
 mod lesson_play;
 mod lists;
 mod magnet;
+mod menu_layout;
 mod menus;
 mod mesh_actions;
 mod modifier_actions;
@@ -30,6 +33,7 @@ mod modifier_film;
 mod modifiers_panel;
 mod motion;
 mod next_motion;
+mod object_area;
 mod object_drag;
 mod object_entries;
 mod object_mode;
@@ -50,6 +54,7 @@ mod tool;
 mod tool_panel;
 mod toolbar;
 mod tools_panel;
+mod view_keys;
 mod wires;
 mod wrap;
 
@@ -63,13 +68,14 @@ use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
 use inspector_editor_types::{ObjectTitles, ValueEditors};
 use modeling_editor_types::{
-    CheckLooks, MODELING, MagnetOptions, MenuActions, MenuHeads, MeshTools, ModifierBindings,
-    ModifierLooks, ModifierParts, OperationLooks,
+    CheckLooks, MODELING, MagnetOptions, MenuActions, MeshTools, ModifierBindings, ModifierLooks,
+    ModifierParts, OperationLooks,
 };
 use modifiers_panel::ModifiersPanel;
 use render_api::Pipeline;
 use scene_editor_types::{
-    ViewBoxes, ViewButtons, ViewDisplays, ViewMarks, ViewOverlay, ViewOverlays, ViewTools,
+    ViewBoxes, ViewButtons, ViewDisplays, ViewMarks, ViewMenuParts, ViewOverlay, ViewOverlays,
+    ViewTools,
 };
 use std::sync::Arc;
 use tool::ModelingTool;
@@ -101,6 +107,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         mesh_actions::register(registrar);
         modifier_actions::register(registrar);
+        clipboard::register(registrar);
         registrar.workspace(workspace());
         let lessons = lesson::LessonCard::default();
         registrar.workspace_panel(TOOLS, ToolsPanel::new(lessons.clone()));
@@ -110,7 +117,6 @@ impl EditorPlugin for ModelingEditor {
         registrar.extension_point::<CheckLooks>();
         registrar.extension_point::<MagnetOptions>();
         registrar.extension_point::<MenuActions>();
-        registrar.extension_point::<MenuHeads>();
         registrar.extension_point::<MeshTools>();
         registrar.extension_point::<ModifierLooks>();
         registrar.extension_point::<ModifierBindings>();
@@ -130,6 +136,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<FooterParts>(Box::new(footer::KeysAndCounts));
         registrar.provide::<ViewButtons>(Box::new(lists::ActionLists));
         registrar.provide::<ViewButtons>(Box::new(see_through::SeeThroughToggle));
+        registrar.provide::<ViewMenuParts>(Box::new(lists::SightEntries));
         registrar.provide::<ViewDisplays>(Box::new(display::DisplayEntries));
         registrar.provide::<ViewDisplays>(Box::new(analysis::AnalysisEntry));
         registrar.provide::<ViewBoxes>(Box::new(last_operation::LastOperationBox));
