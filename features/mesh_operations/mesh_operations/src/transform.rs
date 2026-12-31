@@ -7,9 +7,11 @@ use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
 use glam::{Affine3A, BVec3, Mat3, Vec3};
-use mesh_tools_types::{Fade, Nearest, Selection, smooth, smooth_in_place, thickness_directions};
+use mesh_tools_types::{
+    Fade, Nearest, Selection, groups, smooth, smooth_in_place, thickness_directions,
+};
 use modeling_types::{Gesture, Operation, OperationError};
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 
 /// Changes the vertices close to those that are selected too, less and less with the distance.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq)]
@@ -152,11 +154,120 @@ fn move_vertices(
             (new, moved)
         }
     };
-    if merge_closer_than <= 0.0 {
-        return Ok(new);
+    Ok(merged(new, &moved, merge_closer_than))
+}
+
+/// Merges vertices that moved with those that they are now close to.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `moved` - Whether each vertex moved.
+/// * `closer_than` - How close they have to be. 0 never merges.
+fn merged(mesh: EditMesh, moved: &[bool], closer_than: f32) -> EditMesh {
+    if closer_than <= 0.0 {
+        return mesh;
     }
-    let moved = Selection::of_vertices(&new, |vertex| moved[vertex as usize]);
-    Ok(merge_with_others(new, &moved, merge_closer_than))
+    let moved = Selection::of_vertices(&mesh, |vertex| moved[vertex as usize]);
+    merge_with_others(mesh, &moved, closer_than)
+}
+
+/// The same as [`move_vertices`], for each piece of the selection from its own middle.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `followers` - How the vertices around and those of the other side follow.
+/// * `merge_closer_than` - How close the selected vertices have to end to others to become one with
+///   them. 0 never does.
+/// * `place` - Where the vertices around a point go, from where they are.
+/// * `partly` - Gives where a vertex around a point goes from its place, when it only follows by a part from 0
+///   to 1.
+///
+/// # Errors
+///
+/// Fails if nothing is selected.
+fn move_pieces(
+    mesh: &EditMesh,
+    followers: (Spread, Symmetry),
+    merge_closer_than: f32,
+    place: impl Fn(Vec3) -> Affine3A,
+    partly: impl Fn(Vec3, Vec3, f32) -> Vec3,
+) -> Result<EditMesh, OperationError> {
+    let selection = selected(mesh)?;
+    let (spread, symmetry) = followers;
+    let pieces = Pieces::of(mesh, &selection);
+    let has_normals = mesh.values::<Vec3>(Domain::Corner, names::NORMAL).is_some();
+    let (new, moved) = match has_normals && spread.radius <= 0.0 {
+        true => {
+            let mut new = mesh.clone();
+            for (piece, center) in (0..).zip(&pieces.centers) {
+                new.transform(place(*center), |vertex| {
+                    pieces.of_vertices[vertex as usize] == Some(piece)
+                });
+            }
+            let moved = symmetry.follow(mesh, &mut new, &selection.vertices);
+            (new, moved)
+        }
+        false => {
+            let selected = (0..).zip(mesh.positions()).zip(&selection.vertices);
+            let selected = selected.filter(|(_, is_selected)| **is_selected);
+            let selected = selected.map(|((vertex, position), _)| (*position, vertex));
+            let selected = Nearest::new(selected.collect());
+            moved_with_others(mesh, followers, |vertex, position, part| {
+                let own = pieces.of_vertices[vertex as usize];
+                let closest = || {
+                    let closest = selected.find(position, f32::INFINITY)?;
+                    pieces.of_vertices[closest as usize]
+                };
+                match own.or_else(closest) {
+                    Some(piece) => partly(pieces.centers[piece as usize], position, part),
+                    None => position,
+                }
+            })?
+        }
+    };
+    Ok(merged(new, &moved, merge_closer_than))
+}
+
+/// The pieces of a selection that do not touch each other.
+struct Pieces {
+    /// For each vertex, the number of its piece. `None` if it is not selected.
+    of_vertices: Vec<Option<u32>>,
+    /// The middle of the vertices of each piece.
+    centers: Vec<Vec3>,
+}
+
+impl Pieces {
+    /// Those of a selection.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `selection` - What is selected in it.
+    fn of(mesh: &EditMesh, selection: &Selection) -> Self {
+        let edges = selection.elements(Domain::Edge);
+        let edges = edges.map(|edge| mesh.edges()[edge as usize]);
+        let groups = groups(mesh.count(Domain::Vertex), edges);
+        let mut numbers = HashMap::new();
+        let mut sums: Vec<(Vec3, f32)> = Vec::new();
+        let mut of_vertices = vec![None; groups.len()];
+        for vertex in selection.elements(Domain::Vertex) {
+            let number = *numbers.entry(groups[vertex as usize]).or_insert_with(|| {
+                sums.push((Vec3::ZERO, 0.0));
+                sums.len() as u32 - 1
+            });
+            let (sum, count) = &mut sums[number as usize];
+            *sum += mesh.position(vertex);
+            *count += 1.0;
+            of_vertices[vertex as usize] = Some(number);
+        }
+        let centers = sums.into_iter().map(|(sum, count)| sum / count);
+        Self {
+            of_vertices,
+            centers: centers.collect(),
+        }
+    }
 }
 
 /// Gives where a vertex goes from its place when it follows by a part, in a straight line.
@@ -297,6 +408,8 @@ pub struct Rotate {
     pub axis: Vec3,
     /// The point that does not move, in the mesh.
     pub center: Vec3,
+    /// Turns each piece of the selection around its own middle, instead of the center.
+    pub is_each_alone: bool,
     /// How the object stretches the mesh, for what turns to keep its shape in the world. Each line
     /// is where an axis of the mesh goes.
     pub stretch: Option<Mat3>,
@@ -315,6 +428,7 @@ impl Default for Rotate {
             angle: 0.0,
             axis: Vec3::Y,
             center: Vec3::ZERO,
+            is_each_alone: false,
             stretch: None,
             spread: Spread::default(),
             symmetry: Symmetry::default(),
@@ -338,13 +452,24 @@ impl Operation for Rotate {
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axis = self.axis.normalize_or(Vec3::Y);
-        let place = |part: f32| around(self.center, turn(axis, self.angle * part, self.stretch));
+        let place =
+            |center: Vec3, part: f32| around(center, turn(axis, self.angle * part, self.stretch));
+        let followers = (self.spread, self.symmetry);
+        if self.is_each_alone {
+            return move_pieces(
+                mesh,
+                followers,
+                self.merge_closer_than,
+                |center| place(center, 1.0),
+                |center, position, part| place(center, part).transform_point3(position),
+            );
+        }
         move_vertices(
             mesh,
-            (self.spread, self.symmetry),
+            followers,
             self.merge_closer_than,
-            place(1.0),
-            |position, part| place(part).transform_point3(position),
+            place(self.center, 1.0),
+            |position, part| place(self.center, part).transform_point3(position),
         )
     }
 }
@@ -357,6 +482,8 @@ pub struct Resize {
     pub factors: Mat3,
     /// The point that does not move, in the mesh.
     pub center: Vec3,
+    /// Resizes each piece of the selection from its own middle, instead of the center.
+    pub is_each_alone: bool,
     /// What else moves around the selection.
     pub spread: Spread,
     /// Changes the other side of the mesh too.
@@ -371,6 +498,7 @@ impl Default for Resize {
         Self {
             factors: Mat3::IDENTITY,
             center: Vec3::ZERO,
+            is_each_alone: false,
             spread: Spread::default(),
             symmetry: Symmetry::default(),
             merge_closer_than: 0.0,
@@ -389,10 +517,21 @@ impl Operation for Resize {
     }
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        let followers = (self.spread, self.symmetry);
+        if self.is_each_alone {
+            let place = |center: Vec3| around(center, self.factors);
+            return move_pieces(
+                mesh,
+                followers,
+                self.merge_closer_than,
+                place,
+                |center, position, part| straight(place(center))(position, part),
+            );
+        }
         let place = around(self.center, self.factors);
         move_vertices(
             mesh,
-            (self.spread, self.symmetry),
+            followers,
             self.merge_closer_than,
             place,
             straight(place),

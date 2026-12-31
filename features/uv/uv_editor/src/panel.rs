@@ -9,7 +9,9 @@ use editor_api::egui::{
     Align, Event, Key, KeyboardShortcut, Layout, Modifiers, PointerButton, Popup, Pos2, Rect,
     Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
-use editor_api::ui_kit::{Button, Entry, Icon, Theme, empty_state, menu, tool_button, tr};
+use editor_api::ui_kit::{
+    Button, Entry, Icon, Theme, empty_state, menu, shortcut_text, tool_button, tr,
+};
 use editor_api::{GameState, Level, Panel, PanelContext};
 use engine_api::Assets;
 use glam::UVec2;
@@ -265,7 +267,7 @@ impl UvPanel {
                 for (element, key, label) in ELEMENTS {
                     let entry = Entry::new(tr(label)).checked(element == self.element);
                     if entry
-                        .shortcut(ui.ctx().format_shortcut(&plain(key)))
+                        .shortcut(shortcut_text(ui, &plain(key)))
                         .show(ui)
                         .clicked()
                     {
@@ -538,7 +540,7 @@ fn change_entries(
         let mut entry = Entry::new(tr(look.label)).enabled(is_enabled);
         if let Some((modifiers, key)) = look.key {
             let shortcut = KeyboardShortcut::new(modifiers, key);
-            entry = entry.shortcut(ui.ctx().format_shortcut(&shortcut));
+            entry = entry.shortcut(shortcut_text(ui, &shortcut));
         }
         if entry.show(ui).clicked() {
             picked = Some(look);

@@ -18,7 +18,7 @@ pub fn looks() -> Vec<OperationLook> {
         OperationLook::new("uv.unfold")
             .field(FieldLook::new("method", "Method").variants(methods))
             .field(margin())
-            .entry(entry("Unfold"))
+            .entry(entry("Unfold the UVs"))
             .entry(entry("Unfold with even sizes").with("method", "Even")),
         OperationLook::new("uv.project_smart")
             .field(angle.limits(1.0, 89.0))

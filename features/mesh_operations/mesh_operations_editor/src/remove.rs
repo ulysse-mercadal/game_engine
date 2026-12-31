@@ -22,11 +22,11 @@ fn delete() -> OperationLook {
     ];
     OperationLook::new("mesh.delete")
         .field(FieldLook::new("what", "What to remove").variants(variants))
-        .entry(entry("Vertices").with("what", "Vertices"))
-        .entry(entry("Edges").with("what", "Edges"))
-        .entry(entry("Faces").with("what", "Faces"))
-        .entry(entry("Only the edges and the faces").with("what", "EdgesAndFaces"))
-        .entry(entry("Only the faces").with("what", "OnlyFaces"))
+        .entry(entry("Delete the vertices").with("what", "Vertices"))
+        .entry(entry("Delete the edges").with("what", "Edges"))
+        .entry(entry("Delete the faces").with("what", "Faces"))
+        .entry(entry("Only keep the vertices").with("what", "EdgesAndFaces"))
+        .entry(entry("Only keep the edges").with("what", "OnlyFaces"))
 }
 
 /// `Ctrl+X` dissolves what the user selects.
@@ -44,7 +44,8 @@ fn dissolve() -> OperationLook {
         let key = key.shortcut(Modifiers::COMMAND, Key::X);
         look = look.entry(entry).entry(key.only_for(selects));
     }
-    look
+    let loops = OperationEntry::new("Edge loops", &menus::DELETE).with("what", "Edges");
+    look.entry(loops)
 }
 
 fn hide() -> OperationLook {
@@ -52,9 +53,9 @@ fn hide() -> OperationLook {
         .field(what())
         .field(FieldLook::new("others", "The others"));
     for (what, selects) in BY_ELEMENTS {
-        let hide = OperationEntry::new("Hide", &menus::MESH).key(Key::H);
+        let hide = OperationEntry::new("Hide the selection", &menus::MESH).key(Key::H);
         let others =
-            OperationEntry::new("Hide the others", &menus::MESH).shortcut(Modifiers::SHIFT, Key::H);
+            OperationEntry::new("Hide the rest", &menus::MESH).shortcut(Modifiers::SHIFT, Key::H);
         look = look.entry(hide.with("what", what).only_for(selects)).entry(
             others
                 .with("what", what)

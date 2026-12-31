@@ -1,42 +1,22 @@
 //! Where the operations are in the menus.
 
-use Domain::{Edge, Face, Vertex};
-use edit_mesh_types::Domain;
-use modeling_editor_types::{OperationEntry, OperationLook, OperationMenu, RightClick, menus};
+use modeling_editor_types::{OperationEntry, OperationLook, OperationMenu, menus};
 
 /// The place of an operation, by its label.
 struct Place {
     label: &'static str,
     /// See [`OperationMenu::order`].
     order: i32,
-    right_click: Option<RightClick>,
 }
 
-/// A place in a menu only.
+/// A place in a menu.
 ///
 /// # Arguments
 ///
 /// * `label` - The operation.
 /// * `order` - Where it is.
 const fn at(label: &'static str, order: i32) -> Place {
-    Place {
-        label,
-        order,
-        right_click: None,
-    }
-}
-
-impl Place {
-    /// Also puts the operation in the menu of the right button of the mouse.
-    ///
-    /// # Arguments
-    ///
-    /// * `order` - Where it is there.
-    /// * `selects` - The elements that the user must select to see it. Empty for all of them.
-    const fn and_right_click(mut self, order: i32, selects: &'static [Domain]) -> Self {
-        self.right_click = Some(RightClick::new(order).only_for(selects));
-        self
-    }
+    Place { label, order }
 }
 
 /// The lines of each menu. The other operations stay where they put themselves.
@@ -71,19 +51,19 @@ const PLACES: &[(&OperationMenu, &[Place])] = &[
             at("Move", 10),
             at("Rotate", 11),
             at("Resize", 12),
-            at("Push along the normals", 20).and_right_click(45, &[Vertex]),
-            at("Push or pull", 21).and_right_click(44, &[Vertex]),
+            at("Push along the normals", 20),
+            at("Push or pull", 21),
             at("To a sphere", 22),
-            at("Shear", 23).and_right_click(46, &[Vertex]),
+            at("Shear", 23),
             at("Bend around the cursor", 24),
         ],
     ),
     (
         &menus::EXTRUDE,
         &[
-            at("Extrude", 10).and_right_click(20, &[]),
-            at("Extrude along the normals", 20).and_right_click(21, &[Face]),
-            at("Extrude each face", 21).and_right_click(22, &[Face]),
+            at("Extrude", 10),
+            at("Extrude along the normals", 20),
+            at("Extrude each face", 21),
             at("Extrude and keep the original faces", 22),
             at("Extrude without extra edges", 23),
             at("Extrude the edges only", 24),
@@ -96,8 +76,8 @@ const PLACES: &[(&OperationMenu, &[Place])] = &[
         &menus::MESH,
         &[
             at("Duplicate", 20),
-            at("Split", 31).and_right_click(83, &[]),
-            at("Cut at the cursor", 40).and_right_click(34, &[Edge]),
+            at("Split", 31),
+            at("Cut at the cursor", 40),
             at("Cut along the outline of the other objects", 41),
             at("Convex hull", 42),
             at("Same detail everywhere", 43),
@@ -107,43 +87,43 @@ const PLACES: &[(&OperationMenu, &[Place])] = &[
     (
         &menus::SHOW,
         &[
-            at("Hide", 10),
-            at("Hide the others", 11),
+            at("Hide the selection", 10),
+            at("Hide the rest", 11),
             at("Show what is hidden", 12),
         ],
     ),
     (
         &menus::VERTEX,
         &[
-            at("Bevel vertices", 10).and_right_click(24, &[Vertex]),
-            at("New edge or face", 20).and_right_click(30, &[Vertex, Edge]),
-            at("Connect by a path", 21).and_right_click(31, &[Vertex]),
+            at("Bevel vertices", 10),
+            at("New edge or face", 20),
+            at("Connect by a path", 21),
             at("Connect two by two", 22),
-            at("Rip", 30).and_right_click(81, &[Vertex]),
+            at("Rip", 30),
             at("Rip and fill", 31),
             at("Rip and extend", 32),
-            at("Slide the vertices", 40).and_right_click(40, &[Vertex]),
-            at("Randomize", 41).and_right_click(41, &[Vertex]),
-            at("Smooth the vertices", 42).and_right_click(42, &[Vertex]),
-            at("Smooth without shrinking", 43).and_right_click(43, &[Vertex]),
-            at("Crease the vertices", 50).and_right_click(50, &[Vertex]),
+            at("Slide the vertices", 40),
+            at("Randomize", 41),
+            at("Smooth the vertices", 42),
+            at("Smooth without shrinking", 43),
+            at("Crease the vertices", 50),
             at("Change the thickness of the skin", 53),
         ],
     ),
     (
         &menus::EDGE,
         &[
-            at("Bevel edges", 10).and_right_click(24, &[Edge]),
-            at("Bridge", 11).and_right_click(26, &[Edge, Face]),
+            at("Bevel edges", 10),
+            at("Bridge", 11),
             at("Make a screw", 12),
-            at("Subdivide", 20).and_right_click(10, &[]),
+            at("Subdivide", 20),
             at("Subdivide the ring", 21),
-            at("Undo a subdivision", 22).and_right_click(82, &[Edge, Face]),
-            at("Turn the edge to the right", 23).and_right_click(40, &[Edge]),
+            at("Undo a subdivision", 22),
+            at("Turn the edge to the right", 23),
             at("Turn the edge to the left", 24),
-            at("Slide the edges", 30).and_right_click(41, &[Edge]),
-            at("Loop cut", 31).and_right_click(32, &[Edge]),
-            at("Cut on both sides", 32).and_right_click(33, &[Edge]),
+            at("Slide the edges", 30),
+            at("Loop cut", 31),
+            at("Cut on both sides", 32),
         ],
     ),
     (
@@ -169,33 +149,26 @@ const PLACES: &[(&OperationMenu, &[Place])] = &[
     (
         &menus::FACE,
         &[
-            at("Inset", 10).and_right_click(23, &[Face]),
-            at("Cut from the center", 11).and_right_click(25, &[Face]),
-            at("Give a thickness", 12).and_right_click(27, &[Face]),
+            at("Inset", 10),
+            at("Cut from the center", 11),
+            at("Give a thickness", 12),
             at("Wireframe", 13),
-            at("Triangulate", 20).and_right_click(35, &[Face]),
-            at("Triangles to quads", 21).and_right_click(36, &[Face]),
+            at("Convert to triangles", 20),
+            at("Triangles to quads", 21),
             at("Change the diagonal", 22),
             at("Make the triangles even", 23),
             at("Fill with a grid", 30),
             at("Cut where faces cross", 40),
             at("Boolean operation", 41),
-            at("Split by the edges", 42).and_right_click(42, &[Edge]),
-            at("Smooth shading", 50).and_right_click(60, &[Face]),
-            at("Flat shading", 51).and_right_click(61, &[Face]),
+            at("Split by the edges", 42),
+            at("Smooth shading", 50),
+            at("Flat shading", 51),
         ],
     ),
     (
         &menus::UV,
         &[at("Turn the UVs", 40), at("Reverse the UVs", 41)],
     ),
-];
-
-/// Operations that end what the menu of the right button can do to each kind of elements.
-const DISSOLVE: [(&str, Domain); 3] = [
-    ("Dissolve the vertices", Vertex),
-    ("Dissolve the edges", Edge),
-    ("Dissolve the faces", Face),
 ];
 
 /// Gives their places to the lines of an operation.
@@ -214,13 +187,6 @@ pub fn put_in_menus(mut look: OperationLook) -> OperationLook {
 ///
 /// * `entry` - The line.
 fn place(entry: &mut OperationEntry) {
-    const DISSOLVE_ORDER: i32 = 90;
-    let is_dissolve = |(label, selects): &(&str, Domain)| {
-        *label == entry.label && entry.selects == Some(*selects)
-    };
-    if DISSOLVE.iter().any(is_dissolve) {
-        entry.right_click = Some(RightClick::new(DISSOLVE_ORDER));
-    }
     let is_known = |menu: &OperationMenu| PLACES.iter().any(|(known, _)| known.id == menu.id);
     if entry.click.is_some() || entry.menu.is_some_and(|menu| !is_known(menu)) {
         return;
@@ -230,7 +196,6 @@ fn place(entry: &mut OperationEntry) {
     if let Some((menu, place)) = places.find(|(_, place)| place.label == entry.label) {
         entry.menu = Some(menu);
         entry.order = place.order;
-        entry.right_click = place.right_click;
     }
 }
 

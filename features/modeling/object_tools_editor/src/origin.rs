@@ -8,15 +8,12 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, SetComponent};
 use glam::{Affine3A, DVec3, Vec3};
-use modeling_editor_types::{
-    Cursor, InSteps, ModifierBinding, OperationMenu, RightClick, Steps, menus,
-};
+use modeling_editor_types::{Cursor, InSteps, ModifierBinding, OperationMenu, Steps, menus};
 use scene_types::Transform;
 use std::collections::HashSet;
 
-const MENU: OperationMenu = OperationMenu::new("object_tools.origin", "Set the origin", 11)
-    .inside(&menus::OBJECT)
-    .at_right_click(RightClick::new(30));
+const MENU: OperationMenu =
+    OperationMenu::new("object_tools.origin", "Set the origin", 11).inside(&menus::OBJECT);
 
 /// Adds the tool.
 ///
@@ -77,7 +74,7 @@ impl Action for SetOrigin {
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         self.check(ctx)?;
         let objects = ctx.objects(&self.objects)?;
-        let cursor = ctx.session.get_or_default::<Cursor>().0;
+        let cursor = ctx.session.get_or_default::<Cursor>().place;
         let (changed, to) = (with_mesh(ctx, &self.objects)?, self.to);
         let bindings = ModifierBinding::all(ctx.extensions);
         let change = move |steps: &mut Steps| {

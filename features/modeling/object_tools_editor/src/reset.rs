@@ -29,9 +29,9 @@ pub fn register(registrar: &mut EditorRegistrar) {
         scale,
     };
     let lines = [
-        ("Position", [true, false, false], Key::G),
-        ("Rotation", [false, true, false], Key::R),
-        ("Size", [false, false, true], Key::S),
+        ("Place to zero", [true, false, false], Key::G),
+        ("Rotation to zero", [false, true, false], Key::R),
+        ("Size to 1", [false, false, true], Key::S),
     ];
     let lines = lines.map(|(label, parts, key)| {
         line(label, &MENU, reset(parts)).shortcut(shortcut(Modifiers::ALT, key))

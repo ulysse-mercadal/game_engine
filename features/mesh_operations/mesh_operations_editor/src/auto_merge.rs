@@ -4,7 +4,7 @@ use crate::change::MERGE_CLOSER_THAN;
 use crate::kept::{check_length, keep, kept};
 use bevy_reflect::Reflect;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{Icon, Number, Property, check_line, number, tr};
+use editor_api::ui_kit::{Entry, Icon, Number, number, tr};
 use editor_api::{Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Component, Resource, Value};
@@ -70,7 +70,8 @@ impl MagnetOption for AutoMergeOption {
         let old = distance(ctx.session);
         let is_on = old > 0.0;
         let name = tr("Merge what touches");
-        let mut change = check_line(ui, name, is_on).then(ToggleAutoMerge::default);
+        let entry = Entry::new(name).icon(Icon::Merge).toggle(is_on);
+        let mut change = entry.show(ui).clicked().then(ToggleAutoMerge::default);
         if is_on {
             let label = tr("Merge closer than");
             let options = Number {
@@ -81,7 +82,7 @@ impl MagnetOption for AutoMergeOption {
                 ..Number::default()
             };
             let field = |ui: &mut Ui| number(ui, label, old, &options);
-            if let Some(edited) = Property::new(label).show(ui, field).0 {
+            if let Some(edited) = Entry::new(label).show_field(ui, field) {
                 let distance = Some(edited.value as f32);
                 change = Some(ToggleAutoMerge { distance });
             }

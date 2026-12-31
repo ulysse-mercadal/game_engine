@@ -130,7 +130,9 @@ fn mirrored() -> OperationLook {
         .field(FieldLook::new("y", "Y"))
         .field(FieldLook::new("z", "Z"))
         .field(adds());
-    for_each(look, &OperationEntry::new("Mirrored", &menus::SELECT_SOME))
+    let keys = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+    let entry = OperationEntry::new("Symmetric", &menus::SELECT_SOME);
+    for_each(look, &entry.shortcut(keys, Key::M))
 }
 
 fn random() -> OperationLook {
@@ -196,12 +198,18 @@ fn loops() -> OperationLook {
         .field(FieldLook::new("is_ring", "Side by side"))
         .field(FieldLook::new("faces", "Faces"))
         .field(adds())
-        .entry(entry("Edge loops").with("adds", true).leaves(Domain::Edge))
+        .entry(
+            entry("Edge loops")
+                .with("adds", true)
+                .leaves(Domain::Edge)
+                .also_by_click(Modifiers::ALT),
+        )
         .entry(
             OperationEntry::new("Edge rings", &menus::SELECT)
                 .with("adds", true)
                 .with("is_ring", true)
-                .leaves(Domain::Edge),
+                .leaves(Domain::Edge)
+                .also_by_click(ring),
         );
     for (modifiers, adds) in [(Modifiers::NONE, false), (Modifiers::SHIFT, true)] {
         let line = click(Modifiers::ALT.plus(modifiers)).with("adds", adds);

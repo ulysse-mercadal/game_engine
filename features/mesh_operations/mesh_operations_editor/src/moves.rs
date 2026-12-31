@@ -137,7 +137,7 @@ fn offset_loops() -> OperationLook {
 fn extrude_manifold() -> OperationLook {
     let entry = OperationEntry::new("Extrude without extra edges", &menus::EXTRUDE)
         .way_of(EXTRUDE)
-        .handle(MotionHandle::Pull)
+        .handle(MotionHandle::Stem)
         .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude_manifold")
         .field(length("offset", "Distance"))
@@ -147,7 +147,7 @@ fn extrude_manifold() -> OperationLook {
 fn extrude_along_normals() -> OperationLook {
     let entry = OperationEntry::new("Extrude along the normals", &menus::EXTRUDE)
         .way_of(EXTRUDE)
-        .handle(MotionHandle::Out)
+        .handle(MotionHandle::Stem)
         .by_mouse(&["distance"]);
     OperationLook::new("mesh.extrude_along_normals")
         .field(length("distance", "Distance"))

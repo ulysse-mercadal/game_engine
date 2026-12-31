@@ -3,14 +3,8 @@
 use crate::change::SPREAD;
 use crate::kept::{check_length, keep, kept};
 use bevy_reflect::Reflect;
-use editor_api::egui::{
-    Align2, FontId, Key, KeyboardShortcut, Modifiers, Pos2, Response, Role, Sense, Shape, Stroke,
-    Ui, WidgetInfo, vec2,
-};
-use editor_api::ui_kit::{
-    ChoiceMark, Drawing, Entry, Icon, Number, Property, Theme, ToolPicker, check_line, line_text,
-    number, picture_choice, size, tr,
-};
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
+use editor_api::ui_kit::{Entry, Icon, Number, ToolPicker, number, tr};
 use editor_api::{
     Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook, ToolbarPart,
 };
@@ -115,7 +109,7 @@ impl ToolbarPart for SpreadToggle {
         let is_on = around.radius > 0.0;
         let value = match is_on {
             true => format!("{:.2} m", around.radius),
-            false => String::new(),
+            false => tr("No").to_owned(),
         };
         let picker = ToolPicker {
             icon: Some(Icon::Influence),
@@ -169,27 +163,16 @@ impl Around {
         keep(session, SPREAD, value);
     }
 
-    /// The options, in their window. Returns what the user changes.
+    /// The entries of its menu. Returns what the user changes.
     ///
     /// # Arguments
     ///
-    /// * `ui` - The window.
+    /// * `ui` - The menu.
     fn ui(self, ui: &mut Ui) -> Option<ToggleSpread> {
         let is_on = self.radius > 0.0;
-        let choices = [
-            ("No", "Only what you selected moves"),
-            (
-                "Yes",
-                "What is around follows, less and less with the distance",
-            ),
-        ];
-        for (index, (name, help)) in choices.into_iter().enumerate() {
-            let is_chosen = is_on == (index == 1);
-            let picture = |drawing: &Drawing| hill(drawing, index == 1);
-            let line = picture_choice(ui, tr(name), tr(help), is_chosen, ChoiceMark::Only, picture);
-            if line.clicked() && !is_chosen {
-                return Some(ToggleSpread::default());
-            }
+        let entry = Entry::new(tr("Take what is around too")).icon(Icon::Influence);
+        if entry.toggle(is_on).show(ui).clicked() {
+            return Some(ToggleSpread::default());
         }
         if !is_on {
             return None;
@@ -203,66 +186,52 @@ impl Around {
             ..Number::default()
         };
         let field = |ui: &mut Ui| number(ui, label, self.radius, &options);
-        let radius = Property::new(label).show(ui, field).0;
+        let radius = Entry::new(label).show_field(ui, field);
         change.radius = radius.map(|edited| edited.value as f32);
-        change.fade = curves(ui, self.fade);
-        let name = tr("Only what is connected");
-        let is_clicked = check_line(ui, name, self.follows_edges);
+        let curves = Entry::new(tr("Falloff")).icon(icon(self.fade));
+        curves.show_menu(ui, |ui| change.fade = self.curves(ui));
+        let entry = Entry::new(tr("Only what is connected")).icon(Icon::Link);
+        let is_clicked = entry.toggle(self.follows_edges).show(ui).clicked();
         change.follows_edges = is_clicked.then_some(!self.follows_edges);
         let is_changed =
             change.radius.is_some() || change.fade.is_some() || change.follows_edges.is_some();
         is_changed.then_some(change)
     }
-}
 
-/// Shows points that go up, alone or with what is around them.
-///
-/// # Arguments
-///
-/// * `drawing` - The picture.
-/// * `spreads` - Whether what is around follows.
-fn hill(drawing: &Drawing, spreads: bool) {
-    const MIDDLE: i8 = 4;
-    for index in 0..=2 * MIDDLE {
-        let away = f32::from(index - MIDDLE);
-        let height = match (spreads, index == MIDDLE) {
-            (_, true) => 1.0,
-            (true, false) => (-away * away / 4.0).exp(),
-            (false, false) => 0.0,
-        };
-        let place = [4.0 + f32::from(index) * 4.5, 34.0 - 22.0 * height];
-        match index == MIDDLE {
-            true => drawing.dot(place, 3.2, Drawing::MARK),
-            false => drawing.dot(place, 1.9, drawing.theme.secondary),
-        }
-    }
-}
-
-/// The kinds of curves, each with its picture. Returns the one that the user clicks.
-///
-/// # Arguments
-///
-/// * `ui` - The window.
-/// * `current` - The one that is chosen.
-fn curves(ui: &mut Ui, current: Fade) -> Option<Fade> {
-    const COLUMNS: usize = 4;
-    const GAP: f32 = 4.0;
-    let look = fade_field();
-    let width = (ui.available_width() - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32;
-    let mut chosen = None;
-    ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-    for line in Fade::ALL.chunks(COLUMNS) {
-        ui.horizontal(|ui| {
-            for fade in line {
-                let code = name(*fade);
-                let label = look.variant_label(&code);
-                if curve(ui, *fade, label, *fade == current, width).clicked() {
-                    chosen = Some(*fade);
-                }
+    /// The kinds of curves. Returns the one that the user clicks.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The menu.
+    fn curves(self, ui: &mut Ui) -> Option<Fade> {
+        let look = fade_field();
+        let mut chosen = None;
+        for fade in Fade::ALL {
+            let code = name(fade);
+            let entry = Entry::new(look.variant_label(&code)).icon(icon(fade));
+            if entry.checked(fade == self.fade).show(ui).clicked() {
+                chosen = Some(fade);
             }
-        });
+        }
+        chosen
     }
-    chosen
+}
+
+/// The picture of a kind of curve.
+///
+/// # Arguments
+///
+/// * `fade` - The kind.
+fn icon(fade: Fade) -> Icon {
+    match fade {
+        Fade::Smooth => Icon::FadeSmooth,
+        Fade::Round => Icon::FadeRound,
+        Fade::Linear => Icon::FadeLinear,
+        Fade::Sharp => Icon::FadeSharp,
+        Fade::Root => Icon::FadeRoot,
+        Fade::InverseSquare => Icon::FadeInverseSquare,
+        Fade::Constant => Icon::FadeConstant,
+    }
 }
 
 /// The name of a kind of curve, in the code.
@@ -272,56 +241,6 @@ fn curves(ui: &mut Ui, current: Fade) -> Option<Fade> {
 /// * `fade` - The kind.
 fn name(fade: Fade) -> String {
     format!("{fade:?}")
-}
-
-/// A button that shows how much vertices follow, from the selection on the left to the radius on the right.
-///
-/// # Arguments
-///
-/// * `ui` - The window.
-/// * `fade` - The kind of curve.
-/// * `label` - Its name, in the language of the user.
-/// * `is_on` - Whether it is chosen.
-/// * `width` - The width of the button.
-fn curve(ui: &mut Ui, fade: Fade, label: &str, is_on: bool, width: f32) -> Response {
-    const HEIGHT: f32 = 46.0;
-    const MARGIN: f32 = 9.0;
-    const BELOW: f32 = 20.0;
-    const STEPS: u8 = 24;
-    let theme = Theme::of(ui);
-    let (area, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_on, label));
-    let fill = if response.hovered() {
-        theme.hover
-    } else {
-        theme.button
-    };
-    ui.painter().rect_filled(area, size::FIELD / 3.0, fill);
-    let ink = match is_on {
-        true => theme.green_text,
-        false => theme.secondary,
-    };
-    let inside = area
-        .shrink(MARGIN)
-        .with_max_y(area.bottom() - BELOW)
-        .with_min_y(area.top() + MARGIN / 2.0);
-    let place = |step: u8| {
-        let along = f32::from(step) / f32::from(STEPS);
-        let height = fade.at(along, 1.0);
-        Pos2::new(
-            inside.left() + inside.width() * along,
-            inside.bottom() - inside.height() * height,
-        )
-    };
-    let line = (0..=STEPS).map(place).collect();
-    ui.painter().add(Shape::line(line, Stroke::new(1.6, ink)));
-    let below = area.with_min_y(area.bottom() - BELOW);
-    let font = FontId::proportional(10.5);
-    let shown = line_text(ui, below, label, font, ink, Align2::CENTER_CENTER);
-    match shown.is_cut {
-        true => response.on_hover_text(label),
-        false => response,
-    }
 }
 
 #[cfg(test)]

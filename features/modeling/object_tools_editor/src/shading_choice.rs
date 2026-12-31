@@ -1,8 +1,8 @@
 //! The choice of how light goes over objects, at the top of the lists of the view, and the box with its settings.
 
-use crate::provide;
 use crate::shade::{FOLLOWS, MODIFIER, ShadeObjects, Shading, USUAL_ANGLE, modifier};
 use crate::targets::with_mesh;
+use crate::{line, provide};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::{Id, Ui};
@@ -12,10 +12,7 @@ use editor_api::{
 };
 use engine_api::ecs::{Component, Entity, Resource};
 use engine_api::{Assets, ResourceMap};
-use modeling_editor_types::{
-    LastOperation, MODELING, MenuAction, MenuHead, MenuHeads, OperationMenu, RightClick, WorkOn,
-    menus,
-};
+use modeling_editor_types::{LastOperation, MODELING, menus};
 use scene_editor_types::{ViewBox, ViewBoxes};
 use std::sync::Arc;
 
@@ -26,30 +23,45 @@ use std::sync::Arc;
 /// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
     registrar.action(ActionLook::<ChooseShading>::new("Shade"));
-    for menu in [&menus::OBJECT, &menus::MESH] {
-        registrar.provide::<MenuHeads>(Box::new(ShadingChoice(menu)));
-    }
-    let lines = CHOICES
-        .into_iter()
-        .zip(10..)
-        .map(|((label, shading), order)| {
-            let action = ChooseShading {
-                shading,
-                ..ChooseShading::default()
-            };
-            let line = MenuAction::out_of_menus(label, action).only_on(WorkOn::Objects);
-            line.at_right_click(RightClick::new(order))
-        });
+    let lines = CHOICES.map(|(label, shading, is_chosen)| {
+        let action = ChooseShading {
+            shading,
+            ..ChooseShading::default()
+        };
+        line(label, &menus::OBJECT, action).chosen_when(is_chosen)
+    });
     provide(registrar, lines);
     registrar.provide::<ViewBoxes>(Box::new(ShadingBox));
 }
 
-/// The choices, in the order of the list.
-const CHOICES: [(&str, Shading); 3] = [
-    ("Flat faces", Shading::Flat),
-    ("Smooth by angle", Shading::SmoothByAngle),
-    ("Smooth everywhere", Shading::Smooth),
+/// Tells whether an object has a shading.
+type IsShaded = fn(WorldView, Entity) -> bool;
+
+/// The choices, in the order of the list, with whether an object already has each one.
+const CHOICES: [(&str, Shading, IsShaded); 3] = [
+    ("Smooth everywhere", Shading::Smooth, |world, object| {
+        is_shaded(world, object, Shading::Smooth)
+    }),
+    (
+        "Smooth by angle",
+        Shading::SmoothByAngle,
+        |world, object| is_shaded(world, object, Shading::SmoothByAngle),
+    ),
+    ("Flat faces", Shading::Flat, |world, object| {
+        is_shaded(world, object, Shading::Flat)
+    }),
 ];
+
+/// Whether light goes over an object in some way.
+///
+/// # Arguments
+///
+/// * `world` - Where the object is.
+/// * `object` - The object.
+/// * `shading` - The way.
+fn is_shaded(world: WorldView, object: Entity, shading: Shading) -> bool {
+    Shaded::of(world, object).is_some_and(|shaded| shaded.shading == Some(shading))
+}
 
 /// How light goes over an object.
 #[derive(Clone, Copy)]
@@ -106,32 +118,6 @@ struct Smoothed {
 fn last_result(session: &ResourceMap) -> Option<Arc<EditMesh>> {
     let last = session.get::<LastOperation>();
     last.map(|last| last.result.clone())
-}
-
-/// The choice of how light goes over the selected objects, at the top of a list. It shows the one of the last object.
-struct ShadingChoice(&'static OperationMenu);
-
-impl MenuHead for ShadingChoice {
-    fn menu(&self) -> &'static OperationMenu {
-        self.0
-    }
-
-    fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let main = ctx.selection.main();
-        let shaded = main.and_then(|main| Shaded::of(ctx.world, main));
-        let Some(shaded) = shaded else {
-            return;
-        };
-        for (label, shading) in CHOICES {
-            let entry = Entry::new(tr(label)).checked(shaded.shading == Some(shading));
-            if entry.show(ui).clicked() {
-                ctx.commands.act(&ChooseShading {
-                    shading,
-                    ..ChooseShading::default()
-                });
-            }
-        }
-    }
 }
 
 /// Changes how light goes over the whole mesh of objects, and of the others that have the same mesh. Unlike

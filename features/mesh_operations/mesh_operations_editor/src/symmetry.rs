@@ -4,9 +4,7 @@ use crate::change::SYMMETRY;
 use crate::kept::{keep, kept};
 use bevy_reflect::Reflect;
 use editor_api::egui::Ui;
-use editor_api::ui_kit::{
-    ChoiceMark, Drawing, Entry, Icon, ToolPicker, check_line, picture_choice, tr, view,
-};
+use editor_api::ui_kit::{Entry, Icon, ToolPicker, tr};
 use editor_api::{
     Action, ActionContext, ActionEntry, ActionError, ActionLook, FieldLook, ToolbarPart,
 };
@@ -18,11 +16,11 @@ use serde_json::json;
 const LABEL: &str = "Symmetry";
 const NAMES: [&str; 3] = ["x", "y", "z"];
 const LETTERS: [&str; 3] = ["X", "Y", "Z"];
-/// What each axis goes from and to, with its name.
-const DIRECTIONS: [(&str, &str); 3] = [
-    ("Left and right", "X axis"),
-    ("Top and bottom", "Y axis"),
-    ("Front and back", "Z axis"),
+/// The name of each axis, with its icon.
+const AXES: [(&str, Icon); 3] = [
+    ("X axis", Icon::MirrorX),
+    ("Y axis", Icon::MirrorY),
+    ("Z axis", Icon::MirrorZ),
 ];
 
 /// Changes how moves, turns, sizes and the other deformations also change the other side of the mesh, the
@@ -112,7 +110,7 @@ impl ToolbarPart for SymmetryToggle {
             .collect();
         let value = match sides.is_on() {
             true => axes.join(" "),
-            false => String::new(),
+            false => tr("No").to_owned(),
         };
         let picker = ToolPicker {
             icon: Some(Icon::Symmetry),
@@ -163,67 +161,29 @@ impl Sides {
         keep(session, SYMMETRY, value);
     }
 
-    /// The options, in their window. Returns what the user changes.
+    /// The entries of its menu. Returns what the user changes.
     ///
     /// # Arguments
     ///
-    /// * `ui` - The window.
+    /// * `ui` - The menu.
     fn ui(self, ui: &mut Ui) -> Option<ToggleSymmetry> {
         let mut change = ToggleSymmetry::default();
         let asked = [&mut change.x, &mut change.y, &mut change.z];
         for (axis, asked) in asked.into_iter().enumerate() {
-            let (name, help) = DIRECTIONS[axis];
+            let (name, icon) = AXES[axis];
             let is_on = self.axes[axis];
-            let picture = |drawing: &Drawing| two_sides(drawing, axis);
-            let mark = ChoiceMark::OneOfSeveral;
-            let line = picture_choice(ui, tr(name), tr(help), is_on, mark, picture);
-            *asked = line.clicked().then_some(!is_on);
+            let entry = Entry::new(tr(name)).icon(icon);
+            *asked = entry.toggle(is_on).show(ui).clicked().then_some(!is_on);
         }
         if self.is_on() {
             Entry::separator(ui);
-            let is_checked = check_line(ui, tr("Do not go across"), self.stays_on_side);
-            change.stays_on_side = is_checked.then_some(!self.stays_on_side);
+            let stays = Entry::new(tr("Do not go across")).icon(Icon::Lock);
+            let is_clicked = stays.toggle(self.stays_on_side).show(ui).clicked();
+            change.stays_on_side = is_clicked.then_some(!self.stays_on_side);
         }
         let is_changed = [change.x, change.y, change.z, change.stays_on_side] != [None; 4];
         is_changed.then_some(change)
     }
-}
-
-/// Shows two shapes, on both sides of the middle.
-///
-/// # Arguments
-///
-/// * `drawing` - The picture.
-/// * `axis` - The one that goes from a side to the other.
-fn two_sides(drawing: &Drawing, axis: usize) {
-    let theme = drawing.theme;
-    let (middle, sides) = match axis {
-        0 => (
-            [[22.0, 5.0], [22.0, 39.0]],
-            [
-                [[17.0, 12.0], [17.0, 32.0], [6.0, 32.0]],
-                [[27.0, 12.0], [38.0, 32.0], [27.0, 32.0]],
-            ],
-        ),
-        1 => (
-            [[4.0, 22.0], [40.0, 22.0]],
-            [
-                [[10.0, 18.0], [22.0, 6.0], [34.0, 18.0]],
-                [[10.0, 26.0], [34.0, 26.0], [22.0, 38.0]],
-            ],
-        ),
-        _ => (
-            [[8.0, 36.0], [36.0, 8.0]],
-            [
-                [[8.0, 27.0], [8.0, 9.0], [26.0, 9.0]],
-                [[36.0, 17.0], [36.0, 35.0], [18.0, 35.0]],
-            ],
-        ),
-    };
-    for corners in sides {
-        drawing.shape(&corners, theme.hover, theme.secondary);
-    }
-    drawing.dashes(&middle, view::AXES[axis]);
 }
 
 #[cfg(test)]

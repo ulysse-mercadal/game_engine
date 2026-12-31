@@ -5,7 +5,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, DespawnAll, Extensions};
-use modeling_editor_types::{InSteps, RightClick, Steps, menus};
+use modeling_editor_types::{InSteps, Steps, menus};
 use modeling_types::{ModifierStep, modifiers_of};
 
 /// Adds the tool.
@@ -17,7 +17,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
     const LABEL: &str = "Convert to a mesh";
     registrar.action(ActionLook::<ConvertToMesh>::new(LABEL));
     let line = line(LABEL, &menus::OBJECT, ConvertToMesh::default());
-    let line = line.at(50).at_right_click(RightClick::new(33));
+    let line = line.at(50);
     provide(registrar, [line]);
 }
 
