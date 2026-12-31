@@ -4,11 +4,13 @@
 mod common;
 
 use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use common::{Bomb, Position};
 use ecs::{
     Access, Component, ComponentDescriptor, EcsError, Entity, Event, FnSystem, Host, Lifecycle,
-    Phase, Resource, Schedule, World,
+    Phase, Resource, Schedule, World, component_from,
 };
+use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -222,4 +224,76 @@ fn types_that_only_sometimes_save_are_refused_too() {
     assert!(check(ComponentDescriptor::of::<List>()).is_err());
     assert!(check(ComponentDescriptor::of::<Map>()).is_err());
     assert_eq!(check(ComponentDescriptor::of::<Savable>()), Ok(()));
+}
+
+/// What a list holds is made again from what was saved, without a value to start from.
+#[test]
+fn a_struct_in_a_list_needs_a_default_value_to_get_new_fields() {
+    #[derive(Reflect, Default)]
+    struct Item {
+        size: f32,
+    }
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.rack")]
+    struct Rack {
+        items: Vec<Item>,
+    }
+
+    #[derive(Reflect, Default)]
+    enum Content {
+        #[default]
+        Empty,
+        Full {
+            best: Item,
+        },
+    }
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.crate")]
+    struct Crate(Content);
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.tray")]
+    struct Tray {
+        only: Item,
+        pair: [Item; 2],
+    }
+
+    let check = |descriptor| World::new().prepare_components(&[descriptor]).map(drop);
+    let refused = [
+        ComponentDescriptor::of::<Rack>(),
+        ComponentDescriptor::of::<Crate>(),
+    ];
+    for descriptor in refused {
+        let error = check(descriptor).unwrap_err().to_string();
+        assert!(
+            error.contains("Item` needs `#[reflect(Default)]`"),
+            "{error}"
+        );
+    }
+    assert_eq!(check(ComponentDescriptor::of::<Tray>()), Ok(()));
+    let tray = component_from::<Tray>(json!({ "only": {}, "pair": [{ "size": 2.0 }, {}] }));
+    assert_eq!(tray.unwrap().pair[0].size, 2.0);
+}
+
+#[test]
+fn a_field_added_to_what_a_list_holds_is_tolerated() {
+    #[derive(Reflect, Default)]
+    #[reflect(Default)]
+    struct Item {
+        size: f32,
+        weight: f32,
+    }
+
+    #[derive(Component, Reflect, Default)]
+    #[component(id = "test.shelf")]
+    struct Shelf {
+        items: Vec<Item>,
+    }
+
+    let descriptor = ComponentDescriptor::of::<Shelf>();
+    assert!(World::new().prepare_components(&[descriptor]).is_ok());
+    let shelf = component_from::<Shelf>(json!({ "items": [{ "size": 1.0 }] })).unwrap();
+    assert_eq!((shelf.items[0].size, shelf.items[0].weight), (1.0, 0.0));
 }

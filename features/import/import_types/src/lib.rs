@@ -11,6 +11,7 @@ pub use model::{ImportedLight, ImportedModel, ImportedNode};
 pub use part::{ImportedAsset, ImportedComponent};
 
 use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use engine_api::ecs::{Component, Entity, Resource};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -111,6 +112,7 @@ pub struct ModelPart {
 }
 
 #[derive(Reflect, Clone, Debug, Default, PartialEq, Eq)]
+#[reflect(Default)]
 pub struct GivenComponent {
     pub id: String,
     pub digest: u64,

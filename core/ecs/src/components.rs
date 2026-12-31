@@ -202,15 +202,31 @@ impl Components {
     /// Fails if it clashes with a known one, if its definition changed, or if it had to
     /// be declared first.
     pub fn register(&mut self, descriptor: ComponentDescriptor) -> Result<usize, EcsError> {
+        match self.find(&descriptor)? {
+            Some(index) => Ok(index),
+            None => Ok(self.add(descriptor, (descriptor.new_column)())),
+        }
+    }
+
+    /// Index of a component. `None` if it is not known yet, but can be registered.
+    ///
+    /// # Arguments
+    ///
+    /// * `descriptor` - The component.
+    ///
+    /// # Errors
+    ///
+    /// Fails if [`Components::register`] would refuse it.
+    fn find(&self, descriptor: &ComponentDescriptor) -> Result<Option<usize>, EcsError> {
         let known = self.by_id.get(descriptor.id);
         if let Some(index) = known.or_else(|| self.by_type.get(&descriptor.type_id)) {
             let registered = &self.entries[*index].descriptor;
-            return check_same(registered, &descriptor).map(|()| *index);
+            return check_same(registered, descriptor).map(|()| Some(*index));
         }
-        if self.closed {
-            return Err(EcsError::Undeclared(descriptor.id));
+        match self.closed {
+            true => Err(EcsError::Undeclared(descriptor.id)),
+            false => Ok(None),
         }
-        Ok(self.add(descriptor, (descriptor.new_column)()))
     }
 
     /// Same as [`Components::register`], for a type.
@@ -220,9 +236,22 @@ impl Components {
     /// Fails if it clashes with a known one, if its definition changed, or if it had to
     /// be declared first.
     pub fn register_type<T: Component>(&mut self) -> Result<usize, EcsError> {
+        match self.find_type::<T>()? {
+            Some(index) => Ok(index),
+            None => self.register(ComponentDescriptor::of::<T>()),
+        }
+    }
+
+    /// Index of the component of a type. `None` if it is not known yet, but can be
+    /// registered.
+    ///
+    /// # Errors
+    ///
+    /// Fails if [`Components::register_type`] would refuse it.
+    pub fn find_type<T: Component>(&self) -> Result<Option<usize>, EcsError> {
         match self.by_type.get(&TypeId::of::<T>()) {
-            Some(index) if self.entries[*index].descriptor.describes::<T>() => Ok(*index),
-            _ => self.register(ComponentDescriptor::of::<T>()),
+            Some(index) if self.entries[*index].descriptor.describes::<T>() => Ok(Some(*index)),
+            _ => self.find(&ComponentDescriptor::of::<T>()),
         }
     }
 

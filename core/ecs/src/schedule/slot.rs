@@ -200,6 +200,15 @@ impl SystemSlot {
         }
     }
 
+    /// Makes the system miss the events that it did not read yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The world of the system.
+    pub fn skip_events(&mut self, world: &World) {
+        world.events.skip(&mut self.cursors);
+    }
+
     /// Applies the changes deferred by the last run, or drops them if it
     /// panicked. When a change fails, the others are still applied.
     ///

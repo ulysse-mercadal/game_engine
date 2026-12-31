@@ -2,7 +2,7 @@ mod common;
 
 use bevy_reflect::Reflect;
 use common::{Name, Position};
-use ecs::{ChildOf, Component, EcsError, Entity, Host, Scene, World};
+use ecs::{ChildOf, Component, EcsError, Entity, Host, Inactive, PrefabInstance, Scene, World};
 
 #[derive(Component, Reflect, Default, Clone, Copy, PartialEq, Debug)]
 #[component(id = "test.follows")]
@@ -148,4 +148,25 @@ fn what_would_be_lost_is_refused() {
         position.get_mut("test.position").unwrap().version = 7;
     });
     assert!(error.contains("version 7 is newer than 1"), "{error}");
+}
+
+/// Nothing declares these components, which belong to the ECS.
+#[test]
+fn a_scene_with_an_instance_loads_in_a_world_without_prefabs() {
+    let mut first = World::new();
+    let root = first.spawn(Inactive).unwrap();
+    first.spawn(ChildOf(root)).unwrap();
+    first.save_prefab("light", root).unwrap();
+    first.spawn_prefab("light").unwrap();
+    let scene = first.save_scene().unwrap();
+
+    let mut world = World::new();
+    let entities = world.load_scene(&scene).unwrap();
+    assert_eq!(entities.len(), 4);
+    let children = world.query::<(&ChildOf, &PrefabInstance)>();
+    assert_eq!(children.iter().count(), 2);
+    for (parent, instance) in children.iter() {
+        assert!(entities.contains(&instance.root));
+        assert_eq!(instance.root, parent.0);
+    }
 }

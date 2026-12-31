@@ -752,8 +752,8 @@ impl World {
 
     /// Whether [`World::insert`] would accept this component.
     ///
-    /// The first relation of its kind cannot close a cycle, so only its target is
-    /// checked.
+    /// The first relation of its kind can only close a cycle by pointing to its own
+    /// entity.
     ///
     /// # Arguments
     ///
@@ -767,14 +767,21 @@ impl World {
         if !self.entities.is_alive(entity) {
             return Err(EcsError::DeadEntity(entity));
         }
-        match (T::RELATION, self.components.index_of::<T>()) {
-            (Some(rule), Some(component)) => {
-                self.check_link(component, entity, (rule.target)(value))
+        let component = self.components.find_type::<T>()?;
+        let Some(rule) = T::RELATION else {
+            return Ok(());
+        };
+        let target = (rule.target)(value);
+        match component {
+            Some(component) => self.check_link(component, entity, target),
+            None if !self.entities.is_alive(target) => Err(EcsError::DeadTarget(target)),
+            None if target == entity && rule.on_target_despawn == OnTargetDespawn::Despawn => {
+                Err(EcsError::RelationCycle {
+                    source_entity: entity,
+                    target,
+                })
             }
-            (Some(rule), None) if !self.entities.is_alive((rule.target)(value)) => {
-                Err(EcsError::DeadTarget((rule.target)(value)))
-            }
-            _ => Ok(()),
+            None => Ok(()),
         }
     }
 
