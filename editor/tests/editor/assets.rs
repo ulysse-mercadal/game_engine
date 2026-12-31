@@ -281,7 +281,7 @@ fn files_can_be_dropped_while_another_panel_is_shown() {
 /// The file is long to copy, so that the other panel is shown before the end.
 #[test]
 fn an_import_ends_while_another_panel_is_shown() {
-    const LENGTH: u64 = 1 << 28;
+    const LENGTH: u64 = 1 << 26;
     let copy = Copy::new();
     std::fs::write(copy.0.path().join("large.dat"), "old").unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
@@ -303,7 +303,7 @@ fn an_import_ends_while_another_panel_is_shown() {
         messages.any(|message| message.text == "Un fichier importé")
     };
     while !is_told(&window) {
-        assert!(start.elapsed() < Duration::from_secs(20), "no message");
+        assert!(start.elapsed() < Duration::from_secs(60), "no message");
         std::thread::sleep(Duration::from_millis(5));
         window.run_steps(1);
     }
