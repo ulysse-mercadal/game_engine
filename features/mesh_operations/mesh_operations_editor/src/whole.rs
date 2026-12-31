@@ -5,7 +5,6 @@ use crate::elements::{for_each, what};
 use edit_mesh_types::Domain;
 use editor_api::{FieldKind, FieldLook};
 use modeling_editor_types::{Given, OperationEntry, OperationLook, menus};
-use std::f64::consts::FRAC_PI_4;
 
 /// How to show these operations.
 pub fn looks() -> Vec<OperationLook> {
@@ -48,7 +47,7 @@ fn remesh_voxels() -> OperationLook {
     let angle = angle.limits(0.0, 90.0).unit("°").decimals(1);
     OperationLook::new("mesh.remesh_voxels")
         .field(length("size", "Size").at_least(0.001))
-        .field(angle.starts_at(0.02).absent("Never"))
+        .field(angle.starts_at(1.0).absent("Never"))
         .field(FieldLook::new("keeps_volume", "Keep the volume"))
         .entry(OperationEntry::hidden("Remesh with voxels"))
 }
@@ -58,7 +57,7 @@ fn remesh_quads() -> OperationLook {
     let angle = angle.limits(0.0, 180.0).unit("°").decimals(0);
     OperationLook::new("mesh.remesh_quads")
         .field(FieldLook::new("count", "Number of faces").at_least(1.0))
-        .field(angle.starts_at(FRAC_PI_4).absent("Rounded"))
+        .field(angle.starts_at(45.0).absent("Rounded"))
         .field(FieldLook::new("x", "Mirror X"))
         .field(FieldLook::new("y", "Mirror Y"))
         .field(FieldLook::new("z", "Mirror Z"))
@@ -141,4 +140,20 @@ fn sort() -> OperationLook {
             _ => for_each(look, &line),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The start is in degrees, as the user sees it.
+    #[test]
+    fn angles_start_with_a_useful_value() {
+        let start = |look: OperationLook, name: &str| {
+            let mut fields = look.settings.fields.into_iter();
+            fields.find(|field| field.name == name).unwrap().start
+        };
+        assert_eq!(start(remesh_quads(), "sharp"), Some(45.0));
+        assert_eq!(start(remesh_voxels(), "flattens"), Some(1.0));
+    }
 }

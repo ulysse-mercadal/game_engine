@@ -1,6 +1,6 @@
 //! Operations on whole meshes: mirrors, shapes around others, order and values.
 
-use edit_mesh_types::{Domain, EditMesh, Weight, Weights, names};
+use edit_mesh_types::{Domain, EditMesh, Relief, Weight, Weights, names};
 use glam::{Mat3, Vec3};
 use mesh_operations::*;
 use mesh_testing::{
@@ -8,6 +8,7 @@ use mesh_testing::{
 };
 use mesh_tools_types::Selection;
 use modeling_types::Operation;
+use std::f32::consts::FRAC_PI_4;
 
 /// The mesh, moved.
 ///
@@ -430,4 +431,61 @@ fn a_shape_with_an_endless_size_is_refused() {
         ..AddIcosphere::default()
     };
     assert!(endless.apply(&EditMesh::default()).is_err());
+}
+
+/// The object is ten times wider than its mesh, and seen from a corner: the first point is the closest one.
+#[test]
+fn what_is_near_comes_first_in_a_stretched_object() {
+    let [far, near] = [[0.0, 0.0, 2.0], [1.0, 0.0, 0.0]];
+    let points = all(mesh(&[far, near], &[], &[]));
+    let narrow = Mat3::from_diagonal(Vec3::new(0.1, 1.0, 1.0));
+    let sort = Sort {
+        view: narrow * Mat3::from_rotation_y(FRAC_PI_4),
+        ..Sort::default()
+    };
+    let sorted = sort.apply(&points).unwrap();
+    assert_eq!(sorted.position(0), Vec3::from(near));
+    let flat = Sort {
+        view: Mat3::ZERO,
+        ..Sort::default()
+    };
+    assert!(flat.apply(&points).is_err());
+}
+
+/// The faces around the only selected one keep its vertices.
+#[test]
+fn what_is_only_on_the_other_side_has_no_reflection() {
+    let cube = cube();
+    let is_right = |face: u32| {
+        let mut vertices = cube.face(face).vertices();
+        vertices.all(|vertex| cube.position(vertex).x > 0.0)
+    };
+    let right = select(cube.clone(), Domain::Face, is_right);
+    assert_eq!(Selection::of(&right).elements(Domain::Face).count(), 1);
+    let symmetric = Symmetrize::default().apply(&right);
+    assert!(symmetric.is_err(), "{:?}", symmetric.map(|it| counts(&it)));
+}
+
+#[test]
+fn a_side_that_only_touches_the_mirror_is_empty() {
+    let beside = all(moved(cube(), Vec3::X));
+    let symmetric = Symmetrize::default().apply(&beside);
+    assert!(symmetric.is_err(), "{:?}", symmetric.map(|it| counts(&it)));
+}
+
+#[test]
+fn details_stay_outside_of_a_part_that_is_mirrored() {
+    let two = cube().joined(&cube(), glam::Affine3A::from_translation(Vec3::X * 5.0));
+    let mut detailed = select(two, Domain::Vertex, |vertex| vertex < 8);
+    let corners = detailed.count(Domain::Corner);
+    let mut relief = Relief::flat(corners, 1);
+    relief.set_offsets(1, vec![Vec3::Z * 0.1; corners * Relief::points(1)]);
+    detailed.set_relief(Some(relief)).unwrap();
+    let some = MirrorSelected::default().apply(&detailed).unwrap();
+    let whole = MirrorSelected::default().apply(&all(detailed)).unwrap();
+    for mirrored in [some, whole] {
+        let offsets = mirrored.relief().unwrap().offsets(1);
+        let inside = offsets.iter().filter(|it| it.z < 0.0).count();
+        assert_eq!(inside, 0, "of {}", offsets.len());
+    }
 }

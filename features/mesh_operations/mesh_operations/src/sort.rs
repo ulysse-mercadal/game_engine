@@ -61,12 +61,22 @@ impl Operation for Sort {
         if self.by == Order::Material && self.what != Elements::Faces {
             return Err(OperationError::new("only faces have a material"));
         }
+        let is_seen = matches!(self.by, Order::Depth | Order::Sideways);
+        if is_seen && !self.directions().is_finite() {
+            return Err(OperationError::new("the axes of the view are flat"));
+        }
         let selection = selected(mesh)?;
         Ok(reordered(mesh, self.what, &self.order(mesh, &selection)))
     }
 }
 
 impl Sort {
+    /// The directions that measure how far a point of the mesh is along each axis of the view, even in
+    /// an object that is stretched. They are not finite if the axes are flat.
+    fn directions(&self) -> Mat3 {
+        self.view.inverse().transpose()
+    }
+
     /// The number that each element had before, in the new order.
     ///
     /// # Arguments
@@ -89,9 +99,10 @@ impl Sort {
             keys.sort_by(|a, b| a.0.total_cmp(&b.0));
             *sorted = keys.into_iter().map(|(_, element)| element).collect();
         };
+        let directions = self.directions();
         match self.by {
-            Order::Depth => by_number(&mut sorted, &|it| -place(it).dot(self.view.z_axis)),
-            Order::Sideways => by_number(&mut sorted, &|it| place(it).dot(self.view.x_axis)),
+            Order::Depth => by_number(&mut sorted, &|it| -place(it).dot(directions.z_axis)),
+            Order::Sideways => by_number(&mut sorted, &|it| place(it).dot(directions.x_axis)),
             Order::Distance => by_number(&mut sorted, &|it| place(it).distance(self.point)),
             Order::Material => sorted.sort_by_key(|face| mesh.face_material(*face)),
             Order::Random => sorted.sort_by_cached_key(|it| random(*it, self.seed)),

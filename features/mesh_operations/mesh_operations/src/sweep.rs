@@ -117,16 +117,17 @@ impl Operation for Spin {
         });
         let places: Vec<_> = places.collect();
         let has_height = self.height != 0.0;
+        let is_full = !has_height && (self.angle.abs() - TAU).abs() < 1e-4;
         let path = Path {
             steps,
-            is_closed: !has_height && steps > 2 && (self.angle.abs() - TAU).abs() < 1e-4,
+            is_closed: is_full && steps > 2,
             place: |step, place| places[step as usize].transform_point3(place),
             stays: |place: Vec3| {
                 let from_axis = (place - self.center).cross(axis);
                 !has_height && from_axis.length() < CLOSE
             },
         };
-        let last = places.len() - usize::from(path.is_closed);
+        let last = places.len() - usize::from(is_full);
         match self.copies {
             true => copies(mesh, &places[1..last]),
             false => path.sweep(mesh),
@@ -134,7 +135,7 @@ impl Operation for Spin {
     }
 }
 
-/// Copies the selection of a mesh. The last copy is selected.
+/// Copies the selection of a mesh. The last copy is selected. Nothing changes without any place.
 ///
 /// # Arguments
 ///
@@ -146,6 +147,9 @@ impl Operation for Spin {
 /// Fails if nothing is selected, or if there would be too many elements.
 fn copies(mesh: &EditMesh, places: &[Affine3A]) -> Result<EditMesh, OperationError> {
     let selection = selected(mesh)?;
+    if places.is_empty() {
+        return Ok(mesh.clone());
+    }
     let vertices = selection.elements(Domain::Vertex).count();
     if vertices.saturating_mul(places.len()) > LARGEST {
         return Err(OperationError::too_large());

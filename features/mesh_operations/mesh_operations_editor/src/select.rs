@@ -77,18 +77,22 @@ fn gaps(look: OperationLook) -> OperationLook {
         .field(FieldLook::new("offset", "Offset"))
 }
 
-/// Goes one element further, or back.
+/// Goes one element further, or back. Shift does not tell the plus of most keyboards from another one, as it writes it:
+/// only the numeric keypad has the second keys.
 ///
 /// # Arguments
 ///
 /// * `operation` - The id of the operation.
 /// * `label` - What the user reads.
-/// * `key` - The key, with Shift and Ctrl.
+/// * `key` - The key, with Alt, or with Shift and Ctrl.
 fn next(operation: &'static str, label: &'static str, key: Key) -> OperationLook {
     let keys = Modifiers::COMMAND.plus(Modifiers::SHIFT);
     let look = OperationLook::new(operation).field(what());
     let entry = OperationEntry::new(label, &menus::SELECT);
-    for_each(look, &entry.shortcut(keys, key))
+    for_each(
+        look,
+        &entry.shortcut(Modifiers::ALT, key).shortcut(keys, key),
+    )
 }
 
 /// The way to what is under the mouse, or between two elements.
@@ -205,7 +209,21 @@ fn loops() -> OperationLook {
         look = look
             .entry(line.clone().with("faces", true).only_for(Domain::Face))
             .entry(line)
-            .entry(ring.with("is_ring", true));
+            .entry(ring.with("is_ring", true).leaves(Domain::Edge));
     }
     look
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ring is made of edges that do not make whole faces.
+    #[test]
+    fn every_ring_leaves_edges() {
+        let entries = loops().entries.into_iter();
+        let rings = entries.filter(|entry| entry.preset.iter().any(|(name, _)| *name == "is_ring"));
+        let results: Vec<_> = rings.map(|entry| entry.result).collect();
+        assert_eq!(results, [Some(Domain::Edge); 3]);
+    }
 }

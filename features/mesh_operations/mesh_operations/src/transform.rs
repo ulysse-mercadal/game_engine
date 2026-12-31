@@ -129,6 +129,7 @@ fn distances_along_edges(mesh: &EditMesh, selected: &[bool], longest: f32) -> Ve
 /// * `merge_closer_than` - How close the selected vertices have to end to others to become one with
 ///   them. 0 never does.
 /// * `place` - Where the vertices go, from where they are.
+/// * `partly` - Gives where a vertex goes from its place, when it only follows by a part from 0 to 1.
 ///
 /// # Errors
 ///
@@ -138,13 +139,12 @@ fn move_vertices(
     followers: (Spread, Symmetry),
     merge_closer_than: f32,
     place: Affine3A,
+    partly: impl Fn(Vec3, f32) -> Vec3,
 ) -> Result<EditMesh, OperationError> {
     let selection = selected(mesh)?;
     let (spread, symmetry) = followers;
     let (new, moved) = match spread.radius > 0.0 {
-        true => moved_with_others(mesh, followers, |_, position| {
-            place.transform_point3(position)
-        })?,
+        true => moved_with_others(mesh, followers, |_, position, part| partly(position, part))?,
         false => {
             let mut new = mesh.clone();
             new.transform(place, |vertex| selection.vertices[vertex as usize]);
@@ -157,6 +157,15 @@ fn move_vertices(
     }
     let moved = Selection::of_vertices(&new, |vertex| moved[vertex as usize]);
     Ok(merge_with_others(new, &moved, merge_closer_than))
+}
+
+/// Gives where a vertex goes from its place when it follows by a part, in a straight line.
+///
+/// # Arguments
+///
+/// * `place` - Where it goes when it follows entirely.
+fn straight(place: Affine3A) -> impl Fn(Vec3, f32) -> Vec3 {
+    move |position, part| position.lerp(place.transform_point3(position), part)
 }
 
 /// Gives another place to the selected vertices, and moves those around them as much as they follow.
@@ -176,6 +185,7 @@ pub(crate) fn moved(
     (spread, symmetry): (Spread, Symmetry),
     place: impl Fn(u32, Vec3) -> Vec3,
 ) -> Result<EditMesh, OperationError> {
+    let place = |vertex, position: Vec3, part| position.lerp(place(vertex, position), part);
     Ok(moved_with_others(mesh, (spread, symmetry), place)?.0)
 }
 
@@ -186,7 +196,7 @@ pub(crate) fn moved(
 /// * `mesh` - The mesh.
 /// * `spread` - How the vertices around follow.
 /// * `symmetry` - How those of the other side follow.
-/// * `place` - Gives the new place of a vertex, from its number and the old one.
+/// * `place` - Gives the new place of a vertex, from its number, the old one and how much it follows, from 0 to 1.
 ///
 /// # Errors
 ///
@@ -194,7 +204,7 @@ pub(crate) fn moved(
 fn moved_with_others(
     mesh: &EditMesh,
     (spread, symmetry): (Spread, Symmetry),
-    place: impl Fn(u32, Vec3) -> Vec3,
+    place: impl Fn(u32, Vec3, f32) -> Vec3,
 ) -> Result<(EditMesh, Vec<bool>), OperationError> {
     let selection = selected(mesh)?;
     let weights: Vec<_> = match spread.radius > 0.0 {
@@ -204,7 +214,7 @@ fn moved_with_others(
     let mut new = mesh.clone();
     let positions = (0..).zip(new.positions_mut()).zip(weights);
     for ((vertex, position), weight) in positions.filter(|(_, weight)| *weight > 0.0) {
-        *position = position.lerp(place(vertex, *position), weight);
+        *position = place(vertex, *position, weight);
         if !position.is_finite() {
             return Err(OperationError::new("a setting is not a number"));
         }
@@ -254,6 +264,7 @@ impl Operation for Move {
             (self.spread, self.symmetry),
             self.merge_closer_than,
             place,
+            straight(place),
         )
     }
 }
@@ -327,13 +338,13 @@ impl Operation for Rotate {
 
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axis = self.axis.normalize_or(Vec3::Y);
-        let turn = turn(axis, self.angle, self.stretch);
-        let place = around(self.center, turn);
+        let place = |part: f32| around(self.center, turn(axis, self.angle * part, self.stretch));
         move_vertices(
             mesh,
             (self.spread, self.symmetry),
             self.merge_closer_than,
-            place,
+            place(1.0),
+            |position, part| place(part).transform_point3(position),
         )
     }
 }
@@ -384,6 +395,7 @@ impl Operation for Resize {
             (self.spread, self.symmetry),
             self.merge_closer_than,
             place,
+            straight(place),
         )
     }
 }
