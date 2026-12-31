@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
 const MEMORY_PERIOD: Duration = Duration::from_secs(1);
+/// How long a pipeline that was refused is left alone, since each try makes everything again.
+const RETRY_PERIOD: Duration = Duration::from_millis(500);
 
 /// One renderer for each panel that shows the scene.
 pub struct Views {
@@ -35,6 +37,7 @@ pub struct Views {
     /// Draws what is not in the scene, such as the pictures of models.
     apart: Option<DrawnView>,
     is_waiting: bool,
+    next_try: Option<Duration>,
     stats: Vec<ViewStats>,
     memory: MemoryCheck,
 }
@@ -65,6 +68,10 @@ struct DrawnView {
     loaded: Option<Loaded>,
     /// Why the pipeline could not be loaded.
     refused: Vec<GraphError>,
+    /// When the pipeline was last refused.
+    refused_at: Option<Instant>,
+    /// The time left before a refused pipeline is tried again. `None` if it just was.
+    next_try: Option<Duration>,
     shown: Option<Shown>,
 }
 
@@ -103,6 +110,7 @@ impl Views {
             stages: HashMap::new(),
             apart: None,
             is_waiting: false,
+            next_try: None,
             stats: Vec::new(),
             memory: MemoryCheck::default(),
         }
@@ -127,6 +135,7 @@ impl Views {
         self.forget_missing(panels);
         self.stats.clear();
         self.is_waiting = false;
+        self.next_try = None;
         let mut new = Vec::new();
         for panel in panels.iter_mut() {
             let request = panel.view.take_request();
@@ -154,6 +163,12 @@ impl Views {
     /// with the next ones.
     pub fn is_waiting(&self) -> bool {
         self.is_waiting
+    }
+
+    /// When to draw again to try the pipelines that the last call to [`draw`](Self::draw) left
+    /// refused, since the scene may be fixed. `None` if there is none.
+    pub fn next_try(&self) -> Option<Duration> {
+        self.next_try
     }
 
     /// Keeps what the last image of a panel took, if one was drawn.
@@ -223,6 +238,7 @@ impl Views {
             &self.shaders,
         );
         self.is_waiting |= drawn.renderer.is_waiting();
+        self.next_try = earliest(self.next_try, drawn.next_try);
         drawn.show(&self.gpu, &self.presenter);
         view.finish(drawn.shown.as_ref().map(|shown| shown.id), errors);
     }
@@ -284,6 +300,7 @@ impl Views {
                 let drawn = &mut stage.drawn;
                 let errors = drawn.draw(view, &self.pipeline, &stage.world, files, &self.shaders);
                 drawn.show(&self.gpu, &self.presenter);
+                self.next_try = earliest(self.next_try, drawn.next_try);
                 errors
             }
             Err(error) => {
@@ -428,6 +445,8 @@ impl DrawnView {
             source: None,
             loaded: None,
             refused: Vec::new(),
+            refused_at: None,
+            next_try: None,
             shown: None,
         }
     }
@@ -474,7 +493,8 @@ impl DrawnView {
     }
 
     /// Loads the pipelines when they change, and each time a plugin that draws is
-    /// reloaded or files change. If they were refused, another size may be fine.
+    /// reloaded or files change. If they were refused, another size may be fine, and so may be
+    /// the scene later, so they are tried again from time to time.
     ///
     /// # Arguments
     ///
@@ -502,12 +522,17 @@ impl DrawnView {
             let is_same_code = (old.plugins, old.files) == (new.plugins, new.files);
             is_same_size && is_same_code && old.pipelines == new.pipelines
         };
-        if self.loaded.as_ref().is_some_and(is_done) {
+        let left = |at: Instant| RETRY_PERIOD.saturating_sub(at.elapsed());
+        self.next_try = self.refused_at.map(left);
+        let is_late = self.next_try.is_some_and(|left| left.is_zero());
+        if !is_late && self.loaded.as_ref().is_some_and(is_done) {
             return;
         }
+        self.next_try = None;
         let result = stack(&new.pipelines)
             .and_then(|pipeline| self.renderer.load(pipeline, world, shaders, size));
         self.refused = result.err().unwrap_or_default();
+        self.refused_at = (!self.refused.is_empty()).then(Instant::now);
         self.loaded = Some(new);
     }
 
@@ -534,6 +559,16 @@ impl DrawnView {
             presenter.copy(&gpu.device, &gpu.queue, &image.view, &target);
         }
     }
+}
+
+/// The shortest of two times, if there is one.
+///
+/// # Arguments
+///
+/// * `first` - The first one.
+/// * `second` - The second one.
+fn earliest(first: Option<Duration>, second: Option<Duration>) -> Option<Duration> {
+    first.into_iter().chain(second).min()
 }
 
 /// A world without any object, which can be drawn as the scene.
@@ -641,5 +676,119 @@ fn register(gpu: &RenderState, texture: &Texture, id: Option<TextureId>) -> Text
             id
         }
         None => renderer.register_native_texture(&gpu.device, &view, FilterMode::Linear),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_wgpu::{RendererOptions, WgpuSetupExisting};
+    use engine_api::ecs::{Definition, Resource};
+    use render::Gpu;
+    use render_api::{
+        CreateContext, ExtractContext, Extractor, Format, NodeDesc, NodeKind, Output, OutputPort,
+        PassContext, PrepareContext, RenderError, RenderNode, Size, TextureDesc, TextureWrite,
+    };
+    use std::thread;
+
+    /// What the world must have to be drawn.
+    #[derive(Resource)]
+    #[resource(id = "test.sun")]
+    struct Sun;
+
+    /// What the node needs of it.
+    #[derive(Resource)]
+    #[resource(id = "test.brightness")]
+    struct Brightness;
+
+    struct ExtractBrightness;
+
+    impl Extractor for ExtractBrightness {
+        fn provides(&self) -> Definition {
+            Definition::resource::<Brightness>()
+        }
+
+        fn extract(&self, context: &mut ExtractContext) -> Result<(), RenderError> {
+            let sun = context.world.resource::<Sun>();
+            sun.ok_or_else(|| RenderError::new("there is no sun"))?;
+            context.inputs.insert(Brightness);
+            Ok(())
+        }
+    }
+
+    struct Fill;
+
+    impl NodeKind for Fill {
+        fn id(&self) -> &str {
+            "fill"
+        }
+
+        fn create(&self, _: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError> {
+            Ok(Box::new(Fill))
+        }
+    }
+
+    impl RenderNode for Fill {
+        fn describe(&self) -> NodeDesc {
+            let color = TextureDesc {
+                format: Format::Exact(FORMAT),
+                size: Size::Viewport { scale: 1.0 },
+                write: TextureWrite::Attachment,
+            };
+            NodeDesc {
+                outputs: vec![OutputPort {
+                    name: "color".into(),
+                    content: Output::Texture(color),
+                }],
+                scene: vec![Definition::resource::<Brightness>()],
+                ..NodeDesc::default()
+            }
+        }
+
+        fn prepare(&mut self, _: &PrepareContext) -> Result<(), RenderError> {
+            Ok(())
+        }
+
+        fn record(&self, _: &mut PassContext) {}
+    }
+
+    /// The graphics card as egui wants it.
+    fn render_state() -> RenderState {
+        let Gpu {
+            instance,
+            adapter,
+            device,
+            queue,
+        } = render_testing::any().clone();
+        let setup = WgpuSetupExisting {
+            instance,
+            adapter,
+            device,
+            queue,
+        };
+        egui_kittest::wgpu::create_render_state(setup.into(), RendererOptions::default())
+    }
+
+    #[test]
+    fn a_pipeline_refused_for_the_scene_is_loaded_once_it_is_fixed() {
+        let mut extensions = Extensions::default();
+        extensions.provide::<RenderNodes>("fill", Box::new(Fill));
+        extensions.provide::<Extractors>("sun", Box::new(ExtractBrightness));
+        let mut world = World::default();
+        world.insert_resource(extensions);
+        let pipeline =
+            r#"{ "version": 1, "nodes": { "a": { "kind": "fill" } }, "output": "a.color" }"#;
+        let pipeline = Arc::new(Pipeline::from_text(pipeline).unwrap());
+        let shaders = ShaderFolder::new("nothing");
+        let mut drawn = DrawnView::of(&render_state());
+        let mut load = |world: &World| {
+            drawn.load(vec![pipeline.clone()], world, None, &shaders, [2; 2]);
+            join(&drawn.refused)
+        };
+        let error = load(&world);
+        assert!(error.contains("there is no sun"), "{error}");
+        world.insert_resource(Sun);
+        thread::sleep(RETRY_PERIOD);
+        assert_eq!(load(&world), "");
     }
 }

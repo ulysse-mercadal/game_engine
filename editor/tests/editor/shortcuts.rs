@@ -4,7 +4,8 @@ use crate::modeling::edit_cube;
 use crate::window::*;
 use editor::Editor;
 use editor_api::WorldView;
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
+use editor_api::egui::os::OperatingSystem;
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Shape};
 use scene_editor_types::{RENDER, ToolKey, ToolView, ViewTool, ViewTools};
 use std::collections::{HashMap, HashSet};
 
@@ -143,5 +144,37 @@ fn a_key_does_one_thing_in_the_menus() {
     for (shortcut, label) in window.state_mut().menu_shortcuts() {
         let other = seen.insert(shortcut, label.clone());
         assert_eq!(other, None, "{shortcut:?} is also for {label}");
+    }
+}
+
+/// The texts that the last frame drew.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+fn drawn_texts(window: &Window) -> Vec<String> {
+    let shapes = window.output().shapes.iter();
+    let texts = shapes.filter_map(|it| match &it.shape {
+        Shape::Text(text) => Some(text.galley.text().to_owned()),
+        _ => None,
+    });
+    texts.collect()
+}
+
+/// The shortcuts of the menus already follow the system.
+#[test]
+fn the_list_of_shortcuts_has_the_keys_of_the_system() {
+    for (system, expected, other) in [
+        (OperatingSystem::Mac, "Cmd + Page suivante", "Ctrl"),
+        (OperatingSystem::Nix, "Ctrl + Page suivante", "Cmd"),
+    ] {
+        let mut window = open();
+        window.ctx.set_os(system);
+        click(&mut window, "Aide");
+        click(&mut window, "Raccourcis");
+        let texts = drawn_texts(&window);
+        let wrong: Vec<_> = texts.iter().filter(|it| it.contains(other)).collect();
+        assert!(wrong.is_empty(), "{system:?}: {wrong:?}");
+        assert!(texts.iter().any(|it| it == expected), "{texts:?}");
     }
 }

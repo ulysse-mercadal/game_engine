@@ -24,6 +24,9 @@ impl Default for Unsubdivide {
 
 impl Operation for Unsubdivide {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        if self.levels == 0 {
+            return Ok(mesh.clone());
+        }
         let mut result = once(mesh)?;
         for _ in 1..self.levels {
             match once(&result) {

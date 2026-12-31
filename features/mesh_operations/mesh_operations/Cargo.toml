@@ -19,6 +19,7 @@ glam.workspace = true
 mesh_tools_types.workspace = true
 mesh_volumes_types.workspace = true
 mesh_detail_types.workspace = true
+mesh_levels_types.workspace = true
 mesh_quads_types.workspace = true
 mesh_voxels_types.workspace = true
 modeling_types.workspace = true

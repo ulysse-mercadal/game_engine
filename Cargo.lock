@@ -3868,6 +3868,7 @@ dependencies = [
  "engine_api",
  "glam",
  "mesh_detail_types",
+ "mesh_levels_types",
  "mesh_quads_types",
  "mesh_testing",
  "mesh_tools_types",

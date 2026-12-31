@@ -209,6 +209,8 @@ fn a_subdivision_is_taken_back() {
     assert_eq!(places(&back), places(&cube()));
     assert_ball(&back);
     let levels = |levels| Unsubdivide { levels };
+    let same = levels(0).apply(&finer).unwrap();
+    assert_eq!(counts(&same), counts(&finer));
     let back = levels(1).apply(&all(grid(4))).unwrap();
     assert_eq!(places(&back).len(), 9);
     assert_eq!(uvs(&back).len(), 16);

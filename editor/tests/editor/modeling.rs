@@ -1,5 +1,6 @@
 //! Meshes made in the workspace "Modeling".
 
+use crate::assistant::{Session, run};
 use crate::choose;
 use crate::scenes::Copy;
 use crate::window::*;
@@ -23,13 +24,15 @@ use modeling_editor_types::{
     Cursor, HeldTool, KeptSettings, LastOperation, ModifierLook, ModifierLooks,
 };
 use modeling_types::{
-    ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, modifiers_of,
-    ready_path,
+    MeshInEdit, ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe,
+    modifiers_of, ready_path,
 };
 use notes_types::Notes;
-use scene_editor_types::ToolSettings;
+use scene_editor_types::{ToolSettings, ViewMarks};
 use scene_types::{GlobalTransform, Hidden, MeshInstance, Name, Transform};
+use serde_json::json;
 use std::f32::consts::FRAC_PI_2;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -3295,4 +3298,348 @@ fn a_motion_goes_on_from_the_other_side_of_the_view() {
         before < outside && outside < after,
         "{before} {outside} {after}"
     );
+}
+
+/// Moves the mouse out of the view, on the right, then where the system sends it: on the other side.
+///
+/// # Arguments
+///
+/// * `window` - The window, during a motion.
+fn cross_the_view(window: &mut Window) {
+    window.hover_at(OVER + vec2(440.0, 0.0));
+    window.step();
+    let mut outputs = window.output().viewport_output.values();
+    let place = outputs.find_map(|output| {
+        output.commands.iter().find_map(|command| match command {
+            ViewportCommand::CursorPosition(place) => Some(*place),
+            _ => None,
+        })
+    });
+    window.hover_at(place.expect("the mouse is sent to the other side"));
+    window.run_steps(2);
+}
+
+/// The magnet finds what is under the real mouse, wherever the motion is.
+#[test]
+fn a_corner_stops_under_the_mouse_from_the_other_side_of_the_view() {
+    let mut window = edit_cube();
+    stick_to(&mut window, "Sommet");
+    click_at(&mut window, CORNER);
+    window.hover_at(CORNER);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::G);
+    cross_the_view(&mut window);
+    window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let mesh = mesh(&mut window);
+    let place = Vec3::new(-0.5, 0.5, 0.5);
+    let there = mesh.positions().iter();
+    let there = there.filter(|it| it.distance(place) < 1e-5).count();
+    assert_eq!(there, 2, "{:?}", mesh.positions());
+    no_message(&window);
+}
+
+#[test]
+fn an_object_stops_under_the_mouse_from_the_other_side_of_the_view() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    stick_to(&mut window, "Sommet");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::SHIFT, Key::D);
+    for key in [Key::X, Key::Num3, Key::Enter, Key::G] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    cross_the_view(&mut window);
+    window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let copy = main_object(&mut window);
+    let place = window.state().world().get::<Transform>(copy).unwrap();
+    let corner = Vec3::new(-0.5, 0.5, 0.5) - place.translation;
+    assert!((corner.abs() - 0.5).abs().max_element() < 1e-5, "{corner}");
+    no_message(&window);
+}
+
+/// A window with a cube to edit whose scene is saved, an AI, and the file of the mesh.
+fn cube_with_an_ai() -> (Session, PathBuf) {
+    let copy = Copy::new();
+    let folder = copy.0.path().to_owned();
+    let mut window = copy.open();
+    open_workspace(&mut window, MODELING);
+    add_cube_to_edit(&mut window);
+    let mut session = Session::of(copy, window);
+    session.get("save_scene", json!({}));
+    let object = main_object(&mut session.window);
+    let world = session.window.state().world();
+    let path = world.get::<EditableMesh>(object).unwrap().path.clone();
+    (session, folder.join(path))
+}
+
+/// Starts to move what is selected, without ending it.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn start_to_move(window: &mut Window) {
+    window.hover_at(OVER);
+    press(window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(120.0, 60.0));
+    window.run_steps(3);
+}
+
+/// Gives up with the right button of the mouse.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn give_up(window: &mut Window) {
+    for pressed in [true, false] {
+        window.event(Event::PointerButton {
+            pos: OVER,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    window.run_steps(3);
+}
+
+/// The user did not accept what they see yet: neither the file nor another action gets it.
+#[test]
+fn what_an_ai_does_during_a_motion_is_without_it() {
+    let (mut session, file) = cube_with_an_ai();
+    let before = mesh(&mut session.window);
+    press(&mut session.window, Modifiers::NONE, Key::A);
+    start_to_move(&mut session.window);
+    let moved = mesh(&mut session.window);
+    assert_ne!(moved.positions(), before.positions(), "it is shown");
+    session.get("save_scene", json!({}));
+    let saved = EditMesh::from_bytes(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved.positions(), before.positions(), "the file");
+    give_up(&mut session.window);
+
+    start_to_move(&mut session.window);
+    let object = format!("{:?}", main_object(&mut session.window));
+    let settings = json!({ "object": object, "parts": "Faces", "facing": [0, 1, 0] });
+    run(
+        &mut session,
+        json!([{ "action": "mesh.select", "settings": settings }]),
+    );
+    give_up(&mut session.window);
+    let after = mesh(&mut session.window);
+    assert_eq!(after.positions(), before.positions(), "the mesh");
+}
+
+/// The same for objects.
+#[test]
+fn a_scene_is_saved_without_the_motion_of_its_objects() {
+    let copy = Copy::new();
+    let folder = copy.0.path().to_owned();
+    let mut window = copy.open();
+    open_workspace(&mut window, MODELING);
+    add_cube_to_edit(&mut window);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let mut session = Session::of(copy, window);
+    let path = json!({ "path": "scenes/moved.scene" });
+    let save = |session: &mut Session| {
+        session.get("save_scene", path.clone());
+        std::fs::read_to_string(folder.join("scenes/moved.scene")).unwrap()
+    };
+    let before = save(&mut session);
+    let object = main_object(&mut session.window);
+    let place = |window: &Window| *window.state().world().get::<Transform>(object).unwrap();
+    let start = place(&session.window);
+    start_to_move(&mut session.window);
+    assert_ne!(place(&session.window), start, "it is shown");
+    assert!(save(&mut session) == before, "the motion is in the file");
+    give_up(&mut session.window);
+    assert_eq!(place(&session.window), start);
+}
+
+#[test]
+fn a_click_that_closes_a_menu_keeps_the_selection() {
+    const EMPTY: Pos2 = pos2(320.0, 300.0);
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    window
+        .get_by_role_and_label(Role::ComboBox, "Aimant")
+        .click();
+    window.run_steps(3);
+    let is_open = |window: &Window| {
+        let line = window.query_by_role_and_label(Role::CheckBox, "Sommet");
+        line.is_some()
+    };
+    assert!(is_open(&window));
+    click_at(&mut window, EMPTY);
+    window.run_steps(3);
+    assert!(!is_open(&window));
+    assert_eq!(selected(&mut window, Domain::Vertex), 8);
+    click_at(&mut window, EMPTY);
+    assert_eq!(selected(&mut window, Domain::Vertex), 0);
+}
+
+/// The new edges are selected, not the faces: the user goes on with edges.
+#[test]
+fn an_operation_that_follows_the_mouse_changes_what_is_selected() {
+    let mut window = select_front();
+    let is_on = |window: &Window, elements| {
+        let button = window.get_by_role_and_label(Role::RadioButton, elements);
+        button.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    assert!(is_on(&window, "Faces"));
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::F3);
+    window.run_steps(3);
+    type_text(&mut window, "couper des deux");
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    window.hover_at(OVER + vec2(40.0, 0.0));
+    window.run_steps(2);
+    assert!(is_on(&window, "Faces"));
+    click_at(&mut window, OVER + vec2(40.0, 0.0));
+    wait(&mut window);
+    assert!(counts(&mut window)[0] > 8);
+    assert!(is_on(&window, "Arêtes"));
+    no_message(&window);
+}
+
+/// A handle starts the method that is chosen with its settings, as a drag beside it.
+#[test]
+fn a_handle_has_the_settings_of_the_method() {
+    let mut window = hold_on_front("Extruder");
+    choose_in(&mut window, "Méthode", "Répéter l'extrusion");
+    write_number(&mut window, "Étapes", "5");
+    drag(&mut window, pos2(486.0, 626.0), vec2(-60.0, 35.0));
+    wait(&mut window);
+    assert_eq!(counts(&mut window)[2], 26);
+
+    let mut window = hold_on_front("Lisser");
+    choose_in(&mut window, "Méthode", "Lisser sans rétrécir");
+    write_number(&mut window, "Répétitions", "10");
+    drag(&mut window, pos2(631.0, 585.0), vec2(-90.0, 0.0));
+    wait(&mut window);
+    let session = window.state_mut().session();
+    let last = session.get::<LastOperation>().expect("it is smoothed");
+    assert_eq!(last.look.id(), "mesh.smooth_in_place");
+    assert_eq!(last.settings["repeat"], json!(10));
+    no_message(&window);
+}
+
+/// Two menus can have a line with the same name, and a shape can have the name of a tool.
+#[test]
+fn everything_with_the_same_name_is_found() {
+    let found = |window: &mut Window, wanted: &str, name: &str| {
+        window.hover_at(OVER);
+        press(window, Modifiers::NONE, Key::F3);
+        window.run_steps(3);
+        type_text(window, wanted);
+        window.run_steps(2);
+        let entries = window.get_all_by_role(Role::Button);
+        let names = entries.filter_map(|entry| entry.accesskit_node().label());
+        let names: Vec<_> = names.filter(|label| label.starts_with(name)).collect();
+        press(window, Modifiers::NONE, Key::Escape);
+        window.run_steps(3);
+        names
+    };
+    let mut window = edit_cube();
+    assert_eq!(found(&mut window, "cercle", "Cercle"), ["Cercle", "Cercle"]);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let mut places = found(&mut window, "position", "Position");
+    places.sort();
+    assert_eq!(
+        places,
+        ["Position (Appliquer)", "Position (Remettre à zéro)"]
+    );
+}
+
+/// What is hidden to edit a mesh is only hidden there.
+#[test]
+fn a_mesh_is_not_in_edit_out_of_the_workspace() {
+    let is_in_edit = |window: &Window| {
+        let edited = window.state().world().resource::<MeshInEdit>();
+        edited.unwrap().0.is_some()
+    };
+    let mut window = edit_cube();
+    window.run_steps(2);
+    assert!(is_in_edit(&window));
+    open_workspace(&mut window, "Scène");
+    window.run_steps(2);
+    assert!(!is_in_edit(&window), "in another workspace");
+    open_workspace(&mut window, MODELING);
+    window.run_steps(2);
+    assert!(is_in_edit(&window));
+    click(&mut window, "Lancer");
+    window.run_steps(2);
+    assert!(!is_in_edit(&window), "during a game");
+    no_message(&window);
+}
+
+/// What was under the mouse the last time does not matter.
+#[test]
+fn a_line_shows_the_example_of_its_own_tool_again() {
+    const LONG: usize = 60;
+    let mut window = edit_cube();
+    let line = window.get_by_role_and_label(Role::ComboBox, "Découpe");
+    let line = line.rect().center();
+    let is_shown = |window: &Window, example| {
+        let mut titles = window.query_all_by_role_and_label(Role::Label, example);
+        titles.next().is_some()
+    };
+    window.hover_at(line);
+    window.run_steps(LONG);
+    assert!(is_shown(&window, "Couteau"));
+    let second = window.get_by_role_and_label(Role::Button, "Couper en deux");
+    let second = second.rect().center();
+    window.hover_at(second);
+    window.run_steps(3);
+    assert!(is_shown(&window, "Couper en deux"));
+    window.hover_at(OVER);
+    window.run_steps(LONG);
+    assert!(!is_shown(&window, "Couper en deux"));
+    window.hover_at(line);
+    window.run_steps(LONG);
+    assert!(is_shown(&window, "Couteau"));
+    assert!(!is_shown(&window, "Couper en deux"));
+}
+
+/// Only the object that is edited has its edges drawn by the edition.
+#[test]
+fn the_other_objects_of_a_mesh_of_edges_stay_visible() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let first = main_object(&mut window);
+    press(&mut window, Modifiers::ALT, Key::D);
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let copy = main_object(&mut window);
+    assert_ne!(first, copy);
+    let world = window.state_mut().world_mut();
+    let path = world.get::<EditableMesh>(copy).unwrap().path.clone();
+    let edge = EditMesh::new(vec![Vec3::ZERO, Vec3::X], &[], &[[0, 1]]).unwrap();
+    let edge = Box::new(ReplaceMesh::new(path, edge));
+    edge.apply(world).expect("the mesh is replaced");
+    wait(&mut window);
+    let drawn = |window: &Window| {
+        let editor = window.state();
+        let world = WorldView::new(editor.world());
+        let marks = editor.provided().get::<ViewMarks>();
+        let marks = marks.filter_map(|it| it.call(|it| it.marks(world, &[copy])));
+        let drawn = marks.flatten().map(|mark| mark.entity);
+        let mut drawn: Vec<_> = drawn.filter(|it| [first, copy].contains(it)).collect();
+        drawn.sort();
+        drawn
+    };
+    let mut both = vec![first, copy];
+    both.sort();
+    assert_eq!(drawn(&window), both);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    wait(&mut window);
+    assert_eq!(drawn(&window), [first]);
 }

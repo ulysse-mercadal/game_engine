@@ -6,9 +6,13 @@ use editor_api::egui::{
     self, Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, ViewportCommand,
     ViewportEvent, ViewportId, pos2,
 };
+use editor_api::ui_kit::Icon;
+use editor_api::{EditorPlugin, EditorRegistrar, GameState, Panel, PanelContext, Place};
 use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{Access, Entity, FnSystem, Phase, Resource, SystemConfig, SystemContext};
-use engine_api::{Cursor, Input, Key, LogicPlugin, LogicRegistrar, Manifest, MouseButton};
+use engine_api::{
+    Cursor, Input, Key, LogicPlugin, LogicRegistrar, Manifest, MouseButton, SetComponent,
+};
 use glam::Vec2;
 use scene_types::{Name, Transform};
 
@@ -321,4 +325,54 @@ fn keys_are_for_the_game_again_after_a_pause() {
     assert!(!played(&window).is_walking);
     press(&mut window, Modifiers::NONE, egui::Key::Space);
     assert_eq!(played(&window).jumps, 1);
+}
+
+/// Shows the lamp higher than it is, during the game.
+struct Holder;
+
+impl EditorPlugin for Holder {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.holder", "1.0.0")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        registrar.panel("test.holder", Place::Bottom, Holder);
+    }
+}
+
+impl Panel for Holder {
+    fn title(&self) -> &str {
+        "Holder"
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Plugin
+    }
+
+    fn ui(&mut self, _: &mut egui::Ui, ctx: &mut PanelContext) {
+        if ctx.game == GameState::Stopped {
+            return;
+        }
+        let lamps = ctx.world.query::<(Entity, &Name, &Transform)>();
+        let lamp = lamps.iter().find(|(_, name, _)| name.0 == "Lamp");
+        let (lamp, _, place) = lamp.expect("the scene has a lamp");
+        let mut higher = *place;
+        higher.translation.y += 10.0;
+        ctx.commands.hold(SetComponent::new(lamp, &higher));
+    }
+}
+
+#[test]
+fn what_is_shown_during_the_game_does_not_stay_after_it() {
+    let mut window = open_game();
+    let editor = window.state_mut();
+    editor.install(Vec::new(), vec![Box::new(Holder)]).unwrap();
+    window.run_steps(2);
+    let before = height(&window);
+    click(&mut window, "Lancer");
+    open_tab(&mut window, "Holder");
+    assert!(height(&window) > before + 10.0);
+    click(&mut window, "Arrêter");
+    assert_eq!(height(&window), before);
+    no_message(&window);
 }

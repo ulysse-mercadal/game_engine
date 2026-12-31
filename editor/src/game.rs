@@ -63,6 +63,7 @@ impl Editor {
     pub(crate) fn stop_game(&mut self) {
         if self.game.is_some() {
             self.cancel_actions();
+            self.release();
         }
         let Some(game) = self.game.take() else {
             return;

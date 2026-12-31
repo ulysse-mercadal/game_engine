@@ -85,7 +85,8 @@ fn is_press(event: &Event) -> bool {
 
 impl Editor {
     /// Refuses the clicks and the keys of the next frame while actions are being run, and tells why
-    /// for those of this one. A game that has the keyboard keeps it.
+    /// for those of this one. A game that has the keyboard keeps it, and so does a dialog, over
+    /// everything else.
     ///
     /// # Arguments
     ///
@@ -97,7 +98,8 @@ impl Editor {
             self.can_change();
         }
         let mut guard = guard.lock();
-        guard.is_closed = self.is_running_actions() && self.captured.is_none();
+        guard.is_closed =
+            self.is_running_actions() && self.captured.is_none() && self.dialog.is_none();
         let top = ctx.content_rect().top();
         guard.bars = top + size::MENU_BAR + size::GAP + size::TOOLBAR;
     }

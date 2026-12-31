@@ -94,7 +94,7 @@ impl Choice {
     }
 
     /// Whether it makes sense while the user writes.
-    fn is_about_files(&self) -> bool {
+    pub(crate) fn is_about_files(&self) -> bool {
         matches!(
             self,
             Self::NewScene | Self::OpenScene | Self::SaveScene | Self::SaveSceneAs

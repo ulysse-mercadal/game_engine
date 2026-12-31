@@ -4,7 +4,9 @@ use crate::assistant::{Asked, Session, text};
 use crate::scenes::Copy;
 use crate::window::*;
 use bevy_reflect::Reflect;
-use editor_api::egui::{Event, Id, Key, Modifiers, PointerButton, Pos2, Ui};
+use editor_api::egui::{
+    Event, Id, Key, Modifiers, PointerButton, Pos2, Ui, ViewportEvent, ViewportId,
+};
 use editor_api::ui_kit::Icon;
 use editor_api::{
     Action, ActionContext, ActionError, ActionKind, ActionLook, ActionSettings, ComponentLook,
@@ -725,4 +727,72 @@ fn what_the_user_asks_during_an_action_is_done_after_it() {
     assert_eq!(height(&window), before - 1.0);
     undo(&mut window);
     assert_eq!(height(&window), before);
+}
+
+/// How many times the user was told to wait.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+fn waits(window: &Window) -> usize {
+    let messages = window.state().messages().iter();
+    let texts = messages.filter(|it| it.text.contains("Attendez la fin de"));
+    texts.count()
+}
+
+#[test]
+fn a_scene_that_actions_change_is_not_saved_elsewhere() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    let asked = begin_to_dig(&mut session, "unsaved");
+    click(&mut session.window, "Enregistrer la scène");
+    let name = session.window.query_by_label("Nom de la scène");
+    assert!(name.is_none(), "a dialog asks for a name");
+    assert_eq!(waits(&session.window), 1);
+    open_gate("unsaved");
+    let reply = session.finish(asked);
+    assert!(!reply.is_error, "{}", text(&reply));
+}
+
+/// The change that was made before the actions is asked about.
+#[test]
+fn closing_the_window_gives_up_the_actions() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    session.get("run_actions", run_one("test.lift", json!({ "height": 1 })));
+    let before = height(&session.window);
+    let asked = begin_to_dig(&mut session, "closing");
+    let window = &mut session.window;
+    let viewport = window.input_mut().viewports.entry(ViewportId::ROOT);
+    viewport.or_default().events.push(ViewportEvent::Close);
+    window.step();
+    let viewport = window.input_mut().viewports.get_mut(&ViewportId::ROOT);
+    viewport.expect("it was just used").events.clear();
+    window.run_steps(2);
+    let dialog = "Ne pas enregistrer";
+    assert!(is_shown(window, dialog));
+    press(window, Modifiers::NONE, Key::Escape);
+    assert!(!is_shown(window, dialog), "the dialog does not answer");
+    assert_eq!(height(window), before);
+    let reply = session.finish(asked);
+    assert!(text(&reply).contains("the user stopped it"));
+    open_gate("closing");
+}
+
+#[test]
+fn a_dialog_can_be_closed_while_actions_are_run() {
+    let (project, window) = open_with_tools();
+    let mut session = Session::of(project, window);
+    let asked = begin_to_dig(&mut session, "reading");
+    let window = &mut session.window;
+    click(window, "Aide");
+    click(window, "Raccourcis");
+    window.run_steps(5);
+    assert!(is_shown(window, "Fermer"));
+    click(window, "Fermer");
+    assert!(!is_shown(window, "Fermer"), "the dialog does not answer");
+    assert!(window.state().is_running_actions());
+    open_gate("reading");
+    let reply = session.finish(asked);
+    assert!(!reply.is_error, "{}", text(&reply));
 }

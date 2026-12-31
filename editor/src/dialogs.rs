@@ -187,18 +187,32 @@ impl Editor {
     fn shortcut_rows(&mut self, ui: &Ui) -> Vec<(String, String)> {
         let rows = self.menu_shortcuts().into_iter();
         let rows = rows.map(|(shortcut, label)| (label, shortcut_text(ui, &shortcut)));
+        let [next, previous, add, closer] = match ui.ctx().os().is_mac() {
+            true => [
+                "Cmd + Page Down",
+                "Cmd + Page Up",
+                "Cmd or Shift + click",
+                "wheel, pinch, or Cmd + two fingers",
+            ],
+            false => [
+                "Ctrl + Page Down",
+                "Ctrl + Page Up",
+                "Ctrl or Shift + click",
+                "wheel, pinch, or Ctrl + two fingers",
+            ],
+        };
         let mouse = [
-            ("Next workspace", "Ctrl + Page Down"),
-            ("Previous workspace", "Ctrl + Page Up"),
+            ("Next workspace", next),
+            ("Previous workspace", previous),
             ("Rename the object, in the hierarchy", "F2"),
-            ("Add to the selection", "Ctrl or Shift + click"),
+            ("Add to the selection", add),
             ("Select, move, rotate, resize", "Q W E R"),
             ("Change how the scene is drawn, in the 3D view", "Z"),
             ("Go to the object, in the 3D view", "F"),
             ("Turn around", "right or middle button"),
             ("Turn with a trackpad, on macOS and Wayland", "two fingers"),
             ("Pan the view", "the same with Shift"),
-            ("Go closer", "wheel, pinch, or Ctrl + two fingers"),
+            ("Go closer", closer),
             ("Change a number more precisely", "Shift while dragging"),
         ];
         let mouse = mouse.map(|(name, value)| (tr(name).to_owned(), tr(value).to_owned()));

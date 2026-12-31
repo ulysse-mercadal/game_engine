@@ -65,6 +65,10 @@ impl Operation for Dissolve {
 /// * `topology` - The topology of `mesh`.
 /// * `removed` - Whether each edge goes.
 /// * `is_gone` - Whether each vertex goes.
+///
+/// # Errors
+///
+/// Fails if a new face would have a hole, or nothing around it, as when a closed surface goes.
 fn merge_faces(
     mesh: &EditMesh,
     topology: &Topology,
@@ -92,10 +96,8 @@ fn merge_faces(
             builder.edge([a, b], Mix::copy(edge));
         }
     }
-    for face in 0..group.len() as u32 {
-        let Some(corners) = around.get(&face).filter(|_| group[face as usize] == face) else {
-            continue;
-        };
+    for face in (0..group.len() as u32).filter(|face| group[*face as usize] == *face) {
+        let corners = around.get(&face).ok_or_else(has_hole)?;
         let start = mesh.face(face).indices().find(|corner| {
             let vertex = mesh.corner_vertex(*corner);
             corners.get(&vertex) == Some(corner)
