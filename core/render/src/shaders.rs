@@ -21,7 +21,7 @@ impl ShaderSource for ShaderFolder {
     /// someone else.
     fn read(&self, path: &str) -> Result<String, RenderError> {
         let mut parts = Path::new(path).components();
-        if !parts.all(|part| matches!(part, Component::Normal(_))) {
+        if !parts.all(|part| matches!(part, Component::Normal(_) | Component::CurDir)) {
             return Err(RenderError::new(format!(
                 "`{path}` leads out of the folder"
             )));

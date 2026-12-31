@@ -913,6 +913,25 @@ fn a_modifier_remembers_its_work_when_its_settings_change() {
     assert_eq!(*times.lock().unwrap(), 2);
 }
 
+/// The new version may give another mesh from the same settings.
+#[test]
+fn a_modifier_is_applied_again_when_its_plugin_is_reloaded() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    let modifier = it.push(object, 0, 1.0);
+    it.update();
+    let before = it.modified(object).mesh.clone();
+    let times = it.world().get::<Push>(modifier).unwrap().times();
+    it.engine.install(vec![Box::new(PushPlugin)]).unwrap();
+    it.update();
+    assert!(!Arc::ptr_eq(&it.modified(object).mesh, &before));
+    assert_eq!(it.x(object), 2.0);
+
+    let applied = *times.lock().unwrap();
+    it.update();
+    assert_eq!(*times.lock().unwrap(), applied, "once is enough");
+}
+
 #[test]
 fn a_modifier_follows_the_files_that_it_needs() {
     let mut it = Fixture::new();

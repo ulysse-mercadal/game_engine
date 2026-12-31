@@ -22,6 +22,7 @@ struct Cache(u32);
 #[derive(Event)]
 struct Ping;
 
+#[derive(Clone)]
 struct Bomb;
 
 impl Drop for Bomb {
@@ -33,6 +34,14 @@ impl Drop for Bomb {
 #[derive(Resource)]
 #[resource(id = "test.bomb")]
 struct BombResource(#[allow(dead_code)] Bomb);
+
+#[derive(Resource, Clone)]
+#[resource(id = "test.score")]
+struct BombScore(#[allow(dead_code)] Bomb);
+
+#[derive(Resource, Clone)]
+#[resource(id = "test.lives")]
+struct BombLives(#[allow(dead_code)] Bomb);
 
 /// Its access conflicts with itself, which panics.
 struct BrokenAccess;
@@ -109,6 +118,8 @@ fn panicking_destructors_do_not_stop_a_reload() {
         plugin("game", &[], move |registrar| {
             let bomb = Bomb;
             registrar.resource(BombResource(Bomb));
+            registrar.game_resource(BombScore(Bomb));
+            registrar.game_resource(BombLives(Bomb));
             registrar.system(
                 Phase::Update,
                 FnSystem::new(system, Access::new(), move |_| {

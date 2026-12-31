@@ -57,6 +57,27 @@ impl Extractor for ExtractBrightness {
     }
 }
 
+/// What an extractor keeps for itself.
+#[derive(Resource, Default)]
+#[resource(id = "test.memory")]
+struct Private(u32);
+
+/// Does not send anything, but counts its calls in what it keeps.
+struct ExtractWithMemory(Arc<AtomicU32>);
+
+impl Extractor for ExtractWithMemory {
+    fn provides(&self) -> Definition {
+        Definition::resource::<Brightness>()
+    }
+
+    fn extract(&self, context: &mut ExtractContext) -> Result<(), RenderError> {
+        let memory = context.inputs.get_or_default::<Private>();
+        memory.0 += 1;
+        self.0.store(memory.0, Relaxed);
+        Ok(())
+    }
+}
+
 /// Fills its output with the brightness.
 struct Fill;
 
@@ -191,6 +212,30 @@ fn only_what_active_passes_need_is_extracted_and_once() {
     assert_eq!(studio.calls.load(Relaxed), 2);
 }
 
+/// Another plugin may understand it in another way, even if its type is the same.
+#[test]
+fn an_extractor_finds_what_it_keeps_until_plugins_change() {
+    let mut studio = studio(None);
+    let calls = Arc::new(AtomicU32::new(0));
+    let provide = |studio: &Studio, plugin| {
+        let extensions = studio.world.resource_mut::<Extensions>();
+        let mut extensions = extensions.expect("they were added");
+        extensions.remove_plugin("before");
+        extensions.provide::<Extractors>(plugin, Box::new(ExtractWithMemory(calls.clone())));
+    };
+    provide(&studio, "before");
+    for expected in [2, 4] {
+        studio.load(fill()).unwrap();
+        studio.render().unwrap();
+        assert_eq!(calls.load(Relaxed), expected);
+    }
+    provide(&studio, "after");
+    for expected in [1, 2] {
+        studio.load(fill()).unwrap();
+        assert_eq!(calls.load(Relaxed), expected);
+    }
+}
+
 #[test]
 fn data_that_nobody_provides_is_an_error() {
     let mut studio = studio(None);
@@ -265,7 +310,9 @@ fn two_plugins_cannot_provide_the_same_data() {
 fn a_shader_folder_only_gives_its_own_files() {
     let folder = ShaderFolder::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src"));
     assert!(folder.read("graph/mod.rs").is_ok());
+    assert!(folder.read("./graph/./mod.rs").is_ok());
     for path in [
+        "./../Cargo.toml",
         "../Cargo.toml",
         "/etc/hostname",
         "graph/../lib.rs",
