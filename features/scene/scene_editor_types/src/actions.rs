@@ -8,6 +8,7 @@ use editor_api::{Action, ActionContext, ActionError};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{Batch, Command, RemoveComponent, SetComponent};
 use scene_types::{Layer, Name};
+use std::collections::HashSet;
 
 /// Creates a new empty object in the scene, and selects it. It only has a name and a place.
 #[derive(Component, Reflect, Clone, Debug, Default)]
@@ -271,9 +272,17 @@ impl Action for ChangeLayer {
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
-        let objects = ctx.objects(&self.objects)?.into_iter();
+        let mut objects = ctx.objects(&self.objects)?;
         let layer = self.layer.map(|layer| Layer(layer.trim().to_owned()));
-        let changes = objects.map(|object| -> Box<dyn Command> {
+        if layer.is_none() {
+            let mut seen = HashSet::new();
+            let has_layer = |it: Entity| ctx.world.is_enabled(it, Layer::ID).is_some();
+            objects.retain(|it| has_layer(*it) && seen.insert(*it));
+        }
+        if objects.is_empty() {
+            return Ok(());
+        }
+        let changes = objects.into_iter().map(|object| -> Box<dyn Command> {
             match &layer {
                 Some(layer) => Box::new(SetComponent::new(object, layer)),
                 None => Box::new(RemoveComponent::new::<Layer>(object)),

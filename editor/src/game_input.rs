@@ -147,7 +147,8 @@ fn is_from_keyboard(event: &Event) -> bool {
 /// Puts what happened in the input of a game.
 ///
 /// The system makes the events to copy, cut and paste from the control key with C, X
-/// and V: they are these keys again.
+/// and V: they are these keys again. The window counts how far the content scrolls to the right,
+/// which is to the left for the game.
 ///
 /// # Arguments
 ///
@@ -195,7 +196,7 @@ fn read(event: &Event, area: Rect, input: &mut Input) {
                 MouseWheelUnit::Point => 1.0 / Mouse::LINE,
                 MouseWheelUnit::Page => 10.0,
             };
-            input.mouse.scroll += Vec2::new(delta.x, delta.y) * lines;
+            input.mouse.scroll += Vec2::new(-delta.x, delta.y) * lines;
         }
         _ => {}
     }

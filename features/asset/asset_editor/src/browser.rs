@@ -5,8 +5,8 @@ use asset_editor_types::{
     parent_of, picture, spawn,
 };
 use editor_api::egui::{
-    Align, Align2, FontId, Id, Key, LayerId, Layout, Order, Rect, Response, RichText, ScrollArea,
-    StrokeKind, Ui, UiBuilder, vec2,
+    Align, Align2, Context, FontId, Id, Key, LayerId, Layout, Order, Rect, Response, RichText,
+    ScrollArea, StrokeKind, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{
     Button, Entry, Icon, SMALL, Theme, Tile, choice, context_menu, empty_state, icon_button,
@@ -67,6 +67,13 @@ impl Panel for Browser {
 
     fn takes_files(&self) -> bool {
         true
+    }
+
+    fn follow(&mut self, window: &Context, ctx: &mut PanelContext) {
+        let assets = ctx.world.resource::<Assets>();
+        if let Some(assets) = assets.map(|assets| assets.folder.clone()) {
+            self.import.follow(window, ctx, &assets);
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {

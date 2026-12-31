@@ -24,5 +24,6 @@ pub use meshes::{Batch, GpuMesh, InstanceData, SceneMeshes, Sphere, Uploads};
 pub use occluder::{Occluder, Occlusion};
 pub use pass::{MESH_SHADER, MeshPass, MeshPipelines, VERTEX_BUFFERS, closest_depth};
 pub use view::{
-    Highlight, SceneView, VIEW_SHADER, ViewUniform, camera_viewpoint, viewpoint, visible_layers,
+    Highlight, OpaqueView, SceneView, VIEW_SHADER, ViewUniform, camera_viewpoint, viewpoint,
+    visible_layers,
 };

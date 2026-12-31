@@ -2,6 +2,7 @@ use ecs::{Resource, Schema, drop_safely};
 use std::any::Any;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Data that many entities share, such as a mesh. Declare it with
@@ -11,6 +12,13 @@ pub trait Asset: Send + Sync + 'static {
     const KIND: &'static str;
     /// Changes each time the crate of the type is compiled, see [`Schema`].
     const SCHEMA: Schema;
+
+    /// What [edits](Assets::edit) keep as long as they only change parts of the asset. If one leaves another
+    /// `Arc`, the asset was replaced whole and gets a new [origin](Assets::origin). `None` if that never
+    /// happens, or if those who follow the edits see it on their own.
+    fn whole(&self) -> Option<Arc<()>> {
+        None
+    }
 }
 
 /// Declares an [`Asset`].
@@ -20,13 +28,20 @@ pub trait Asset: Send + Sync + 'static {
 ///
 /// engine_api::asset!(Sound, "audio.sound");
 /// ```
+///
+/// A last argument names a field of type `Arc<()>` that [`Asset::whole`] gives.
 #[macro_export]
 macro_rules! asset {
-    ($name:ident, $kind:literal) => {
+    ($name:ident, $kind:literal $(, $whole:ident)?) => {
         impl $crate::Asset for $name {
             const KIND: &'static str = $kind;
             const SCHEMA: $crate::ecs::Schema =
                 $crate::ecs::Schema::new($crate::ecs::unique_token!());
+            $(
+                fn whole(&self) -> Option<std::sync::Arc<()>> {
+                    Some(self.$whole.clone())
+                }
+            )?
         }
     };
 }
@@ -67,7 +82,7 @@ fn next_revision() -> u64 {
 struct Entry {
     schema: Schema,
     revision: u64,
-    /// The first revision, that edits keep.
+    /// The first revision, that edits keep unless they replace the asset whole.
     origin: u64,
     value: Box<dyn Any + Send + Sync>,
 }
@@ -92,7 +107,7 @@ impl Assets {
     }
 
     /// Changes an asset in place, for one that is long to copy. It gets a new revision,
-    /// but keeps its [origin](Self::origin). `None` if it is not there, or if its type
+    /// but keeps its [origin](Self::origin), unless it is [replaced whole](Asset::whole). `None` if it is not there, or if its type
     /// was compiled again since.
     ///
     /// # Arguments
@@ -102,12 +117,21 @@ impl Assets {
     pub fn edit<A: Asset, R>(&mut self, name: &str, change: impl FnOnce(&mut A) -> R) -> Option<R> {
         let entry = self.entries.get_mut(A::KIND)?.get_mut(name)?;
         let current = Some(entry).filter(|entry| entry.schema == A::SCHEMA)?;
-        let value = current.value.downcast_mut()?;
+        let value: &mut A = current.value.downcast_mut()?;
         current.revision = next_revision();
-        Some(change(value))
+        let before = value.whole();
+        let result = change(value);
+        let is_same = match (before, value.whole()) {
+            (Some(before), Some(after)) => Arc::ptr_eq(&before, &after),
+            (before, after) => before.is_none() && after.is_none(),
+        };
+        if !is_same {
+            current.origin = current.revision;
+        }
+        Some(result)
     }
 
-    /// The revision that an asset had when it was inserted. Those who follow what edits
+    /// The revision that an asset had when it was inserted, or replaced whole by an edit. Those who follow what edits
     /// change only have to start again when it is another one. `None` if it does not
     /// exist, or if its type was compiled again since.
     ///

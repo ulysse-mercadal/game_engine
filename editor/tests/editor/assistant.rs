@@ -727,6 +727,28 @@ fn an_ai_makes_and_changes_a_material() {
     assert_eq!(name(&session), old);
 }
 
+/// A copy of a material that is not there would be white, and every object would get it.
+#[test]
+fn a_material_that_is_not_read_is_not_copied() {
+    let mut session = Session::new();
+    let material = "models/missing.gltf#material/Wood";
+    let object = MeshInstance {
+        mesh: String::new(),
+        material: material.to_owned(),
+    };
+    let object = session.window.state_mut().world_mut().spawn(object);
+    let object = object.unwrap();
+    session.window.run_steps(2);
+    let copy = json!([{
+        "action": "material.make_editable", "settings": { "object": format!("{object:?}") },
+    }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": copy }));
+    assert!(why.contains("n’est pas lu"), "{why}");
+    let world = session.window.state().world();
+    let now = world.get::<MeshInstance>(object).unwrap().material.clone();
+    assert_eq!(now, material);
+}
+
 #[test]
 fn an_ai_writes_the_protocol_of_a_network_game() {
     let mut session = Session::new();

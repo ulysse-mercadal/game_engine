@@ -23,33 +23,49 @@ impl EditorPlugin for DebugViewEditor {
     fn register(&self, registrar: &mut EditorRegistrar) {
         registrar.texts(Language::French, include_str!("../texts/fr.json"));
         let (work, check) = (ViewModeUse::Work, ViewModeUse::Check);
-        for (label, usage, icon, pipeline) in [
+        for (label, usage, icon, is_opaque, pipeline) in [
             (
                 "Wireframe",
                 work,
                 Icon::Grid,
+                false,
                 include_str!("wireframe.json"),
             ),
-            ("Solid", work, Icon::Sphere, include_str!("solid.json")),
+            (
+                "Solid",
+                work,
+                Icon::Sphere,
+                true,
+                include_str!("solid.json"),
+            ),
             (
                 "Material preview",
                 work,
                 Icon::Material,
+                false,
                 include_str!("material_preview.json"),
             ),
-            ("Unlit", check, Icon::Blob, include_str!("unlit.json")),
+            ("Unlit", check, Icon::Blob, true, include_str!("unlit.json")),
             (
                 "Normals",
                 check,
                 Icon::AlongNormals,
+                true,
                 include_str!("normals.json"),
             ),
-            ("Depth", check, Icon::Layer, include_str!("depth.json")),
+            (
+                "Depth",
+                check,
+                Icon::Layer,
+                true,
+                include_str!("depth.json"),
+            ),
         ] {
             registrar.provide::<ViewModes>(Box::new(ViewMode {
                 label,
                 usage,
                 icon,
+                is_opaque,
                 pipeline: read(pipeline),
             }));
         }

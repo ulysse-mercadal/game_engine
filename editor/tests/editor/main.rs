@@ -50,14 +50,14 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_wgpu::wgpu::PollType;
 use egui_wgpu::{RendererOptions, WgpuSetupExisting};
-use engine_api::ecs::ChildOf;
-use engine_api::{Command, Despawn, Spawn};
+use engine_api::ecs::{ChildOf, Entity};
+use engine_api::{Assets, Command, Despawn, Spawn};
 use glam::{IVec3, Vec3};
 use image::{Rgba, RgbaImage};
 use import_types::Model;
 use light_types::PointLight;
 use render::Gpu;
-use scene_types::{Name, Transform};
+use scene_types::{Material, Mesh, MeshInstance, Name, Transform, Transparency};
 use scenes::Copy;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -651,6 +651,102 @@ fn moving_the_view_leaves_the_camera_of_the_game() {
     assert_eq!(camera(&window), "Perspective");
     assert_eq!(place(&window), before);
     no_message(&window);
+}
+
+/// The box is far from what the camera of the game sees.
+#[test]
+fn looking_at_an_object_leaves_the_camera_of_the_game() {
+    let mut window = open();
+    let cube = add_box(&mut window, Material::default(), Vec3::new(30.0, 0.0, 30.0));
+    for entry in ["Cadrer la sélection", "Tout cadrer"] {
+        window.state_mut().selection().select_all([cube]);
+        window.run_steps(1);
+        for entry in ["Caméra du jeu", entry] {
+            window.get_by_role_and_label(Role::ComboBox, "Vue").click();
+            window.run_steps(3);
+            click(&mut window, entry);
+        }
+        assert_eq!(camera(&window), "Perspective", "{entry}");
+    }
+    window.get_by_role_and_label(Role::ComboBox, "Vue").click();
+    window.run_steps(3);
+    click(&mut window, "Cadrer la sélection");
+    window.state_mut().selection().select_all([]);
+    click_at(&mut window, pos2(695.0, 397.0));
+    assert_eq!(window.state_mut().selection().main(), Some(cube));
+    no_message(&window);
+}
+
+/// Adds a box of two meters. Returns its entity.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `material` - What it is made of.
+/// * `place` - Where it is.
+fn add_box(window: &mut Window, material: Material, place: Vec3) -> Entity {
+    const NAME: &str = "test box";
+    let world = window.state_mut().world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert(NAME, Mesh::cuboid(Vec3::splat(2.0)));
+    assets.insert(NAME, material);
+    drop(assets);
+    let mesh = MeshInstance {
+        mesh: NAME.to_owned(),
+        material: NAME.to_owned(),
+    };
+    let added = world.spawn((mesh, Transform::at(place)));
+    window.run_steps(3);
+    added.unwrap()
+}
+
+/// Clicks on a list, then on one of its lines, whether it is a button or a box.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `list` - What the list is called.
+/// * `line` - What the line says.
+fn choose_line(window: &mut Window, list: &str, line: &str) {
+    window.get_by_role_and_label(Role::ComboBox, list).click();
+    window.run_steps(3);
+    let lines = window.get_all_by_label(line);
+    lines.last().expect("the list has it").click();
+    window.run_steps(3);
+}
+
+/// The solid shapes hide what is behind glass, and the lit scene shows it.
+#[test]
+fn the_grid_is_behind_glass_that_is_drawn_solid() {
+    const INSIDE: [u32; 4] = [665, 367, 60, 60];
+    const VIEW: [u32; 4] = [270, 170, 780, 490];
+    let _alone = use_gpu_alone();
+    for gpu in render_testing::all() {
+        let mut window = open_with_gpu(gpu);
+        let world = window.state_mut().world_mut();
+        let crates = find(world, "Crates");
+        world.despawn(crates);
+        let glass = Material {
+            opacity: 0.3,
+            transparency: Transparency::Blended,
+            ..Material::default()
+        };
+        add_box(&mut window, glass, Vec3::ZERO);
+        for (mode, is_seen) in [("Éclairé", true), ("Solide", false)] {
+            choose_line(&mut window, "Rendu", mode);
+            let [with, without] = [(); 2].map(|()| {
+                window.hover_at(pos2(695.0, 5.0));
+                window.run_steps(3);
+                let image = picture(&mut window, gpu);
+                choose_line(&mut window, "Affichage", "Grille");
+                press(&mut window, Modifiers::NONE, Key::Escape);
+                [VIEW, INSIDE].map(|part| crop(&image, part))
+            });
+            assert!(with[0] != without[0], "the grid is there");
+            assert_eq!(with[1] != without[1], is_seen, "{mode}");
+        }
+        no_message(&window);
+    }
 }
 
 /// The name of the camera that the view shows.

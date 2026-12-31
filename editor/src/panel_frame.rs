@@ -5,7 +5,9 @@ use crate::editor::Editor;
 use crate::messages::EditorPanels;
 use crate::panels::{PanelSlot, Panels};
 use crate::party::RunningParty;
-use editor_api::egui::{Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2};
+use editor_api::egui::{
+    Context, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, vec2,
+};
 use editor_api::ui_kit::{
     Button, ButtonKind, Icon, Theme, empty_state, error_details, semibold, size, tr, tr_with,
 };
@@ -54,7 +56,7 @@ impl PanelFrame<'_> {
     /// * `ui` - Where to draw it.
     fn show(&mut self, id: &str, ui: &mut Ui) {
         let missing = self.panels.missing(id, self.engine);
-        let Some((panel, looks, extensions)) = self.panels.get_with_shared(id) else {
+        let Some(panel) = self.panels.get_mut(id) else {
             let help = tr_with("No extension has the panel “{id}”.", &[("id", &id)]);
             return empty_state(ui, Icon::Plugin, tr("Missing panel"), &help);
         };
@@ -68,6 +70,41 @@ impl PanelFrame<'_> {
             self.repairs.extend(repair.map(|repair| (panel.id, repair)));
             return;
         }
+        self.call(id, |panel, context| {
+            panel.ui(&mut inside(ui, panel.is_full), context)
+        });
+    }
+
+    /// Lets the panels that were not drawn go on with what they started.
+    ///
+    /// # Arguments
+    ///
+    /// * `window` - The window.
+    fn follow_hidden(&mut self, window: &Context) {
+        let hidden = self.panels.iter();
+        let hidden = hidden.filter(|panel| !panel.is_drawn() && panel.failure().is_none());
+        let hidden: Vec<_> = hidden.map(|panel| panel.id).collect();
+        for id in hidden {
+            if self.panels.missing(id, self.engine).is_empty() {
+                self.call(id, |panel, context| panel.follow(window, context));
+            }
+        }
+    }
+
+    /// Runs the code of a panel, and tells the user if it stopped.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - The id of the panel.
+    /// * `run` - The code. Returns why the panel stopped, if it did.
+    fn call(
+        &mut self,
+        id: &str,
+        run: impl FnOnce(&mut PanelSlot, &mut PanelContext) -> Option<String>,
+    ) {
+        let Some((panel, looks, extensions)) = self.panels.get_with_shared(id) else {
+            return;
+        };
         let mut view = std::mem::take(&mut panel.view);
         let mut context = PanelContext {
             world: WorldView::new(self.engine.world()),
@@ -86,7 +123,7 @@ impl PanelFrame<'_> {
             party: self.party.view(),
             workspace: self.workspace,
         };
-        let failure = panel.ui(&mut inside(ui, panel.is_full), &mut context);
+        let failure = run(panel, &mut context);
         self.party_requests.extend(context.party.take_requests());
         panel.view = view;
         if let Some(failure) = failure {
@@ -141,6 +178,7 @@ impl Editor {
             draw: &mut |id, ui| frame.show(id, ui),
         };
         layout.ui(ui, area, &mut contents);
+        frame.follow_hidden(ui.ctx());
         let PanelFrame {
             commands,
             party_requests,
