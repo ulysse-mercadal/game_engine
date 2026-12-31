@@ -66,6 +66,11 @@ pub trait FieldKind: Send + Sync {
 pub struct FieldOption {
     pub id: &'static str,
     pub default: f64,
+    /// It is always a multiple of it. `None` for any number.
+    pub step: Option<f64>,
+    /// Bounds of what makes sense, which can be infinite.
+    pub smallest: f64,
+    pub largest: f64,
 }
 
 impl Field {

@@ -509,10 +509,16 @@ fn pill(ui: &mut Ui, category: Category, content: impl FnOnce(&mut Ui)) -> Rect 
 /// * `name` - The name of the field, for the user.
 /// * `current` - The current text.
 pub fn field(ui: &mut Ui, name: &str, current: &str) -> Option<String> {
-    checked_field(ui, name, current, |text| {
-        let is_empty = text.trim().is_empty();
-        is_empty.then_some(tr("Write something"))
-    })
+    checked_field(ui, name, current, empty_problem)
+}
+
+/// What is wrong with a text that must not be empty.
+///
+/// # Arguments
+///
+/// * `text` - The text.
+pub fn empty_problem(text: &str) -> Option<&'static str> {
+    text.trim().is_empty().then_some(tr("Write something"))
 }
 
 /// A field for something that Lua has to understand as a name. Returns the new text.
@@ -536,7 +542,7 @@ pub fn name_field(ui: &mut Ui, name: &str, current: &str) -> Option<String> {
 /// * `name` - The name of the field, for the user.
 /// * `current` - The current text.
 /// * `check` - Tells what is wrong with a text.
-fn checked_field(
+pub fn checked_field(
     ui: &mut Ui,
     name: &str,
     current: &str,

@@ -1,6 +1,6 @@
 //! Fields that hold something else than a number.
 
-use crate::numbers::{check_bits, number, read_single, steps_of, write_single};
+use crate::numbers::{MOST_BITS, check_bits, number, read_single, steps_of, write_single};
 use engine_api::LogicRegistrar;
 use engine_api::ecs::Value;
 use network_types::{
@@ -121,6 +121,9 @@ struct Rotation;
 const BITS: FieldOption = FieldOption {
     id: "bits",
     default: 10.0,
+    step: Some(1.0),
+    smallest: LEAST_BITS,
+    largest: MOST_BITS,
 };
 /// With only one, no part could be 0, and every rotation would be a half turn.
 const LEAST_BITS: f64 = 2.0;
