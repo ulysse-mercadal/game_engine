@@ -514,12 +514,15 @@ fn a_part_of_an_island_can_be_packed() {
     }
 }
 
+/// Where a point of a flat grid goes.
+type Shape = fn(Vec2) -> Vec3;
+
 /// A seam goes through the pinned point, which becomes two points of the image. A flat surface stays as it
 /// was, and a hill almost does.
 #[test]
 fn a_pinned_point_on_a_seam_does_not_hide_its_island() {
     let flat = |place: Vec2| place.extend(0.0);
-    let shapes: [(fn(Vec2) -> Vec3, f32); 2] = [(bump, 0.3), (flat, 1e-3)];
+    let shapes: [(Shape, f32); 2] = [(bump, 0.3), (flat, 1e-3)];
     let is_near = |place: Vec3, column: f32, row: f32| {
         let there = Vec2::new(column, row) / 3.0;
         place.truncate().distance(there) < 1e-4
