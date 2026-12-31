@@ -49,7 +49,8 @@ pub fn duplicate(commands: &mut Commands, entities: &[Entity]) {
     commands.run(tr("Duplicate"), Duplicate(entities.to_vec()));
 }
 
-/// Puts entities below a new one, in the middle of them. They stay at the same place.
+/// Puts entities below a new one, in the middle of them. They stay at the same place. The new one is turned and stretched
+/// as its parent is: undoing that could skew it, which no [`Transform`] can say.
 ///
 /// # Arguments
 ///
@@ -63,13 +64,18 @@ pub fn group(world: WorldView, commands: &mut Commands, entities: &[Entity]) {
         .filter_map(|it| world.get::<GlobalTransform>(*it));
     let places: Vec<_> = places.map(|place| place.position()).collect();
     let center = places.iter().sum::<Vec3>() / places.len().max(1) as f32;
-    let place = Affine3A::from_translation(center);
     let parent = shared_parent(world, &tops);
     let mut spawn = Spawn::default().with(&Name(tr("Group").to_owned()));
     if let Some(parent) = parent {
         spawn = spawn.with(&ChildOf(parent));
     }
-    let transform = local(place_of(world, parent), place).unwrap_or_default();
+    let parent_place = place_of(world, parent);
+    let transform = Transform::at(parent_place.inverse().transform_point3(center));
+    let transform = match transform.translation.is_finite() {
+        true => transform,
+        false => Transform::default(),
+    };
+    let place = parent_place * transform.affine();
     let transforms = tops.iter().map(|entity| {
         let old = world.get::<GlobalTransform>(*entity)?.affine;
         local(place, old)
@@ -143,8 +149,10 @@ pub fn align(world: WorldView, commands: &mut Commands, entities: &[Entity], axi
     let target = target.position()[axis as usize];
     let is_fixed =
         |entity: &Entity| *entity == main || ancestors(world, main).any(|it| it == *entity);
-    let moved = without_children(world, entities).into_iter();
-    let changes = moved.filter(|it| !is_fixed(it)).filter_map(|entity| {
+    let mut moved = entities.to_vec();
+    moved.retain(|entity| !is_fixed(entity));
+    let moved = without_children(world, &moved).into_iter();
+    let changes = moved.filter_map(|entity| {
         let mut position = world.get::<GlobalTransform>(entity)?.position();
         position[axis as usize] = target;
         let to_parent = place_of(world, parent_of(world, entity)).inverse();

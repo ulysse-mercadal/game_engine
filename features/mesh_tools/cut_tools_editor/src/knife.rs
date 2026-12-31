@@ -7,7 +7,7 @@ use engine_api::ecs::Resource;
 use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
     Aimed, Drawn, MeshInView, MeshTool, MeshToolContext, MeshToolLook, Operate, Sketch,
-    ToolChoices, ToolStep, WorkOn, sections,
+    ToolChoices, ToolStep, WorkOn, families, sections,
 };
 use scene_editor_types::{Projection, ToolContext};
 use serde_json::{Value, json};
@@ -41,6 +41,7 @@ impl MeshTool for KnifeTool {
             .does(OPERATION, &["lines", "eye", "direction"])
             .shortcut(KeyboardShortcut::new(Modifiers::NONE, Key::K))
             .only_on(WorkOn::Mesh)
+            .in_family(&families::CUT)
             .taught_by(lessons::KNIFE)
     }
 

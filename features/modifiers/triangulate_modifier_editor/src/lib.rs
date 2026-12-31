@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Triangulate".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -24,12 +26,13 @@ impl EditorPlugin for TriangulateEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Mesh)
+    ComponentLook::new(COMPONENT, Icon::ModifierTriangulate)
         .named("Triangulate")
         .added_elsewhere()
         .field(FieldLook::new("least_vertices", "From this many sides").at_least(4.0))

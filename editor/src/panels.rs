@@ -127,6 +127,22 @@ impl PanelSlot {
         self.failure.clone()
     }
 
+    /// See [`Panel::follow`]. Returns why the panel stopped, if it just did.
+    ///
+    /// # Arguments
+    ///
+    /// * `window` - The window.
+    /// * `context` - What it can use.
+    pub fn follow(&mut self, window: &Context, context: &mut PanelContext) -> Option<String> {
+        self.failure = catch_panic(|| self.panel.follow(window, context)).err();
+        self.failure.clone()
+    }
+
+    /// Whether it was drawn in this frame.
+    pub fn is_drawn(&self) -> bool {
+        self.area.is_some()
+    }
+
     /// See [`Panel::shortcuts`].
     fn shortcuts(&self) -> Vec<KeyboardShortcut> {
         match self.failure {

@@ -171,7 +171,8 @@ impl ModifierStep {
         result.unwrap_or_else(|| Err(ModifierError::stopped()))
     }
 
-    /// Whether it gives the same mesh as another one, from the same one.
+    /// Whether it gives the same mesh as another one, from the same one. Never if the plugin of
+    /// the modifier was reloaded in between.
     ///
     /// # Arguments
     ///
@@ -179,6 +180,7 @@ impl ModifierStep {
     pub fn is_same(&self, other: &Self) -> bool {
         self.modifier == other.modifier
             && self.is_to_sculpt == other.is_to_sculpt
+            && self.kind.is_same(&other.kind)
             && self.settings.is_same(&*other.settings)
             && self.places == other.places
     }
@@ -214,14 +216,15 @@ impl ModifierStep {
     }
 
     /// Takes what the last steps computed for the same modifier, see
-    /// [`Modifier::remember`](crate::Modifier::remember).
+    /// [`Modifier::remember`](crate::Modifier::remember). What an older version of its plugin
+    /// computed is lost.
     ///
     /// # Arguments
     ///
     /// * `before` - The last steps of the object.
     pub fn remember(&self, before: &[Self]) {
         let last = before.iter().find(|step| step.modifier == self.modifier);
-        if let Some(last) = last {
+        if let Some(last) = last.filter(|last| last.kind.is_same(&self.kind)) {
             self.kind.call(|_| self.settings.remember(&*last.settings));
         }
     }

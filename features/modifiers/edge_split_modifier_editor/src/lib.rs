@@ -1,12 +1,13 @@
 //! Shows the settings of the modifier "Edge split".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
 };
 use engine_api::Manifest;
 use modeling_editor_types::{ModifierLook, ModifierLooks};
-use std::f64::consts::PI;
 
 const COMPONENT: &str = "modifier.edge_split";
 
@@ -27,6 +28,7 @@ impl EditorPlugin for EdgeSplitEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -35,9 +37,9 @@ impl EditorPlugin for EdgeSplitEditor {
 fn look() -> ComponentLook {
     let angle = FieldLook::new("angle", "Above an angle").kind(FieldKind::Angle);
     let angle = angle.limits(0.0, 180.0).unit("°").decimals(1);
-    ComponentLook::new(COMPONENT, Icon::Detach)
+    ComponentLook::new(COMPONENT, Icon::ModifierEdgeSplit)
         .named("Edge split")
         .added_elsewhere()
-        .field(angle.starts_at(PI / 6.0).absent("Never"))
+        .field(angle.starts_at(30.0).absent("Never"))
         .field(FieldLook::new("cuts_sharp", "Sharp edges"))
 }

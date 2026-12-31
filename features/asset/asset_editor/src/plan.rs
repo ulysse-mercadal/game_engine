@@ -100,6 +100,11 @@ fn copies(
             let text = "{file} needs {path}, which would be out of the folder of the assets.";
             tr_with(text, &values)
         })?;
+        if is_hidden(Path::new(&path)) {
+            let text = "{file} needs {path}, which is hidden and is not copied.";
+            problems.push(tr_with(text, &values));
+            continue;
+        }
         let from = file.with_file_name(&path);
         match from.is_file() {
             true => copies.push(FileCopy { from, to }),
@@ -114,6 +119,19 @@ fn copies(
         to: folder.join(name),
     });
     Ok(copies)
+}
+
+/// Whether a path goes through a hidden file or folder. A model has no reason to need one, which
+/// could be a secret of the user, and nobody would see its copy among the assets.
+///
+/// # Arguments
+///
+/// * `path` - The path.
+fn is_hidden(path: &Path) -> bool {
+    path.components().any(|part| match part {
+        Component::Normal(name) => name.as_encoded_bytes().starts_with(b"."),
+        _ => false,
+    })
 }
 
 /// Resolves the `..` of a path. `None` if it leads out of its folder.
@@ -344,6 +362,27 @@ mod tests {
         let plan = Plan::new(&files, &assets, "", needs("../secret"));
         assert!(plan.copies.is_empty());
         assert_eq!(plan.problems.len(), 1);
+    }
+
+    /// The panel does not show them, so nobody would know that they were copied.
+    #[test]
+    fn a_hidden_file_is_not_copied() {
+        let (_root, assets, from) = folders();
+        for path in ["../.ssh/id_rsa", ".ssh/id_rsa", "images/.key"] {
+            let file = from.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "secret").unwrap();
+            let files = [from.join("tree.gltf")];
+            let plan = Plan::new(&files, &assets, "models", needs(path));
+            assert_eq!(plan.copies.len(), 1, "{path}: {:?}", plan.copies);
+            assert_eq!(plan.copies[0].from, files[0]);
+            assert_eq!(plan.problems.len(), 1, "{path}");
+        }
+        std::fs::write(from.with_file_name("bark.png"), "bark").unwrap();
+        let files = [from.join("tree.gltf")];
+        let plan = Plan::new(&files, &assets, "models", needs("../bark.png"));
+        assert!(plan.problems.is_empty(), "{:?}", plan.problems);
+        assert_eq!(plan.copies.len(), 2);
     }
 
     #[test]

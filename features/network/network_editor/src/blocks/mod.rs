@@ -31,6 +31,10 @@ pub struct BlockEditor {
     problem: Option<String>,
     /// The script during the last frame.
     known: String,
+    /// The script that the user has just made with blocks, until it is shown.
+    written: String,
+    /// How many times the script was changed by something else.
+    revision: u64,
 }
 
 /// What the mouse carries.
@@ -71,7 +75,8 @@ impl BlockEditor {
     /// Draws the blocks and what can be added to them. Returns what the user changed.
     ///
     /// If the text is not the one of the last frame, what was dragged is forgotten,
-    /// since blocks are not where they were. The user can leave a text with a click on
+    /// since blocks are not where they were. If something else than blocks changed it, so is
+    /// what was being written, which could go to another block. The user can leave a text with a click on
     /// something else, and both changes count.
     ///
     /// # Arguments
@@ -83,6 +88,9 @@ impl BlockEditor {
         if self.known != script.text() {
             script.text().clone_into(&mut self.known);
             (self.dragged, self.problem) = (None, None);
+            if std::mem::take(&mut self.written) != self.known {
+                self.revision += 1;
+            }
         }
         if let Some(problem) = &self.problem {
             ui.colored_label(Theme::of(ui).error, problem);
@@ -106,7 +114,9 @@ impl BlockEditor {
         let mut canvas = Canvas::new(script, &library, self.selected.clone());
         ScrollArea::both()
             .auto_shrink(false)
-            .show(&mut inside, |ui| canvas.script(ui));
+            .show(&mut inside, |ui| {
+                ui.push_id(self.revision, |ui| canvas.script(ui))
+            });
         let result = canvas.finish();
         self.selected = result.selected;
         self.dragged = result.dragged.or(self.dragged.take());
@@ -137,6 +147,7 @@ impl BlockEditor {
             tr_with("This is not possible: {problem}", &problem)
         });
         let text = result.ok()?.text().to_owned();
+        self.written.clone_from(&text);
         (text != script.text()).then_some(text)
     }
 

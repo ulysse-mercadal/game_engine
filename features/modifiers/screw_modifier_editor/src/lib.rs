@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Screw".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
@@ -26,12 +28,13 @@ impl EditorPlugin for ScrewEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Rotate)
+    ComponentLook::new(COMPONENT, Icon::ModifierScrew)
         .named("Screw")
         .added_elsewhere()
         .field(FieldLook::new("axis", "Axis").variants(&[("X", "X"), ("Y", "Y"), ("Z", "Z")]))

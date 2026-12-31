@@ -3,7 +3,10 @@
 use crate::assistant::{Session, run};
 use crate::painting::draw_in_a_frame;
 use crate::scenes::Copy;
-use crate::sculpting::{CENTER, assert_drawn, open_ball, ready, show_ball, stroke, volume};
+use crate::sculpt_goals::{assert_told, hide_others};
+use crate::sculpting::{
+    CENTER, assert_drawn, open_ball, ready, show_ball, stroke, take_brush, volume,
+};
 use crate::weights::mesh;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh};
@@ -192,4 +195,16 @@ fn a_late_stroke_is_forgotten_with_the_brush() {
     ready(&mut window);
     assert_eq!(faces(&mesh(&window, object)), 4608);
     no_message(&window);
+}
+
+#[test]
+fn a_brush_that_cannot_start_says_why() {
+    let (mut window, object) = open_ball();
+    let before = mesh(&window, object);
+    use_detail(&mut window, "0.03");
+    hide_others(&mut window, object);
+    take_brush(&mut window, "Projeter sur les objets");
+    stroke(&mut window, Modifiers::NONE, vec2(40.0, 0.0));
+    assert_eq!(*mesh(&window, object), *before);
+    assert_told(&window, "Un autre objet doit être visible");
 }

@@ -111,7 +111,8 @@ impl Hand<'_, '_> {
         }
     }
 
-    /// Goes on with a change that follows the mouse without a button. A click ends it. Returns whether there is one.
+    /// Goes on with a change that follows the mouse without a button. A click ends it, but with Alt
+    /// the button turns the view. Returns whether there is one.
     ///
     /// # Arguments
     ///
@@ -121,8 +122,11 @@ impl Hand<'_, '_> {
             return false;
         }
         let moves = moves(ui);
-        let click = moves.iter().find(|it| matches!(it, Move::Press(..)));
-        if let Some(last) = click.or(moves.last()) {
+        let is_click = |it: &&Move| matches!(it, Move::Press(_, held) if !held.alt);
+        let click = moves.iter().find(is_click);
+        let is_turning = ui.input(|input| input.modifiers.alt && input.pointer.primary_down());
+        let last = moves.last().filter(|_| !is_turning);
+        if let Some(last) = click.or(last) {
             self.go_on(ui, last.place());
         }
         if click.is_some() {

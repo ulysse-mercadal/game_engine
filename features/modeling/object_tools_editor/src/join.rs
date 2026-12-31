@@ -7,7 +7,7 @@ use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, DespawnAll, SetComponent};
-use modeling_editor_types::{InSteps, ModifierBinding, Steps, ancestors, menus};
+use modeling_editor_types::{InSteps, ModifierBinding, RightClick, Steps, ancestors, menus};
 use vertex_points_types::VertexPoint;
 
 /// Adds the tool.
@@ -18,6 +18,7 @@ use vertex_points_types::VertexPoint;
 pub fn register(registrar: &mut EditorRegistrar) {
     registrar.action(ActionLook::<Join>::new("Join"));
     let line = line("Join", &menus::OBJECT, Join::default());
+    let line = line.at(22).at_right_click(RightClick::new(34));
     provide(
         registrar,
         [line.shortcut(shortcut(Modifiers::COMMAND, Key::J))],

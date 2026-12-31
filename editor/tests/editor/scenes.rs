@@ -145,6 +145,35 @@ fn a_new_scene_gets_a_name_when_it_is_saved() {
     no_message(&window);
 }
 
+/// A click on the button leaves the field, which then shows the last name that was accepted.
+#[test]
+fn a_refused_name_does_not_save_with_the_last_one() {
+    let copy = Copy::new();
+    let mut window = copy.open();
+    rename_lamp(&mut window);
+    let before = copy.read("start.scene");
+    press(&mut window, Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    write(&mut window, "Nom de la scène", "a: b");
+    click(&mut window, "Enregistrer");
+    assert_eq!(copy.read("start.scene"), before);
+    assert!(is_shown(&window, "Enregistrer"));
+}
+
+#[test]
+fn a_name_that_is_written_warns_before_it_replaces_a_scene() {
+    let copy = Copy::new();
+    std::fs::write(copy.0.path().join("scenes/cave.scene"), "kept").unwrap();
+    let mut window = copy.open();
+    rename_lamp(&mut window);
+    press(&mut window, Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    write(&mut window, "Nom de la scène", "cave");
+    assert!(!is_shown(&window, "Enregistrer"));
+    assert_eq!(copy.read("cave.scene"), "kept");
+    click(&mut window, "Remplacer");
+    assert!(copy.read("cave.scene").contains("Moon"));
+    no_message(&window);
+}
+
 /// Without changes, nothing is asked.
 #[test]
 fn changes_are_not_lost_without_asking() {
@@ -238,4 +267,32 @@ fn a_scene_that_cannot_be_saved_can_be_saved_elsewhere() {
     press(&mut window, Modifiers::NONE, Key::Enter);
     click(&mut window, "Enregistrer");
     assert!(copy.read("other.scene").contains("Moon"));
+}
+
+/// A link that leads out of the project is replaced instead: nothing is written there.
+#[cfg(unix)]
+#[test]
+fn a_scene_that_is_a_link_is_saved_where_it_leads() {
+    let copy = Copy::new();
+    let outside = tempfile::tempdir().unwrap();
+    let scene = copy.0.path().join("scenes/start.scene");
+    let original = copy.read("start.scene");
+    for (folder, is_kept) in [
+        (copy.0.path().join("shared"), true),
+        (outside.path().into(), false),
+    ] {
+        let target = folder.join("level.scene");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(&target, &original).unwrap();
+        std::fs::remove_file(&scene).unwrap();
+        std::os::unix::fs::symlink(&target, &scene).unwrap();
+        let mut window = copy.open();
+        rename_lamp(&mut window);
+        press(&mut window, Modifiers::COMMAND, Key::S);
+        assert!(copy.read("start.scene").contains("Moon"));
+        assert_eq!(scene.is_symlink(), is_kept, "{}", target.display());
+        let written = std::fs::read_to_string(&target).unwrap();
+        assert_eq!(written.contains("Moon"), is_kept);
+        no_message(&window);
+    }
 }

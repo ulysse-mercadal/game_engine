@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Mix the weights".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -24,6 +26,7 @@ impl EditorPlugin for WeightMixEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DATA,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -49,7 +52,7 @@ fn look() -> ComponentLook {
         ("Any", "Those of at least one group"),
         ("Both", "Those of both groups"),
     ];
-    ComponentLook::new(COMPONENT, Icon::Merge)
+    ComponentLook::new(COMPONENT, Icon::ModifierWeightMix)
         .named("Mix the weights")
         .added_elsewhere()
         .field(group_field())

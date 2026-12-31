@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Mirror".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -24,12 +26,13 @@ impl EditorPlugin for MirrorEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Detach)
+    ComponentLook::new(COMPONENT, Icon::Symmetry)
         .named("Mirror")
         .added_elsewhere()
         .field(FieldLook::new("x", "X"))

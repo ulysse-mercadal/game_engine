@@ -4,7 +4,7 @@ use edit_mesh_types::{Domain, EditMesh, names};
 use glam::{Affine3A, Mat3, Quat, Vec3};
 use mesh_operations::*;
 use mesh_testing::{all, assert_ball, ball, cube, grid, mesh, select};
-use mesh_tools_types::pick;
+use mesh_tools_types::{Fade, pick};
 use modeling_types::{ObjectSpace, Operation};
 use std::f32::consts::{PI, TAU};
 
@@ -618,4 +618,23 @@ fn a_ring_does_not_turn_when_it_follows_a_line() {
             assert!(place.distance(wanted) < 2e-2, "{place} is not {wanted}");
         }
     }
+}
+
+/// It turns half as much as the selected one, at the same distance from the axis.
+#[test]
+fn what_follows_a_rotation_goes_around_the_axis_too() {
+    let points = mesh(&[[1.0, 0.0, 0.0], [1.0, 1.0, 0.0]], &[], &[]);
+    let rotate = Rotate {
+        angle: PI,
+        spread: Spread {
+            radius: 2.0,
+            fade: Fade::Linear,
+            ..Spread::default()
+        },
+        ..Rotate::default()
+    };
+    let first = select(points, Domain::Vertex, |vertex| vertex == 0);
+    let turned = rotate.apply(&first).unwrap();
+    assert_near(turned.position(0), Vec3::NEG_X);
+    assert_near(turned.position(1), Vec3::new(0.0, 1.0, -1.0));
 }

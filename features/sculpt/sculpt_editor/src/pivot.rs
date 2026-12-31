@@ -6,13 +6,13 @@ use editor_api::egui::{PointerButton, Ui};
 use editor_api::ui_kit::{Property, choice, is_pressed_on, tr};
 use engine_api::Extensions;
 use engine_api::ecs::Entity;
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use sculpt_editor_types::{SculptPivotKind, sculpt_pivots};
 use sculpt_types::PivotInput;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 /// What the user turns and resizes a sculpture around.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct PivotSettings {
     /// Id of a place that follows the sculpture. Empty for the first one.
     kind: String,
@@ -21,11 +21,75 @@ pub struct PivotSettings {
 }
 
 /// A place of an object.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Placed {
     pub object: Entity,
     /// In the space of its mesh.
-    pub place: Vec3,
+    place: Vec3,
+    /// Where it was in the meshes that it went along with, for it to come back when one of them does.
+    known: Vec<(Weak<EditMesh>, Vec3)>,
+}
+
+impl Placed {
+    /// A place that nothing moved yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `object` - The object.
+    /// * `place` - In the space of its mesh.
+    fn new(object: Entity, place: Vec3) -> Self {
+        Self {
+            object,
+            place,
+            known: Vec::new(),
+        }
+    }
+
+    /// Goes back to where it was in a mesh, if it went along with this one.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - What the object has now.
+    pub fn follow(&mut self, mesh: &Arc<EditMesh>) {
+        let is_it = |(known, _): &&(Weak<EditMesh>, Vec3)| is_of(known, mesh);
+        if let Some((_, place)) = self.known.iter().find(is_it) {
+            self.place = *place;
+        }
+    }
+
+    /// Goes along with what moved a mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `meshes` - The mesh before, then after.
+    /// * `change` - What moved it.
+    pub fn go_along(&mut self, meshes: [&Arc<EditMesh>; 2], change: Affine3A) {
+        let [before, after] = meshes;
+        self.remember(before);
+        self.place = change.transform_point3(self.place);
+        self.remember(after);
+    }
+
+    /// Remembers where it is in a mesh, and forgets the meshes that are gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    fn remember(&mut self, mesh: &Arc<EditMesh>) {
+        let is_kept = |known: &Weak<EditMesh>| known.strong_count() > 0 && !is_of(known, mesh);
+        self.known.retain(|(known, _)| is_kept(known));
+        self.known.push((Arc::downgrade(mesh), self.place));
+    }
+}
+
+/// Whether what is remembered of a mesh is about this one.
+///
+/// # Arguments
+///
+/// * `known` - What is remembered.
+/// * `mesh` - The mesh.
+fn is_of(known: &Weak<EditMesh>, mesh: &Arc<EditMesh>) -> bool {
+    std::ptr::eq(known.as_ptr(), Arc::as_ptr(mesh))
 }
 
 /// A pivot that was computed, for a mesh that did not change since.
@@ -58,7 +122,10 @@ impl PivotSettings {
     pub fn field(&mut self, ui: &mut Ui, extensions: &Extensions, object: Option<Entity>) {
         let all = sculpt_pivots(extensions);
         let names: Vec<_> = all.iter().map(|kind| tr(kind.label)).collect();
-        let placed = self.placed.filter(|placed| Some(placed.object) == object);
+        let placed = self
+            .placed
+            .as_ref()
+            .filter(|placed| Some(placed.object) == object);
         let current = match placed {
             Some(_) => Some(tr("Placed by hand")),
             None => self.kind(extensions).map(|kind| tr(kind.label)),
@@ -77,7 +144,7 @@ impl Hand<'_, '_> {
     pub fn pivot(&mut self) -> Vec3 {
         let settings = &self.settings.pivot;
         let object = self.target.object;
-        if let Some(placed) = settings.placed.filter(|placed| placed.object == object) {
+        if let Some(placed) = settings.placed.as_ref().filter(|it| it.object == object) {
             return placed.place;
         }
         let Some(kind) = settings.kind(self.ctx.extensions) else {
@@ -134,10 +201,10 @@ impl Hand<'_, '_> {
             return false;
         };
         if let Some(cursor) = self.cursor(pointer, &BrushSize::default()) {
-            self.settings.pivot.placed = Some(Placed {
-                object: self.target.object,
-                place: self.target.space.to_mesh.transform_point3(cursor.center),
-            });
+            self.settings.pivot.placed = Some(Placed::new(
+                self.target.object,
+                self.target.space.to_mesh.transform_point3(cursor.center),
+            ));
         }
         true
     }

@@ -24,9 +24,9 @@ impl Operation for NormalsFromFaces {
         if !chosen.selection.faces.contains(&true) {
             return Err(OperationError::new("no face is selected"));
         }
-        let parts = match self.keeps_sharp {
-            true => mesh.smooth_parts(topology),
-            false => mesh.corner_vertices(),
+        let (parts, count) = match self.keeps_sharp {
+            true => (mesh.smooth_parts(topology), mesh.count(Domain::Corner)),
+            false => (mesh.corner_vertices(), mesh.count(Domain::Vertex)),
         };
         let part = |corner: u32| parts[corner as usize];
         let faces = face_normals(mesh);
@@ -38,7 +38,7 @@ impl Operation for NormalsFromFaces {
             let normal = faces[topology.corner_face(*corner) as usize];
             (part(*corner), normal * mesh.corner_angle(topology, *corner))
         });
-        let normals = sums(parts.len(), normals);
+        let normals = sums(count, normals);
         let corners = 0..parts.len() as u32;
         let around = corners.filter(|corner| normals[part(*corner) as usize] != Vec3::ZERO);
         chosen.corners = around.collect();

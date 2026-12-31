@@ -258,6 +258,12 @@ pub fn read_kept_lessons(ui: &Ui, ctx: &mut PanelContext) {
     }
 }
 
+/// Whether the example of a tool is beside a list. The one of the tool that the user holds hides meanwhile. It is in
+/// the session.
+#[derive(Resource)]
+#[resource(id = "modeling_editor.lesson_beside")]
+pub struct LessonBeside(pub bool);
+
 /// What the user chose the last time was read. It is in the session.
 #[derive(Resource)]
 #[resource(id = "modeling_editor.kept_lessons")]

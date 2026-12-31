@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Edit the weights".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -24,6 +26,7 @@ impl EditorPlugin for WeightEditEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DATA,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -31,7 +34,7 @@ impl EditorPlugin for WeightEditEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let part = |name, label| FieldLook::new(name, label).limits(0.0, 1.0).decimals(2);
-    ComponentLook::new(COMPONENT, Icon::Brush)
+    ComponentLook::new(COMPONENT, Icon::ModifierWeightEdit)
         .named("Edit the weights")
         .added_elsewhere()
         .field(group_field())

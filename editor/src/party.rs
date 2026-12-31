@@ -172,14 +172,16 @@ impl Editor {
         }
     }
 
-    /// Starts a game for each player, from the scene as it is. If one of them cannot
-    /// start, there is none.
+    /// Starts a game for each player, from the scene as it is, without the previews. If one of
+    /// them cannot start, there is none.
     ///
     /// # Arguments
     ///
     /// * `members` - The players.
     fn start_party(&mut self, members: Vec<PartyMember>) {
         self.stop_party();
+        self.release();
+        let previews = self.hide_previews();
         let scene = self.engine.world_mut().save_scene();
         let scene = scene.map_err(|error| error.to_string());
         let savers = self.panels.savers();
@@ -188,6 +190,7 @@ impl Editor {
             let games = members.into_iter().map(start);
             games.collect::<Result<Vec<_>, _>>()
         });
+        self.apply_quietly(previews);
         match games {
             Ok(games) => self.party.games = games,
             Err(error) => {

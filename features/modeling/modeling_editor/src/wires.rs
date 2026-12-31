@@ -5,12 +5,12 @@ use modeling_types::{MeshInEdit, ModifiedMeshes};
 use scene_editor_types::{Mark, ViewMark};
 use scene_types::GlobalTransform;
 
-/// Draws the meshes that only have edges, such as cages: nothing else shows them. The one that the user
-/// edits is drawn with its vertices already.
+/// Draws the meshes that only have edges, such as cages: nothing else shows them. The object whose
+/// mesh the user edits, which is the last selected one, is drawn with its vertices already.
 pub struct WireMarks;
 
 impl ViewMark for WireMarks {
-    fn marks(&self, world: WorldView, _: &[Entity]) -> Vec<Mark> {
+    fn marks(&self, world: WorldView, selected: &[Entity]) -> Vec<Mark> {
         let Some(meshes) = world.resource::<ModifiedMeshes>() else {
             return Vec::new();
         };
@@ -22,7 +22,7 @@ impl ViewMark for WireMarks {
                 return None;
             }
             let path = world.get::<EditableMesh>(*entity)?.path.clone();
-            if edited.as_ref() == Some(&path) {
+            if edited.as_ref() == Some(&path) && selected.last() == Some(entity) {
                 return None;
             }
             let place = world.get::<GlobalTransform>(*entity)?.affine;

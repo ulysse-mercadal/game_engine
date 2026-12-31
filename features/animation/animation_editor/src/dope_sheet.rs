@@ -6,7 +6,8 @@ use crate::shown::{Channel, RowKind, Shown};
 use crate::{keyboard, list, ruler, shown, timeline, transport};
 use editor_api::egui::scroll_area::ScrollSource;
 use editor_api::egui::{
-    Color32, KeyboardShortcut, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Ui, pos2, vec2,
+    Color32, Context, KeyboardShortcut, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Ui, pos2,
+    vec2,
 };
 use editor_api::ui_kit::{Icon, Theme, empty_state, size, tr};
 use editor_api::{Panel, PanelContext};
@@ -47,6 +48,10 @@ impl Panel for DopeSheet {
 
     fn is_busy(&self) -> bool {
         self.canvas.is_moving()
+    }
+
+    fn follow(&mut self, window: &Context, ctx: &mut PanelContext) {
+        timeline::stop_unseen(window, ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {

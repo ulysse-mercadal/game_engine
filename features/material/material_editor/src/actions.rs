@@ -246,7 +246,7 @@ impl Action for CopyMaterial {
         let part = part_of(ctx, self.object, self.part)?;
         match part.material.is_empty() || is_editable(&part.material) {
             true => Err(ActionError::new(tr("This material can be changed already"))),
-            false => Ok(()),
+            false => read_material(ctx, &part.material).map(drop),
         }
     }
 
@@ -547,12 +547,22 @@ fn editable(ctx: &ActionContext, given: Option<&str>) -> Result<(String, Materia
         let text = tr("This material comes from a model. Make it editable first.");
         return Err(ActionError::new(text));
     }
-    let material = assets(ctx)?.get::<Material>(&path).cloned();
-    let material = material.ok_or_else(|| {
+    let material = read_material(ctx, &path)?;
+    Ok((path, material))
+}
+
+/// A material that is loaded.
+///
+/// # Arguments
+///
+/// * `ctx` - What runs the action.
+/// * `path` - The name of the material.
+fn read_material(ctx: &ActionContext, path: &str) -> Result<Material, ActionError> {
+    let material = assets(ctx)?.get::<Material>(path).cloned();
+    material.ok_or_else(|| {
         let text = tr_with("The material {path} is not read", &[("path", &path)]);
         ActionError::new(text)
-    })?;
-    Ok((path, material))
+    })
 }
 
 /// Refuses an image that is not a file of the project, such as one inside a model: it would be written

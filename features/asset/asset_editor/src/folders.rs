@@ -62,7 +62,8 @@ fn folder(ui: &mut Ui, listing: &Listing, path: &str, depth: usize, current: &mu
     state.store(ui.ctx());
 }
 
-/// Shows every folder as a list of choices, and lets the user change the current one.
+/// Shows every folder as a list of choices, and lets the user change the current one. The folder
+/// of the assets ends with a `/`, since another one inside can have the same name.
 ///
 /// # Arguments
 ///
@@ -72,8 +73,9 @@ fn folder(ui: &mut Ui, listing: &Listing, path: &str, depth: usize, current: &mu
 pub fn list(ui: &mut Ui, listing: &Listing, current: &mut String) {
     let folders = std::iter::once("").chain(listing.folders.iter().map(String::as_str));
     let folders: Vec<_> = folders.collect();
+    let root = format!("{ROOT}/");
     let shown = folders.iter().map(|path| match *path {
-        "" => ROOT,
+        "" => root.as_str(),
         path => path,
     });
     let shown: Vec<_> = shown.collect();

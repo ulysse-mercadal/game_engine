@@ -1,6 +1,6 @@
 use super::{has, some_or};
 use crate::Editor;
-use crate::project_files::{all, inside, shown, write_whole};
+use crate::project_files::{all, inside, shown, write_inside};
 use crate::scenes::EXTENSION;
 use ai_link::OnUnsaved;
 use editor_api::egui::Context;
@@ -87,7 +87,8 @@ impl Editor {
     ///
     /// * `path` - Where to save it, from the folder of the project. `None` for its own
     ///   file.
-    /// * `replace` - Whether it can replace another scene.
+    /// * `replace` - Whether it can replace another scene, or what another program wrote in
+    ///   this one.
     pub(super) fn save_for_ai(
         &mut self,
         path: Option<&str>,
@@ -106,11 +107,11 @@ impl Editor {
         if path.extension().is_none_or(|it| it != EXTENSION) {
             return Err(format!("the name of a scene ends with `.{EXTENSION}`"));
         }
-        let is_other = self.file.path.as_ref() != Some(&path);
-        if is_other && !replace && self.file.folder.join(&path).exists() {
+        let is_ours = self.file.path.as_ref() == Some(&path) && self.file.is_as_known();
+        if !is_ours && !replace && self.file.folder.join(&path).exists() {
             return Err(
-                "another scene is there: choose another name, or set `replace` for it \
-                        to be lost"
+                "another scene is there, or another program changed this one: choose \
+                        another name, or set `replace` in save_scene for it to be lost"
                     .to_owned(),
             );
         }
@@ -167,7 +168,7 @@ impl Editor {
                     .to_owned(),
             );
         }
-        write_whole(&self.file.folder.join(&inside), content.as_bytes()).map_err(to_text)?;
+        write_inside(&self.file.folder, &inside, content.as_bytes()).map_err(to_text)?;
         self.files_changed(ctx, &[shown(&inside)]);
         Ok("written".to_owned())
     }

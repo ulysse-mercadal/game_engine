@@ -216,3 +216,21 @@ fn a_surface_takes_the_mask_of_another_version() {
     assert_eq!(surface.mask(), None);
     assert!(!is_same_sculpture(surface.mesh(), &masked));
 }
+
+#[test]
+fn a_mesh_with_less_faces_is_another_sculpture() {
+    let whole = cube();
+    let faces: Vec<_> = whole
+        .faces()
+        .map(|face| face.vertices().collect())
+        .collect();
+    let made = |faces: &[Vec<u32>], loose: &[[u32; 2]]| {
+        EditMesh::new(whole.positions().to_vec(), faces, loose).unwrap()
+    };
+    assert!(is_same_sculpture(&whole, &made(&faces, &[])));
+    assert!(!is_same_sculpture(&whole, &made(&faces[1..], &[])));
+    assert!(!is_same_sculpture(&whole, &made(&faces, &[[0, 7]])));
+    let mut turned = faces.clone();
+    turned[0].reverse();
+    assert!(!is_same_sculpture(&whole, &made(&turned, &[])));
+}

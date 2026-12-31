@@ -26,7 +26,7 @@ impl ChangeFollower for Recorder {
         if !session.records || !has_moment || !is_shown {
             return None;
         }
-        let frame = session.frame;
+        let frame = session.key_frame();
         let before = read(world, change.entities);
         Some(Box::new(move |world| {
             let entities: Vec<_> = before.keys().map(|(entity, _)| *entity).collect();

@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Pull between two objects".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -23,6 +25,7 @@ impl EditorPlugin for WarpEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -30,7 +33,7 @@ impl EditorPlugin for WarpEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let radius = FieldLook::new("radius", "Radius").unit("m").at_least(0.0);
-    ComponentLook::new(COMPONENT, Icon::Move)
+    ComponentLook::new(COMPONENT, Icon::ModifierWarp)
         .named("Pull between two objects")
         .added_elsewhere()
         .field(FieldLook::new("from", "From"))

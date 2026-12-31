@@ -1,8 +1,10 @@
+use crate::lesson::LessonCard;
 use crate::mesh_actions::GiveOwnMesh;
 use crate::modifier_actions::{
     AddModifier, ApplyOneModifier, BindModifier, EnableModifier, MoveModifier, RemoveModifier,
     SetModifier, binding,
 };
+use crate::modifier_film::show_beside;
 use crate::objects;
 use edit_mesh_types::EditableMesh;
 use editor_api::egui::{Response, ScrollArea, Ui};
@@ -21,7 +23,7 @@ const ERROR_ROOM: f32 = 80.0;
 
 /// The changes to the mesh that stay changeable, from the first one that is applied. It is about a
 /// single object: the main one, when several are selected.
-pub struct ModifiersPanel;
+pub struct ModifiersPanel(pub LessonCard);
 
 /// A modifier of the object that is shown.
 pub struct Shown {
@@ -58,7 +60,7 @@ impl Panel for ModifiersPanel {
             ui.push_id(object, |ui| {
                 object_title(ui, ctx, &[object]);
                 ui.add_space(8.0);
-                of_object(ui, ctx, object);
+                of_object(ui, ctx, &self.0, object);
             });
         });
     }
@@ -71,8 +73,9 @@ impl Panel for ModifiersPanel {
 ///
 /// * `ui` - Where to draw it.
 /// * `ctx` - What the panel can read and change.
+/// * `cards` - Draws the examples.
 /// * `object` - The object.
-fn of_object(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
+fn of_object(ui: &mut Ui, ctx: &mut PanelContext, cards: &LessonCard, object: Entity) {
     if ctx.world.get::<EditableMesh>(object).is_none() {
         caption(
             ui,
@@ -97,14 +100,15 @@ fn of_object(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
     let shown = modifiers(ctx.world, ctx.extensions, object);
     for (index, modifier) in shown.iter().enumerate() {
         ui.push_id(modifier.entity, |ui| {
-            if let Some(asked) = modifier_ui(ui, ctx, object, modifier, index, shown.len()) {
+            if let Some(asked) = modifier_ui(ui, ctx, cards, object, modifier, (index, shown.len()))
+            {
                 run(ctx, modifier.entity, index as u32, asked);
             }
         });
         ui.add_space(6.0);
     }
     ui.add_space(4.0);
-    add_menu(ui, ctx, object);
+    add_menu(ui, ctx, cards, object);
     ui.add_space(12.0);
 }
 
@@ -206,8 +210,9 @@ pub fn looks(extensions: &Extensions) -> Vec<ModifierLook> {
 ///
 /// * `ui` - Where to draw it.
 /// * `ctx` - What the panel can read and change.
+/// * `cards` - Draws the examples.
 /// * `object` - The object.
-fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
+fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, cards: &LessonCard, object: Entity) {
     let button = Button::new(tr("Add a modifier")).icon(Icon::Add).wide();
     menu(&button.show(ui), |ui| {
         let known = known(ctx.world);
@@ -220,12 +225,26 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
             }
         }
         for group in groups {
-            Entry::new(tr(group)).show_menu(ui, |ui| {
+            let icon = group_icon(group);
+            Entry::new(tr(group)).icon(icon).show_menu(ui, |ui| {
                 let looks = looks.iter().filter(|look| look.group == group);
-                looks.for_each(|look| add_entry(ui, ctx, object, look.component));
+                looks.for_each(|look| add_entry(ui, ctx, cards, object, look));
             });
         }
     });
+}
+
+/// The icon of a group of modifiers.
+///
+/// # Arguments
+///
+/// * `group` - Its name.
+fn group_icon(group: &str) -> Icon {
+    match group {
+        ModifierLook::DEFORM => Icon::ModifierDeform,
+        ModifierLook::DATA => Icon::Stats,
+        _ => Icon::Modifier,
+    }
 }
 
 /// A line of the menu that adds a modifier.
@@ -234,13 +253,25 @@ fn add_menu(ui: &mut Ui, ctx: &mut PanelContext, object: Entity) {
 ///
 /// * `ui` - Where to draw it.
 /// * `ctx` - What the panel can read and change.
+/// * `cards` - Draws the examples.
 /// * `object` - The object.
-/// * `component` - The one of the modifier.
-fn add_entry(ui: &mut Ui, ctx: &mut PanelContext, object: Entity, component: &'static str) {
+/// * `look` - The modifier.
+fn add_entry(
+    ui: &mut Ui,
+    ctx: &mut PanelContext,
+    cards: &LessonCard,
+    object: Entity,
+    look: &ModifierLook,
+) {
+    let component = look.component;
     let icon = ctx.looks.get(component);
     let icon = icon.map_or(Icon::Modifier, |look| look.icon);
     let label = tr(label(ctx.looks, component));
-    if Entry::new(label).icon(icon).show(ui).clicked() {
+    let line = Entry::new(label).icon(icon).show(ui);
+    if let Some(lesson) = &look.lesson {
+        show_beside(&line, ctx, cards, component, lesson);
+    }
+    if line.clicked() {
         ctx.commands.act(&AddModifier {
             object: Some(object),
             kind: component.to_owned(),
@@ -277,6 +308,7 @@ pub fn known(world: WorldView) -> Vec<&'static str> {
 ///
 /// * `ui` - Where to draw it.
 /// * `ctx` - What the panel can read and change.
+/// * `cards` - Draws the examples.
 /// * `object` - The object.
 /// * `modifier` - The modifier.
 /// * `index` - Its place among those of the object.
@@ -284,10 +316,10 @@ pub fn known(world: WorldView) -> Vec<&'static str> {
 fn modifier_ui(
     ui: &mut Ui,
     ctx: &mut PanelContext,
+    cards: &LessonCard,
     object: Entity,
     modifier: &Shown,
-    index: usize,
-    count: usize,
+    (index, count): (usize, usize),
 ) -> Option<Asked> {
     let Shown { entity, look, .. } = modifier;
     let component = look.component;
@@ -305,6 +337,9 @@ fn modifier_ui(
         }
     });
     let title = title.starts_open(index + 1 == count).show(ui);
+    if let Some(lesson) = &look.lesson {
+        show_beside(&title.line, ctx, cards, component, lesson);
+    }
     if title.is_toggled {
         ctx.commands.act(&EnableModifier {
             modifier: *entity,

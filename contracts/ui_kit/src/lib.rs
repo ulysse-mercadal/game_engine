@@ -10,9 +10,11 @@ mod button;
 mod check;
 mod choice;
 mod color;
+mod drawing;
 mod expression;
 mod eyedropper;
 mod file;
+mod flyout;
 mod fold;
 mod fonts;
 mod icons;
@@ -31,26 +33,29 @@ mod text;
 mod theme;
 mod tile;
 mod toggles;
+mod tool_picker;
 mod tree;
 mod vector;
 
 pub use button::{
-    Button, ButtonKind, TOOL_BUTTON, icon_button, round_toggle, tool_button, tool_line,
-    tool_toggle, tool_with_options,
+    Button, ButtonKind, TOOL_BUTTON, ToolLine, icon_button, tool_button, tool_toggle,
+    tool_with_options,
 };
-pub use check::{check_box, check_row};
+pub use check::{check_box, check_line, check_row};
 pub use choice::{ChoiceGroup, choice, grouped_choice, small_choice, tool_choice};
 pub use color::{ColorPair, PairChange, color, color_code};
+pub use drawing::{DRAWING, Drawing, turned};
 pub use file::{FileField, FileResponse};
+pub use flyout::{close_flyout, flyout, flyout_beside, flyout_card, is_flyout_open, show_beside};
 pub use fold::{Block, Fold, Header, Heading, header, section, unfold};
 pub use fonts::{Typeface, bold, semibold};
 pub use icons::{CHEVRON, Icon, LARGE, SMALL};
-pub use key_help::{KeyHelp, KeyPart};
+pub use key_help::{KeyHelp, KeyPart, key_cap};
 pub use language::{Language, add_texts, language, set_language, tr, tr_with};
 pub use list::{ItemAction, ListAction, ListItems, list_buttons, next_line};
 pub use menu::{
     Entry, context_menu, menu, menu_at, menu_at_pointer, menu_that_stays, window_at_pointer,
-    window_below,
+    window_below, window_in_center,
 };
 pub use number::{Edited, Number, number};
 pub use paint::{Truncated, line_text, line_top, text_width};
@@ -58,10 +63,11 @@ pub use press::is_pressed_on;
 pub use property::{Property, beside, link_toggle};
 pub use readings::{Reading, readings};
 pub use state::{badge, caption, empty_state, error_details, placeholder};
-pub use text::{Written, search, text, write_over};
+pub use text::{Written, search, text, text_being_written, write_over};
 pub use theme::{Category, DARK, LIGHT, Theme, size, view};
 pub use tile::{Tile, icon_tile};
 pub use toggles::{axis_toggles, segments};
+pub use tool_picker::{ChoiceMark, ToolPicker, picture_choice};
 pub use tree::{RowResponse, TreeRow};
 pub use vector::vector;
 

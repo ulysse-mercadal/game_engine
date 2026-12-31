@@ -67,7 +67,7 @@ pub fn squared(mesh: &EditMesh, settings: &QuadSettings) -> Result<EditMesh, Qua
     for surface in Surface::parts(mesh, settings)? {
         squares.extend(cover(surface, turn));
     }
-    Ok(squares.mesh(mesh, &MeshRays::whole(mesh)))
+    Ok(squares.mesh(&mesh.with_vertex_colors(), &MeshRays::whole(mesh)))
 }
 
 /// The squares that cover a part of a surface.

@@ -9,6 +9,7 @@ use bevy_reflect::serde::{
     ReflectDeserializerProcessor, ReflectSerializerProcessor, TypedReflectDeserializer,
     TypedReflectSerializer,
 };
+use bevy_reflect::std_traits::ReflectDefault;
 use bevy_reflect::{
     NamedField, PartialReflect, ReflectDeserialize, ReflectRef, ReflectSerialize, TypeInfo,
     TypeRegistration, TypeRegistry, UnnamedField,
@@ -16,6 +17,8 @@ use bevy_reflect::{
 use serde::de::value::SeqDeserializer;
 use serde::de::{DeserializeSeed, Deserializer, Error};
 use serde::{Deserialize, Serialize, Serializer};
+use std::any::TypeId;
+use std::collections::HashSet;
 
 /// Registry limited to `T` and the types of its fields.
 ///
@@ -157,10 +160,12 @@ fn read_value<T: Component>(
 ///
 /// # Errors
 ///
-/// Fails if a type cannot be written, or if the default value cannot be read back.
+/// Fails if a type cannot be written, if one could not get new fields later, or if the
+/// default value cannot be read back.
 pub fn check_savable<T: Component>() -> Result<(), String> {
     let registry = registry_of::<T>();
     registry.iter().try_for_each(check_type)?;
+    check_defaults(TypeId::of::<T>(), &registry)?;
     let component = catch_panic(T::default)?;
     from_value::<T>(to_value(&component, &registry)?, &registry).map(drop)
 }
@@ -185,6 +190,74 @@ fn check_type(registration: &TypeRegistration) -> Result<(), String> {
             ))
         }
         _ => Ok(()),
+    }
+}
+
+/// Refuses a struct that would be made again without a value to start from, and has no
+/// default one. Data saved before it gets a new field could then not be read.
+///
+/// # Arguments
+///
+/// * `component` - The type of the component.
+/// * `registry` - The types that the component contains.
+fn check_defaults(component: TypeId, registry: &TypeRegistry) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    let mut waiting = vec![(component, false)];
+    while let Some((id, is_made_again)) = waiting.pop() {
+        let registration = registry.get(id).filter(|registration| {
+            registration.data::<ReflectSerialize>().is_none() && seen.insert((id, is_made_again))
+        });
+        let Some(registration) = registration else {
+            continue;
+        };
+        let info = registration.type_info();
+        let has_default = registration.data::<ReflectDefault>().is_some();
+        if is_made_again && !has_default && matches!(info, TypeInfo::Struct(_)) {
+            let path = info.type_path();
+            return Err(format!(
+                "`{path}` needs `#[reflect(Default)]`, for its fields that were not saved"
+            ));
+        }
+        let makes_again = matches!(
+            info,
+            TypeInfo::List(_) | TypeInfo::Map(_) | TypeInfo::Set(_) | TypeInfo::Enum(_)
+        );
+        let parts = parts_of(info).into_iter();
+        waiting.extend(parts.map(|part| (part, is_made_again || makes_again)));
+    }
+    Ok(())
+}
+
+/// The types that a type directly contains, without the keys of a map, which are not
+/// structs.
+///
+/// # Arguments
+///
+/// * `info` - What reflection knows about the type.
+fn parts_of(info: &'static TypeInfo) -> Vec<TypeId> {
+    match info {
+        TypeInfo::Struct(info) => info.iter().map(NamedField::type_id).collect(),
+        TypeInfo::TupleStruct(info) => info.iter().map(UnnamedField::type_id).collect(),
+        TypeInfo::Tuple(info) => info.iter().map(UnnamedField::type_id).collect(),
+        TypeInfo::List(info) => vec![info.item_ty().id()],
+        TypeInfo::Array(info) => vec![info.item_ty().id()],
+        TypeInfo::Map(info) => vec![info.value_ty().id()],
+        TypeInfo::Set(info) => vec![info.value_ty().id()],
+        TypeInfo::Enum(info) => info.iter().flat_map(parts_of_variant).collect(),
+        TypeInfo::Opaque(_) => Vec::new(),
+    }
+}
+
+/// The types that a variant of an enum directly contains.
+///
+/// # Arguments
+///
+/// * `variant` - The variant.
+fn parts_of_variant(variant: &VariantInfo) -> Vec<TypeId> {
+    match variant {
+        VariantInfo::Struct(info) => info.iter().map(NamedField::type_id).collect(),
+        VariantInfo::Tuple(info) => info.iter().map(UnnamedField::type_id).collect(),
+        VariantInfo::Unit(_) => Vec::new(),
     }
 }
 

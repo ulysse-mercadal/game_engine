@@ -1,4 +1,5 @@
 use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use engine_api::ecs::{Component, Entity, Query, With, World};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Mat3, Quat, Vec3};
@@ -258,6 +259,7 @@ impl GlobalTransform {
 /// Draws a mesh with a material. Both are names of assets.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "scene.mesh_instance")]
+#[reflect(Default)]
 pub struct MeshInstance {
     pub mesh: String,
     /// Without it, or if it does not exist, the mesh is plain white.
@@ -278,8 +280,9 @@ pub struct Camera {
     pub field_of_view: f32,
     /// Nothing is drawn closer than that. There is no limit the other way.
     pub near: f32,
-    /// The camera with the highest priority is used, or the last created one if
-    /// several have the same.
+    /// The camera with the highest priority is used. If several have the same, it is the one with the
+    /// highest [index](Entity::index), which is not always the last created one: the index of an entity that is gone is
+    /// used again.
     pub priority: i32,
     /// The [`Layer`](crate::Layer)s that it sees, all of them if there is none.
     pub layers: Vec<String>,

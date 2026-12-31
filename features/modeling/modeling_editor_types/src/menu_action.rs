@@ -1,4 +1,4 @@
-use crate::OperationMenu;
+use crate::{OperationMenu, RightClick};
 use editor_api::egui::KeyboardShortcut;
 use editor_api::ui_kit::Icon;
 use editor_api::{Action, ActionRequest};
@@ -42,7 +42,12 @@ pub struct MenuAction {
     /// What the user reads.
     pub label: &'static str,
     pub icon: Option<Icon>,
-    pub menu: &'static OperationMenu,
+    /// `None` for one that is only in the menu of the right button of the mouse.
+    pub menu: Option<&'static OperationMenu>,
+    /// Where it is in its menu, see [`OperationMenu::order`].
+    pub order: i32,
+    /// Where it is in the menu of the right button of the mouse. `None` if it is not there.
+    pub right_click: Option<RightClick>,
     /// While the mouse is over the view.
     pub shortcuts: Vec<KeyboardShortcut>,
     /// `None` for both.
@@ -61,9 +66,24 @@ impl MenuAction {
     /// * `action` - What it runs, with its settings.
     pub fn new(label: &'static str, menu: &'static OperationMenu, action: impl Action) -> Self {
         Self {
+            menu: Some(menu),
+            ..Self::out_of_menus(label, action)
+        }
+    }
+
+    /// The same, in no menu at first.
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - What the user reads, in English.
+    /// * `action` - What it runs, with its settings.
+    pub fn out_of_menus(label: &'static str, action: impl Action) -> Self {
+        Self {
             label,
             icon: None,
-            menu,
+            menu: None,
+            order: 0,
+            right_click: None,
             shortcuts: Vec::new(),
             work_on: None,
             request: ActionRequest::new(&action, None),
@@ -78,6 +98,28 @@ impl MenuAction {
     #[must_use]
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Puts it somewhere in its menu.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` - See [`OperationMenu::order`].
+    #[must_use]
+    pub fn at(mut self, order: i32) -> Self {
+        self.order = order;
+        self
+    }
+
+    /// Also puts it in the menu of the right button of the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where it is there.
+    #[must_use]
+    pub fn at_right_click(mut self, place: RightClick) -> Self {
+        self.right_click = Some(place);
         self
     }
 

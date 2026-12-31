@@ -30,6 +30,7 @@
   "{file} cannot be read: {error}": "{file} ne peut pas être lu : {error}",
   "{file} is not a file.": "{file} n'est pas un fichier.",
   "{file} needs {path}, which does not exist.": "{file} a besoin de {path}, qui est introuvable.",
+  "{file} needs {path}, which is hidden and is not copied.": "{file} a besoin de {path}, qui est caché et n'est pas copié.",
   "{file} needs {path}, which would be out of the folder of the assets.": "{file} a besoin de {path}, qui irait hors du dossier des assets.",
   "{first} and {second} would go to the same place. Import them in different folders.": "{first} et {second} iraient au même endroit. Importez-les dans des dossiers différents.",
   "{path}: {error}": "{path} : {error}"

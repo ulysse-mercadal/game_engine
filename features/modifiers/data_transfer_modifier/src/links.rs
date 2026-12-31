@@ -15,6 +15,7 @@ pub struct Links<'a> {
     other: &'a EditMesh,
     matches: Match,
     farthest: f32,
+    is_turned: bool,
     surface: MeshRays,
 }
 
@@ -27,11 +28,14 @@ impl<'a> Links<'a> {
     /// * `other` - The one to look in, at the right place.
     /// * `matches` - How to find an element.
     /// * `farthest` - How far to look.
+    /// * `is_turned` - Whether the corners of each face of `other` are in the opposite order, because a mirror
+    ///   placed it.
     pub fn new(
         mesh: &'a EditMesh,
         other: &'a EditMesh,
         matches: Match,
         farthest: Option<f32>,
+        is_turned: bool,
     ) -> Self {
         let has_surface = matches != Match::Number;
         let nothing = EditMesh::default();
@@ -40,6 +44,7 @@ impl<'a> Links<'a> {
             other,
             matches,
             farthest: farthest.unwrap_or(FAR).clamp(0.0, FAR),
+            is_turned,
             surface: MeshRays::whole(if has_surface { other } else { &nothing }),
         }
     }
@@ -57,6 +62,10 @@ impl<'a> Links<'a> {
         let [count, others] = [self.mesh, self.other].map(|mesh| mesh.count(domain));
         if self.matches == Match::Number {
             return match count == others {
+                true if self.is_turned && domain == Domain::Corner => {
+                    let corners = self.other.faces().flat_map(|face| face.indices().rev());
+                    Ok(corners.map(Mix::copy).collect())
+                }
                 true => Ok((0..count as u32).map(Mix::copy).collect()),
                 false => Err(ModifierError::new(
                     "both meshes need as many elements to find them by their number",

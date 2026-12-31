@@ -200,4 +200,17 @@ mod tests {
         let seams = Seams::new(cover, [UvTriangle(corners)], 2);
         assert_eq!(seams, Seams::default());
     }
+
+    #[test]
+    fn a_long_strip_of_the_image_has_a_border() {
+        let cover = Cover {
+            size: UVec2::splat(64),
+            wrap: [Wrap::Repeat; 2],
+        };
+        let corners = [[0.0, 0.0], [500.0, 0.0], [0.0, 0.1]].map(Vec2::from);
+        assert_ne!(
+            Seams::new(cover, [UvTriangle(corners)], 2),
+            Seams::default()
+        );
+    }
 }

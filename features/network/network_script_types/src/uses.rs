@@ -1,11 +1,29 @@
-//! Looks for a message in all the blocks of a script.
+//! Looks for a message in all the calls of a script.
 
-use crate::{Block, BlockKind, Call, Expression, ExpressionKind, Script};
+use crate::{Call, ExpressionKind, Script, parse};
 use network_types::Moment;
 use std::ops::Range;
 
+/// The function that declares a message.
+const DECLARE: &str = "message";
+
+/// The names that calls give to messages, one for each declaration.
+///
+/// # Arguments
+///
+/// * `calls` - All those of a script.
+pub fn declared(calls: &[Call]) -> Vec<String> {
+    let declarations = calls.iter().filter(|call| call.function == DECLARE);
+    let names = declarations.filter_map(|call| match &call.arguments.first()?.kind {
+        ExpressionKind::Text(name) => Some(name.clone()),
+        _ => None,
+    });
+    names.collect()
+}
+
 impl Script {
-    /// Where the blocks name a message, apart from its declaration.
+    /// Where the script names a message, apart from its declaration. What blocks show as code
+    /// counts too.
     ///
     /// # Arguments
     ///
@@ -16,95 +34,16 @@ impl Script {
         name: &str,
         argument: impl Fn(&Call) -> Option<usize>,
     ) -> Vec<Range<usize>> {
-        let mut search = Search {
-            name,
-            argument: &argument,
-            found: Vec::new(),
+        let is_name = ExpressionKind::Text(name.to_owned());
+        let position = |call: &Call| match Moment::from_function(&call.function) {
+            Some(Moment::Receive) => Some(0),
+            _ => argument(call),
         };
-        self.body.blocks.iter().for_each(|it| search.block(it));
-        search.found
-    }
-}
-
-struct Search<'a> {
-    name: &'a str,
-    argument: &'a dyn Fn(&Call) -> Option<usize>,
-    found: Vec<Range<usize>>,
-}
-
-impl Search<'_> {
-    /// Looks in a block, and in those inside.
-    ///
-    /// # Arguments
-    ///
-    /// * `block` - The block.
-    fn block(&mut self, block: &Block) {
-        match &block.kind {
-            BlockKind::Event {
-                moment: Moment::Receive,
-                choice: Some(choice),
-                ..
-            } => self.compare(choice),
-            BlockKind::Call(call) => self.call(call),
-            BlockKind::Local {
-                value: Some(value), ..
-            }
-            | BlockKind::Assign { value, .. }
-            | BlockKind::Each { list: value, .. } => self.value(value),
-            BlockKind::Count { from, to, .. } => {
-                self.value(from);
-                self.value(to);
-            }
-            BlockKind::If { branches, .. } => {
-                branches.iter().for_each(|(value, _)| self.value(value));
-            }
-            _ => {}
-        }
-        for body in block.bodies() {
-            body.blocks.iter().for_each(|it| self.block(it));
-        }
-    }
-
-    /// Looks in a call.
-    ///
-    /// # Arguments
-    ///
-    /// * `call` - The call.
-    fn call(&mut self, call: &Call) {
-        if let Some(argument) = (self.argument)(call).and_then(|it| call.arguments.get(it)) {
-            self.compare(argument);
-        }
-        call.arguments.iter().for_each(|it| self.value(it));
-    }
-
-    /// Looks in a value.
-    ///
-    /// # Arguments
-    ///
-    /// * `value` - The value.
-    fn value(&mut self, value: &Expression) {
-        match &value.kind {
-            ExpressionKind::Call(call) => self.call(call),
-            ExpressionKind::Operation { left, right, .. } => {
-                self.value(left);
-                self.value(right);
-            }
-            ExpressionKind::Group(inner) => self.value(inner),
-            ExpressionKind::Table(fields) => {
-                fields.iter().for_each(|(_, value)| self.value(value));
-            }
-            _ => {}
-        }
-    }
-
-    /// Adds a value if it is the name of the message.
-    ///
-    /// # Arguments
-    ///
-    /// * `value` - The value.
-    fn compare(&mut self, value: &Expression) {
-        if value.kind == ExpressionKind::Text(self.name.to_owned()) {
-            self.found.push(value.span.clone());
-        }
+        let calls = parse::calls(&self.text);
+        let names = calls
+            .iter()
+            .filter_map(|call| call.arguments.get(position(call)?));
+        let names = names.filter(|it| it.kind == is_name);
+        names.map(|it| it.span.clone()).collect()
     }
 }

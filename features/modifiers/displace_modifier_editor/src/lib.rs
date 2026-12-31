@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Displace".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
@@ -26,13 +28,14 @@ impl EditorPlugin for DisplaceEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
 
 /// How the settings are shown.
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Texture)
+    ComponentLook::new(COMPONENT, Icon::ModifierDisplace)
         .named("Displace")
         .added_elsewhere()
         .field(FieldLook::new("pattern", "Pattern").variants(&[

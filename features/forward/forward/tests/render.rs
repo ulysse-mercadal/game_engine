@@ -8,11 +8,13 @@ use light_render_types::MAX_LIGHTS;
 use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
-use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
+use render_api::{
+    FrameStats, Lens, PassTime, Pipeline, RenderError, ShaderSource, Value, Viewpoint,
+};
 use scene_render_types::{Compression, Detail, Occlusion};
 use scene_types::{
     Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, IMAGE_MEMORY, Image, Layer, Material,
-    MaterialImages, Mesh, MeshInstance, Transform, Transparency, Vertex,
+    MaterialImages, Mesh, MeshChange, MeshInstance, Transform, Transparency, Vertex,
 };
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
@@ -182,6 +184,43 @@ fn load_pipeline(renderer: &mut Renderer, engine: &Engine) {
     loaded.expect("the pipeline works");
 }
 
+/// A shader that fills the image.
+struct WhiteShader;
+
+impl ShaderSource for WhiteShader {
+    fn read(&self, _: &str) -> Result<String, RenderError> {
+        Ok("@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }".to_owned())
+    }
+}
+
+/// Draws an image with a pipeline that reads nothing of the scene, then loads the default one
+/// again.
+///
+/// # Arguments
+///
+/// * `studio` - What draws.
+fn leave_the_scene(studio: &mut Studio) {
+    let pipeline = r#"{
+        "version": 1,
+        "nodes": {
+            "white": {
+                "kind": "shader.fullscreen",
+                "settings": {
+                    "shader": "white",
+                    "outputs": { "color": { "format": "rgba8unorm-srgb" } }
+                }
+            }
+        },
+        "output": "white.color"
+    }"#;
+    let pipeline = Pipeline::from_text(pipeline).expect("the pipeline is valid");
+    let world = studio.engine.world();
+    let loaded = studio.renderer.load(pipeline, world, &WhiteShader, SIZE);
+    loaded.expect("the pipeline works");
+    assert_eq!(studio.center(), [255; 3]);
+    load_pipeline(&mut studio.renderer, &studio.engine);
+}
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -290,6 +329,18 @@ fn small_objects_are_lighter_and_look_the_same() {
         place.unwrap().scale = Vec3::splat(15.0);
         studio.render();
         assert!(studio.renderer.stats().triangles() > light);
+    });
+}
+
+#[test]
+fn small_objects_are_lighter_again_after_a_pipeline_without_meshes() {
+    with_every_api(|studio| {
+        studio.material("white", matte(Vec3::ONE));
+        studio.camera(Vec3::Z * 15.0);
+        studio.object("ball", "white", Transform::default());
+        let light = triangles(studio);
+        leave_the_scene(studio);
+        assert_eq!(triangles(studio), light);
     });
 }
 
@@ -503,6 +554,30 @@ fn a_point_light_is_stopped_by_objects() {
 }
 
 #[test]
+fn without_shadow_maps_nothing_stops_a_light() {
+    with_every_api(|studio| {
+        let assets = root().join("assets");
+        let text = std::fs::read_to_string(assets.join("pipelines/forward.json")).unwrap();
+        let mut pipeline = Pipeline::from_text(&text).unwrap();
+        pipeline.nodes.remove("shadows").unwrap();
+        pipeline.nodes.get_mut("scene").unwrap().inputs.clear();
+        let world = studio.engine.world();
+        let shaders = ShaderFolder::new(assets);
+        let loaded = studio.renderer.load(pipeline, world, &shaders, SIZE);
+        loaded.expect("the pipeline works");
+        shaded_floor(studio);
+        let light = PointLight {
+            intensity: PointLight::lumens(100.0),
+            ..PointLight::default()
+        };
+        let lamp = (light, Transform::at(Vec3::Y * 4.0));
+        studio.engine.world_mut().spawn(lamp).unwrap();
+        let [red, ..] = studio.center();
+        assert!(red > 30, "{red}");
+    });
+}
+
+#[test]
 fn only_what_a_light_reaches_has_a_shadow() {
     with_every_api(|studio| {
         let cube = shaded_floor(studio);
@@ -604,6 +679,27 @@ fn a_mesh_can_change_in_place() {
         studio.assets(|assets| assets.insert("cube", moved));
         assert_eq!(edited, studio.render());
         assert_ne!(edited, before);
+    });
+}
+
+/// The new one has more vertices, and other triangles.
+#[test]
+fn a_mesh_can_be_replaced_whole_in_place() {
+    with_every_api(|studio| {
+        studio.camera(Vec3::new(1.0, 2.0, 5.0));
+        studio.sun(Vec3::new(-1.0, -1.0, -1.0), 3.0);
+        studio.material("paint", matte(Vec3::ONE));
+        studio.object("cube", "paint", Transform::default());
+        studio.render();
+        let sphere = Mesh::sphere(1.0, 40);
+        studio.assets(|assets| {
+            let whole = MeshChange::Whole(sphere.clone());
+            let change = |mesh: &mut Mesh| mesh.change(whole);
+            assets.edit("cube", change).unwrap().unwrap();
+        });
+        let edited = studio.render();
+        studio.assets(|assets| assets.insert("cube", sphere));
+        assert!(edited == studio.render(), "the old mesh is still drawn");
     });
 }
 
@@ -1223,6 +1319,16 @@ fn another_pipeline_does_not_compress_the_images_again() {
             let tasks = studio.engine.world().resource::<Tasks>();
             assert!(tasks.unwrap().is_idle());
         }
+    });
+}
+
+#[test]
+fn images_are_compressed_again_after_a_pipeline_without_meshes() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        let compressed = image_memory(studio);
+        leave_the_scene(studio);
+        assert_eq!(image_memory(studio), compressed);
     });
 }
 

@@ -1,10 +1,10 @@
 //! Operations that only change what is selected.
 
-use edit_mesh_types::{Domain, EditMesh, Weight, Weights, names};
+use edit_mesh_types::{Domain, EditMesh, Topology, Weight, Weights, names};
 use glam::Vec3;
 use mesh_operations::*;
 use mesh_testing::{ball, cube, edge, grid};
-use mesh_tools_types::{Selection, active, pick};
+use mesh_tools_types::{Selection, active, hide_faces, pick};
 use modeling_types::Operation;
 
 /// The mesh with these elements picked one after the other, and nothing else.
@@ -190,6 +190,55 @@ fn lines_go_around_faces_and_holes() {
     assert!(holes.apply(&open).is_err());
     let corner = picked(grid(3), Domain::Vertex, &[0]);
     assert_eq!(found(&holes, &corner, Domain::Edge).len(), 12);
+}
+
+/// A side of the sheet is a border, but no line closes with it alone.
+#[test]
+fn a_line_that_does_not_close_has_no_inside() {
+    let mesh = grid(3);
+    let run = [[0, 1], [1, 2], [2, 3], [3, 7]].map(|[a, b]| edge(&mesh, a, b));
+    for count in [1, 3, 4] {
+        let open = picked(mesh.clone(), Domain::Edge, &run[..count]);
+        let inside = SelectInside::default().apply(&open);
+        assert!(inside.is_err(), "{count} edges");
+    }
+    let across = [[1, 5], [5, 9], [9, 13]].map(|[a, b]| edge(&mesh, a, b));
+    let cut = picked(mesh, Domain::Edge, &across);
+    let inside = found(&SelectInside::default(), &cut, Domain::Face);
+    assert_eq!(inside, [0, 3, 6]);
+}
+
+#[test]
+fn a_line_along_the_border_has_two_sides() {
+    let [smaller, larger] = [false, true].map(|larger| SelectInside { larger });
+    let corner = picked(grid(3), Domain::Face, &[0]);
+    let around = SelectBorder.apply(&corner).unwrap();
+    assert_eq!(found(&smaller, &around, Domain::Face), [0]);
+    assert_eq!(found(&larger, &around, Domain::Face).len(), 8);
+    for half in [0, 2] {
+        let half = [half, half + 1];
+        let around = picked(grid(2), Domain::Face, &half);
+        let around = SelectBorder.apply(&around).unwrap();
+        assert_eq!(found(&smaller, &around, Domain::Face), half);
+    }
+}
+
+/// The column in the middle of the sheet is hidden, but not the lines on its sides.
+#[test]
+fn a_selection_does_not_go_through_what_is_hidden() {
+    let mut mesh = grid(3);
+    let topology = Topology::new(&mesh);
+    let hidden: Vec<_> = (0..9).map(|face| face % 3 == 1).collect();
+    hide_faces(&mut mesh, &topology, &hidden);
+    let mut mesh = picked(mesh, Domain::Vertex, &[0]);
+    let left = [0, 1, 4, 5, 8, 9, 12, 13];
+    let linked = found(&SelectLinked::default(), &mesh, Domain::Vertex);
+    assert_eq!(linked, left);
+    for _ in 0..5 {
+        mesh = Grow.apply(&mesh).unwrap();
+    }
+    let grown: Vec<_> = Selection::of(&mesh).elements(Domain::Vertex).collect();
+    assert_eq!(grown, left);
 }
 
 #[test]

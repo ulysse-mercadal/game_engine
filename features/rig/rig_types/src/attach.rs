@@ -1,6 +1,6 @@
 use crate::place::real_place;
 use crate::{BoneShape, automatic_weights};
-use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Weights};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Weight, Weights};
 use engine_api::ecs::{ChildOf, Entity, World};
 use engine_api::{Assets, Batch, Command, CommandError, RemoveComponent, SetComponent};
 use glam::{Affine3A, Vec3};
@@ -14,8 +14,9 @@ use std::sync::Arc;
 
 /// Attaches the mesh of an object to a skeleton, as both really are, whatever an animation shows
 /// for now. The object gets its own mesh if others share it. Each vertex gets weights for
-/// the bones around it. The object goes near the bones in the tree if it was apart, so that they
-/// are found, and stays at the same place.
+/// the bones around it, unless the object is not attached yet and its mesh already has weights for
+/// all these bones, such as those that [`DetachFromBones`] leaves. The object goes near the bones in
+/// the tree if it was apart, so that they are found, and stays at the same place.
 pub struct AttachToBones {
     pub object: Entity,
     /// Any bone of the skeleton.
@@ -26,7 +27,9 @@ pub struct AttachToBones {
 /// weights stay.
 pub struct KeepPose(pub Entity);
 
-/// Lets the mesh of an object be as it was made. Its weights stay for the next time.
+/// Lets the mesh of an object be as it was made. Its weights stay for the next time. The mesh of a
+/// file gets an empty group for each bone that did not pull it, which tells them from the bones that
+/// are added later.
 pub struct DetachFromBones(pub Entity);
 
 impl Command for AttachToBones {
@@ -84,12 +87,14 @@ impl AttachToBones {
         let (path, mesh) = stored(world, self.object)?;
         let mut mesh = EditMesh::clone(&mesh);
         let refused = |error: edit_mesh_types::EditMeshError| CommandError::new(error.to_string());
-        let old = known_bones(world, self.object).unwrap_or_default();
-        let old: HashSet<_> = old.into_iter().map(|bone| bone.name).collect();
-        mesh.set_weights(without(mesh.weights(), &old))
-            .map_err(refused)?;
-        let weights = automatic_weights(&mesh, &place, &shapes).map_err(refused)?;
-        mesh.set_weights(weights).map_err(refused)?;
+        if world.has::<Skin>(self.object) || !has_weights(&mesh, &shapes) {
+            let old = known_bones(world, self.object).unwrap_or_default();
+            let old: HashSet<_> = old.into_iter().map(|bone| bone.name).collect();
+            mesh.set_weights(without(mesh.weights(), &old))
+                .map_err(refused)?;
+            let weights = automatic_weights(&mesh, &place, &shapes).map_err(refused)?;
+            mesh.set_weights(weights).map_err(refused)?;
+        }
         let mut changes: Vec<Box<dyn Command>> = vec![
             Box::new(ReplaceMesh::new(path, mesh)),
             Box::new(SetComponent::new(self.object, &Skin::default())),
@@ -140,6 +145,24 @@ impl AttachToBones {
             Box::new(SetComponent::new(self.object, &transform)),
         ])
     }
+}
+
+/// Whether a mesh has a group for each of these bones, and some of them pull it.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `bones` - The bones to look for.
+fn has_weights(mesh: &EditMesh, bones: &[BoneShape]) -> bool {
+    let weights = mesh.weights();
+    if bones.iter().any(|bone| weights.group(&bone.name).is_none()) {
+        return false;
+    }
+    let is_bone = |group: &String| bones.iter().any(|bone| bone.name == *group);
+    let groups: Vec<_> = weights.groups().iter().map(is_bone).collect();
+    let pulls = |weight: &Weight| weight.value > 0.0 && groups[weight.group as usize];
+    let mut vertices = 0..mesh.count(Domain::Vertex) as u32;
+    vertices.any(|vertex| weights.of(vertex).iter().any(pulls))
 }
 
 /// Whether an entity is somewhere below another one.
@@ -202,12 +225,49 @@ impl Command for DetachFromBones {
         if world.has::<Binding>(self.0) {
             changes.push(Box::new(RemoveComponent::new::<Binding>(self.0)));
         }
+        changes.extend(with_unused_bones(world, self.0));
         Box::new(Batch(changes)).apply(world)
     }
 
     fn targets(&self) -> Vec<Entity> {
         vec![self.0]
     }
+}
+
+/// What gives the mesh of an object a group for each bone of its skeleton. `None` if it has them all,
+/// if it cannot be edited, or if [`AttachToBones`] attached it: a bone without a group is then a new
+/// one.
+///
+/// # Arguments
+///
+/// * `world` - Where the object is.
+/// * `object` - What has the mesh, attached to bones.
+fn with_unused_bones(world: &World, object: Entity) -> Option<Box<dyn Command>> {
+    if world.get::<Skin>(object)?.skeleton.is_empty() {
+        return None;
+    }
+    let (path, mesh) = stored(world, object).ok()?;
+    let known = known_bones(world, object)?;
+    let names = known.iter().map(|bone| bone.name.as_str());
+    let bone = find_around(world, object, names)
+        .into_iter()
+        .flatten()
+        .next()?;
+    let old = mesh.weights();
+    let mut groups = old.groups().to_vec();
+    for bone in whole_skeleton(world, bone) {
+        let name = world.get::<Bone>(bone)?.name.clone();
+        if !groups.contains(&name) {
+            groups.push(name);
+        }
+    }
+    if groups.len() == old.groups().len() {
+        return None;
+    }
+    let weights = old.moved_to(groups, |name| Some(name.to_owned()));
+    let mut mesh = EditMesh::clone(&mesh);
+    mesh.set_weights(weights).ok()?;
+    Some(Box::new(ReplaceMesh::new(path, mesh)))
 }
 
 fn not_attached() -> CommandError {

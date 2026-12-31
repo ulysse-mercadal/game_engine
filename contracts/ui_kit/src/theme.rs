@@ -208,6 +208,7 @@ pub mod size {
     pub const HEADER: f32 = 32.0;
     pub const MENU_BAR: f32 = 32.0;
     pub const TOOLBAR: f32 = 44.0;
+    pub const FOOTER: f32 = 30.0;
     pub const MENU_ENTRY: f32 = 28.0;
     pub const CHECK_BOX: f32 = 16.0;
     pub const GAP: f32 = 6.0;

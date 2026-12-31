@@ -12,7 +12,7 @@ use editor_api::ui_kit::{
     Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button, tr,
     tr_with,
 };
-use editor_api::{GameState, ToolbarPart, ToolbarParts};
+use editor_api::{FooterPart, FooterParts, GameState, ToolbarPart, ToolbarParts};
 
 /// Between the buttons of a bar.
 const SPACING: f32 = 2.0;
@@ -186,7 +186,11 @@ impl Editor {
     ///
     /// * `ui` - The window.
     fn game_width(&self, ui: &Ui) -> f32 {
-        self.start_button().0.width(ui) + 2.0 * (TOOL_BUTTON.x + SPACING)
+        let others = match self.game_state() {
+            GameState::Stopped => 0.0,
+            _ => 2.0 * (TOOL_BUTTON.x + SPACING),
+        };
+        self.start_button().0.width(ui) + others
     }
 
     /// Starts and stops the game, in the middle of the toolbar, or further if what plugins add needs the room.
@@ -198,7 +202,6 @@ impl Editor {
     /// * `room` - Where the buttons can start and end.
     fn game_buttons(&mut self, ui: &mut Ui, area: Rect, room: [f32; 2]) {
         let state = self.game_state();
-        let is_stopped = state == GameState::Stopped;
         let (start, action) = self.start_button();
         let width = self.game_width(ui);
         let left = (area.center().x - width / 2.0).max(room[0]);
@@ -210,10 +213,16 @@ impl Editor {
             false => (Icon::Pause, tr("Pause")),
         };
         let start = start.show(&mut row).clicked().then_some(action);
-        let pause = tool_button(&mut row, icon, name, !is_stopped).on_hover_text(name);
+        if state == GameState::Stopped {
+            if let Some(choice) = start {
+                self.choose_from_toolbar(ui.ctx(), choice);
+            }
+            return;
+        }
+        let pause = tool_button(&mut row, icon, name, true).on_hover_text(name);
         let pause = pause.clicked().then_some(Choice::PauseGame(!is_paused));
         let name = tr("Next frame");
-        let step = tool_button(&mut row, Icon::NextFrame, name, !is_stopped);
+        let step = tool_button(&mut row, Icon::NextFrame, name, true);
         let step = step.on_hover_text(name).clicked();
         let choice = start.or(pause).or(step.then_some(Choice::StepGame));
         if let Some(choice) = choice {
@@ -247,7 +256,8 @@ impl Editor {
             scroll.show(&mut row, |row| {
                 let mut separated = f32::NEG_INFINITY;
                 for part in parts {
-                    if row.min_rect().right() > separated {
+                    let is_alone = part.call(|part| part.follows_others()) != Some(true);
+                    if is_alone && row.min_rect().right() > separated {
                         separator(row);
                         separated = row.min_rect().right();
                     }
@@ -259,6 +269,37 @@ impl Editor {
             self.report("extension", error);
         }
         row.min_rect().right()
+    }
+
+    /// Whether the workspace writes something at the bottom of the window.
+    pub(crate) fn has_footer(&self) -> bool {
+        let workspace = self.workspace();
+        let is_here = |part: &dyn FooterPart| workspace.uses(part.workspace());
+        let mut parts = self.panels.extensions().get::<FooterParts>();
+        parts.any(|part| part.call(is_here) == Some(true))
+    }
+
+    /// The line at the bottom of the window.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The window.
+    /// * `area` - Where the line is.
+    pub(crate) fn footer(&mut self, ui: &mut Ui, area: Rect) {
+        const MARGIN: f32 = 14.0;
+        let mut row = row(ui, area.shrink2(vec2(MARGIN, 0.0)), Align::Min);
+        let workspace = self.workspace();
+        let is_here = |part: &dyn FooterPart| workspace.uses(part.workspace());
+        let window = ui.ctx().clone();
+        let result = self.with_actions(&window, |ctx| {
+            let parts = ctx.extensions.get::<FooterParts>();
+            for part in parts.filter(|part| part.call(is_here) == Some(true)) {
+                part.call(|part| part.ui(&mut row, ctx));
+            }
+        });
+        if let Err(error) = result {
+            self.report("extension", error);
+        }
     }
 }
 
@@ -285,7 +326,7 @@ fn row(ui: &mut Ui, area: Rect, side: Align) -> Ui {
 ///
 /// * `ui` - Where to draw it.
 fn separator(ui: &mut Ui) {
-    let (area, _) = ui.allocate_exact_size(vec2(17.0, 18.0), Sense::hover());
+    let (area, _) = ui.allocate_exact_size(vec2(13.0, 18.0), Sense::hover());
     let line = Rect::from_center_size(area.center(), vec2(1.0, 18.0));
     ui.painter().rect_filled(line, 0.0, Theme::of(ui).line);
 }

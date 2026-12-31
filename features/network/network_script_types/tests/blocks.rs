@@ -375,6 +375,27 @@ fn a_message_changes_its_name_everywhere() {
 }
 
 #[test]
+fn a_message_is_found_in_what_blocks_show_as_code() {
+    let argument = |call: &Call| (call.function == "send").then_some(0);
+    for text in [
+        "local function push() send(\"hit\", {}) end",
+        "while false do send(\"hit\", {}) end",
+        "repeat send(\"hit\", {}) until true",
+        "wait(function() send(\"hit\", {}) end)",
+        "tools.run(send(\"hit\", {}))",
+        "on_receive(\"hit\", take)",
+        "log(1 + send(\"hit\", {}))",
+    ] {
+        let uses = parse(text).uses_of_message("hit", argument);
+        let start = text.find("\"hit\"").unwrap();
+        let expected = start..start + "\"hit\"".len();
+        assert_eq!(uses, [expected], "{text}");
+    }
+    let others = "message(\"hit\", { fields = {} })\nlog(\"hit\")\nsend(\"miss\", {})";
+    assert!(parse(others).uses_of_message("hit", argument).is_empty());
+}
+
+#[test]
 fn events_know_what_they_give() {
     let script = parse(EXAMPLE);
     let events = script

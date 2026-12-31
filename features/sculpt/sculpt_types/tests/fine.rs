@@ -323,3 +323,24 @@ fn a_stroke_does_not_depend_on_the_ones_before() {
     });
     assert!(results[0] == results[1]);
 }
+
+#[test]
+fn what_is_put_away_is_not_cut_beside_the_brush() {
+    let mut half = grid(8);
+    let centers = (0..half.count(Domain::Face) as u32).map(|face| half.face_center(face).x);
+    let centers: Vec<_> = centers.collect();
+    let hidden = half.values_mut::<bool>(Domain::Face, names::HIDDEN);
+    for (hidden, x) in hidden.iter_mut().zip(centers) {
+        *hidden = x > 4.0;
+    }
+    let place = DabPlace {
+        center: Vec3::new(3.5, 0.0, 4.0),
+        radius: 2.5,
+        ..DabPlace::default()
+    };
+    let made = sculpt(&half, SculptStroke::new(REST), &[place]);
+    let is_far = |place: Vec3| place.x > 5.0;
+    assert_eq!(count(&made, is_far), count(&half, is_far));
+    let is_seen = |place: Vec3| place.x < 4.0;
+    assert!(count(&made, is_seen) > count(&half, is_seen) * 10);
+}

@@ -6,7 +6,7 @@ use engine_api::ResourceMap;
 use glam::{Affine3A, Vec3};
 use modeling_editor_types::{
     Gizmo, Handle, HeldAxis, MeshTool, MeshToolContext, MeshToolLook, Shape, Sketch, StartMotion,
-    ToolStep, along, color_of, sections, use_handles,
+    ToolStep, along, color_of, families, sections, use_handles,
 };
 
 /// A box around what is selected. Its corners resize everything, and its sides along one axis. The
@@ -24,6 +24,7 @@ impl MeshTool for CageTool {
         )
         .does("mesh.resize", &["factors", "center"])
         .selects()
+        .in_family(&families::SIZE)
         .taught_by(lessons::CAGE)
     }
 

@@ -727,6 +727,28 @@ fn an_ai_makes_and_changes_a_material() {
     assert_eq!(name(&session), old);
 }
 
+/// A copy of a material that is not there would be white, and every object would get it.
+#[test]
+fn a_material_that_is_not_read_is_not_copied() {
+    let mut session = Session::new();
+    let material = "models/missing.gltf#material/Wood";
+    let object = MeshInstance {
+        mesh: String::new(),
+        material: material.to_owned(),
+    };
+    let object = session.window.state_mut().world_mut().spawn(object);
+    let object = object.unwrap();
+    session.window.run_steps(2);
+    let copy = json!([{
+        "action": "material.make_editable", "settings": { "object": format!("{object:?}") },
+    }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": copy }));
+    assert!(why.contains("n’est pas lu"), "{why}");
+    let world = session.window.state().world();
+    let now = world.get::<MeshInstance>(object).unwrap().material.clone();
+    assert_eq!(now, material);
+}
+
 #[test]
 fn an_ai_writes_the_protocol_of_a_network_game() {
     let mut session = Session::new();
@@ -952,4 +974,40 @@ fn an_ai_models_a_mesh() {
     undo(&mut session.window);
     let world = session.window.state().world();
     assert!(!world.is_alive(tower));
+}
+
+/// The scene has no change that is not saved, so the one that the user opens would replace it
+/// without asking.
+#[test]
+fn a_scene_does_not_change_behind_a_dialog() {
+    let mut session = Session::new();
+    let count = session.window.state().world().entity_count();
+    session.get("use_menu", json!({ "item": "open_scene" }));
+    let create = json!({ "label": "Non", "changes": [{ "do": "create" }] });
+    let why = session.refused("change_scene", create.clone());
+    assert!(why.contains("dialog"), "{why}");
+    assert_eq!(session.window.state().world().entity_count(), count);
+    press(&mut session.window, Modifiers::NONE, Key::Escape);
+    session.get("change_scene", create);
+}
+
+#[test]
+fn an_ai_saves_the_text_being_written_too() {
+    let mut session = Session::new();
+    session.refused("use_menu", json!({ "item": "save_scene" }));
+    click(&mut session.window, "Lamp");
+    write(&mut session.window, "Nom", "Moon");
+    session.get("use_menu", json!({ "item": "save_scene" }));
+    assert!(session.project.read("start.scene").contains("Moon"));
+    no_problem(&session);
+}
+
+/// Checks that the user reads nothing but who is connected.
+///
+/// # Arguments
+///
+/// * `session` - The AI.
+fn no_problem(session: &Session) {
+    let mut messages = session.window.state().messages().iter();
+    assert!(messages.all(|message| message.source == "AI"));
 }

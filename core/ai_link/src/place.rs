@@ -1,10 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::env::{home_dir, var_os};
+use std::ffi::OsString;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "editor.json";
+/// Where Linux has the runtime folder of each user, named after their number.
+const RUNTIME_FOLDERS: &str = "/run/user";
 
 /// Where the editor listens. The token shows that whoever connects can read the files of the
 /// user: other programs of this computer, or a web page, can try too.
@@ -17,7 +20,10 @@ pub struct Place {
 impl Place {
     /// The folder where the editor writes it, for this user only.
     pub fn folder() -> Option<PathBuf> {
-        let runtime = || Some(shared(var_os("XDG_RUNTIME_DIR")?.into()));
+        let runtime = || {
+            let variable = var_os("XDG_RUNTIME_DIR");
+            runtime_folder(variable, Path::new(RUNTIME_FOLDERS), user()).map(shared)
+        };
         let parent = if cfg!(windows) {
             var_os("LOCALAPPDATA").map(PathBuf::from)
         } else if cfg!(target_os = "macos") {
@@ -68,6 +74,37 @@ impl Place {
     }
 }
 
+/// The folder for what lasts as long as the session of the user. The editor and the program that an
+/// AI starts must find the same one, but some AIs only give a few variables to what they start.
+/// `None` if there is none.
+///
+/// # Arguments
+///
+/// * `variable` - What the session says, if it does.
+/// * `folders` - The folder with those of all the users.
+/// * `user` - The number of the user, if it is known.
+fn runtime_folder(
+    variable: Option<OsString>,
+    folders: &Path,
+    user: Option<u32>,
+) -> Option<PathBuf> {
+    let usual = || Some(folders.join(user?.to_string())).filter(|folder| folder.is_dir());
+    variable.map(PathBuf::from).or_else(usual)
+}
+
+/// The number of the user who runs this program.
+#[cfg(unix)]
+fn user() -> Option<u32> {
+    let process = std::fs::metadata("/proc/self").ok()?;
+    Some(std::os::unix::fs::MetadataExt::uid(&process))
+}
+
+/// Only Unix gives numbers to the users.
+#[cfg(not(unix))]
+fn user() -> Option<u32> {
+    None
+}
+
 /// The part of the runtime folder that all the programs of the engine see. Flatpak gives another
 /// folder to each one that it starts, except for what is inside `app`.
 ///
@@ -112,4 +149,21 @@ fn private_file(path: &Path) -> io::Result<File> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_runtime_folder_is_found_without_its_variable() {
+        const USER: u32 = 1000;
+        let folders = tempfile::tempdir().unwrap();
+        let own = folders.path().join(USER.to_string());
+        std::fs::create_dir(&own).unwrap();
+        let find = |variable, user| runtime_folder(variable, folders.path(), Some(user));
+        assert_eq!(find(Some(own.clone().into()), USER), Some(own.clone()));
+        assert_eq!(find(None, USER), Some(own));
+        assert_eq!(find(None, USER + 1), None);
+    }
 }

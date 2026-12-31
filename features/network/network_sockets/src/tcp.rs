@@ -3,7 +3,7 @@ use crate::{problem, text};
 use network_types::{Endpoint, NetworkError, Peer, Transport, TransportEvent};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 /// Every packet arrives in order, but one that is lost delays all those that follow.
@@ -18,6 +18,8 @@ const MOST_WAITING: usize = 1 << 22;
 const MOST_READ: usize = 1 << 20;
 const MOST_PEERS: usize = 1024;
 const CONNECTION_TIME: Duration = Duration::from_secs(5);
+/// How long an address has to answer at first, when the name of the server means several ones.
+const ANSWER_TIME: Duration = Duration::from_secs(1);
 
 impl Transport for Tcp {
     fn id(&self) -> &'static str {
@@ -50,8 +52,10 @@ impl Transport for Tcp {
     /// another thread.
     fn connect(&self, address: &str) -> Result<Box<dyn Endpoint>, NetworkError> {
         let open = |address: &str| {
-            let mut addresses = resolve(address)?.into_iter();
-            addresses.find_map(|it| TcpStream::connect_timeout(&it, CONNECTION_TIME).ok())
+            let addresses = resolve(address)?;
+            open(&addresses, |it, time| {
+                TcpStream::connect_timeout(it, time).ok()
+            })
         };
         Ok(Box::new(TcpClient {
             opening: Search::new(address, open),
@@ -59,6 +63,27 @@ impl Transport for Tcp {
             early: Vec::new(),
         }))
     }
+}
+
+/// Opens a link with the first address that answers. `None` if there is none. When there are
+/// several, each one first gets a short time, for one that never answers to not hide the others.
+///
+/// # Arguments
+///
+/// * `addresses` - Those that the name of the server may mean.
+/// * `connect` - Opens a link with an address, which has this time to answer.
+fn open<T>(
+    addresses: &[SocketAddr],
+    mut connect: impl FnMut(&SocketAddr, Duration) -> Option<T>,
+) -> Option<T> {
+    let hurried = match addresses.len() {
+        0 | 1 => &[],
+        _ => addresses,
+    };
+    let hurried = hurried.iter().map(|it| (it, ANSWER_TIME));
+    let patient = addresses.iter().map(|it| (it, CONNECTION_TIME));
+    let mut tries = hurried.chain(patient);
+    tries.find_map(|(address, time)| connect(address, time))
 }
 
 struct TcpServer {
@@ -371,5 +396,41 @@ pub mod tests {
         let mut stream = TcpStream::connect(server.address()).unwrap();
         stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
         assert_eq!(receive(&mut *server), [TransportEvent::Closed(Peer(0))]);
+    }
+
+    /// Tries to open a link with servers that take some time to answer. Gives the place of the
+    /// one that did, and the time that it took.
+    ///
+    /// # Arguments
+    ///
+    /// * `delays` - How long each one takes.
+    fn open_with_delays(delays: &[Duration]) -> (Option<usize>, Duration) {
+        let addresses = (0..delays.len()).map(|port| ([127, 0, 0, 1], port as u16).into());
+        let addresses: Vec<SocketAddr> = addresses.collect();
+        let mut spent = Duration::ZERO;
+        let opened = open(&addresses, |address, time| {
+            let index = usize::from(address.port());
+            spent += time.min(delays[index]);
+            (delays[index] <= time).then_some(index)
+        });
+        (opened, spent)
+    }
+
+    /// The game gives up after the time of a connection.
+    #[test]
+    fn an_address_that_never_answers_leaves_time_for_the_next_one() {
+        let quick = Duration::from_millis(10);
+        let (opened, spent) = open_with_delays(&[Duration::MAX, quick]);
+        assert_eq!(opened, Some(1));
+        assert!(spent < CONNECTION_TIME / 2, "{spent:?}");
+    }
+
+    #[test]
+    fn a_server_that_is_slow_is_still_found() {
+        let slow = Duration::from_secs(2);
+        assert_eq!(open_with_delays(&[slow]), (Some(0), slow));
+        assert_eq!(open_with_delays(&[slow, Duration::ZERO]).0, Some(1));
+        assert_eq!(open_with_delays(&[slow, slow]).0, Some(0));
+        assert_eq!(open_with_delays(&[Duration::MAX]), (None, CONNECTION_TIME));
     }
 }

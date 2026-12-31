@@ -16,6 +16,8 @@ pub struct Size<'a> {
     weights: &'a [f32],
     /// Whether they all move as much, so that the whole mesh can move too.
     is_free: bool,
+    /// 1 for each axis along which vertices can move, and 0 for the others.
+    axes: DVec3,
 }
 
 impl<'a> Size<'a> {
@@ -25,7 +27,8 @@ impl<'a> Size<'a> {
     ///
     /// * `mesh` - The mesh.
     /// * `weights` - How much each vertex can move.
-    pub fn new(mesh: &EditMesh, weights: &'a [f32]) -> Option<Self> {
+    /// * `axes` - Whether vertices can move along each axis. One of them is enough.
+    pub fn new(mesh: &EditMesh, weights: &'a [f32], axes: [bool; 3]) -> Option<Self> {
         const FLAT: f64 = 1e-9;
         let middle = middle(mesh, &vertex_areas(mesh));
         let size = Self {
@@ -34,6 +37,7 @@ impl<'a> Size<'a> {
             radius: radius(mesh, middle),
             weights,
             is_free: weights.iter().all(|weight| *weight == weights[0]),
+            axes: DVec3::from(axes.map(|is_free| f64::from(u8::from(is_free)))),
         };
         (size.volume.abs() > size.radius.powi(3) * FLAT).then_some(size)
     }
@@ -101,13 +105,13 @@ impl<'a> Size<'a> {
             let is_close = missing.abs() < self.volume.abs() / 2.0;
             let growth = match is_close {
                 true => missing / self.slope(&grown, middle),
-                false => (self.volume / current).cbrt() - 1.0,
+                false => (self.volume / current).powf(1.0 / self.axes.element_sum()) - 1.0,
             };
             if !growth.is_finite() || growth <= -1.0 {
                 return false;
             }
             for (place, weight) in grown.positions_mut().iter_mut().zip(self.weights) {
-                let from_middle = place.as_dvec3() - middle;
+                let from_middle = (place.as_dvec3() - middle) * self.axes;
                 *place += (from_middle * growth * f64::from(*weight)).as_vec3();
             }
         }
@@ -120,7 +124,7 @@ impl<'a> Size<'a> {
     ///
     /// * `mesh` - The mesh.
     fn center(&self, mesh: &mut EditMesh) {
-        let way = self.middle - middle(mesh, &vertex_areas(mesh));
+        let way = (self.middle - middle(mesh, &vertex_areas(mesh))) * self.axes;
         let places = mesh.positions_mut().iter_mut();
         places.for_each(|place| *place += way.as_vec3());
     }
@@ -135,7 +139,7 @@ impl<'a> Size<'a> {
         let slopes = (0..).zip(mesh.faces()).map(|(index, face)| {
             let gain = mesh.face_area_normal(index).as_dvec3() / 2.0 / face.len() as f64;
             let slopes = face.vertices().map(|vertex| {
-                let from_middle = mesh.position(vertex).as_dvec3() - middle;
+                let from_middle = (mesh.position(vertex).as_dvec3() - middle) * self.axes;
                 gain.dot(from_middle) * f64::from(self.weights[vertex as usize])
             });
             slopes.sum::<f64>()

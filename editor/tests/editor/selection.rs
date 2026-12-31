@@ -1,5 +1,7 @@
 //! Several objects at once.
 
+use crate::assistant::Session;
+use crate::object_tools::{all, place, run};
 use crate::window::*;
 use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Key, Modifiers};
@@ -7,8 +9,9 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{ChildOf, Entity, Inactive};
 use glam::{Quat, Vec3};
 use light_types::PointLight;
-use scene_types::{GlobalTransform, Hidden, Name, Transform};
-use std::f32::consts::FRAC_PI_2;
+use scene_types::{GlobalTransform, Hidden, Layer, Name, Transform};
+use serde_json::json;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 /// Two lamps that only differ by their range and their height.
 fn open_with_lamps() -> (Window, [Entity; 2]) {
@@ -294,4 +297,77 @@ fn values_go_from_an_object_to_another() {
     click(&mut window, "Valeurs d'origine");
     undone(&mut window, "Rétablir Lumière ponctuelle");
     no_message(&window);
+}
+
+/// Adds an object to the scene.
+///
+/// # Arguments
+///
+/// * `session` - The editor.
+/// * `parent` - The object to put it below. `None` for the root of the scene.
+/// * `transform` - Where it is, from its parent.
+fn add(session: &mut Session, parent: Option<Entity>, transform: Transform) -> Entity {
+    let world = session.window.state_mut().world_mut();
+    let object = world.spawn(transform).unwrap();
+    if let Some(parent) = parent {
+        world.insert(object, ChildOf(parent)).unwrap();
+    }
+    session.window.run_steps(2);
+    object
+}
+
+/// The parent is turned and stretched, so a group without its axes would be skewed.
+#[test]
+fn a_group_below_a_stretched_parent_moves_nothing() {
+    let mut session = Session::new();
+    let stretched = Transform {
+        rotation: Quat::from_rotation_y(FRAC_PI_4),
+        scale: Vec3::new(2.0, 1.0, 1.0),
+        ..Transform::at(Vec3::new(3.0, 1.0, 0.0))
+    };
+    let parent = add(&mut session, None, stretched);
+    let children = [1.0, -1.0].map(|x| add(&mut session, Some(parent), Transform::at(Vec3::X * x)));
+    let before = children.map(|child| place(&session, child));
+    let objects = json!({ "objects": all(children) });
+    run(&mut session, &[("scene.group", objects)]);
+    for (child, before) in children.into_iter().zip(before) {
+        let world = session.window.state().world();
+        assert_ne!(world.get::<ChildOf>(child).unwrap().0, parent);
+        let after = place(&session, child);
+        assert!(after.abs_diff_eq(before, 1e-4), "{after} is not {before}");
+    }
+}
+
+/// What does not move does not carry the others either.
+#[test]
+fn objects_are_aligned_with_one_of_their_parents_or_its_other_children() {
+    let mut session = Session::new();
+    let parent = add(&mut session, None, Transform::default());
+    let [one, other] =
+        [3.0, 5.0].map(|x| add(&mut session, Some(parent), Transform::at(Vec3::X * x)));
+    for (objects, expected) in [(vec![one, parent], 0.0), (vec![parent, one, other], 5.0)] {
+        let objects: Vec<_> = objects.iter().map(|it| format!("{it:?}")).collect();
+        let align = json!({ "objects": objects, "axis": "X" });
+        run(&mut session, &[("scene.align", align)]);
+        assert_eq!(place(&session, one).translation.x, expected);
+        assert_eq!(place(&session, parent).translation.x, 0.0);
+    }
+}
+
+#[test]
+fn objects_leave_their_layer_even_if_one_has_none() {
+    let mut session = Session::new();
+    let [one, other] = [0.0, 1.0].map(|x| add(&mut session, None, Transform::at(Vec3::X * x)));
+    let world = session.window.state_mut().world_mut();
+    world.insert(one, Layer("Walls".to_owned())).unwrap();
+    session.window.run_steps(2);
+    for objects in [vec![one, other, one], vec![other]] {
+        let objects: Vec<_> = objects.iter().map(|it| format!("{it:?}")).collect();
+        run(
+            &mut session,
+            &[("scene.set_layer", json!({ "objects": objects }))],
+        );
+        let world = session.window.state().world();
+        assert!(!world.has::<Layer>(one) && !world.has::<Layer>(other));
+    }
 }

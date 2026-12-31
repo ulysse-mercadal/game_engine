@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Move the UVs".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
@@ -26,6 +28,7 @@ impl EditorPlugin for UvWarpEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DATA,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -36,7 +39,7 @@ fn look() -> ComponentLook {
         |name, label| FieldLook::new(name, label).variants(&[("X", "X"), ("Y", "Y"), ("Z", "Z")]);
     let numbers = |name, label| FieldLook::new(name, label).decimals(3);
     let angle = FieldLook::new("angle", "Rotation").kind(FieldKind::Angle);
-    ComponentLook::new(COMPONENT, Icon::Texture)
+    ComponentLook::new(COMPONENT, Icon::ModifierUvWarp)
         .named("Move the UVs")
         .added_elsewhere()
         .field(FieldLook::new("map", "UV map"))

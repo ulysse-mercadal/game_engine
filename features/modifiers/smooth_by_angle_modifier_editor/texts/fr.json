@@ -1,4 +1,5 @@
 {
   "Angle": "Angle",
-  "Smooth by angle": "Lisser selon l'angle"
+  "Smooth by angle": "Lisser selon l'angle",
+  "Smooths how light goes over the mesh, except on sharp angles": "Lisse l'ombrage, sauf sur les angles vifs"
 }

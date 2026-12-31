@@ -4,16 +4,31 @@ use render_api::wgpu::{
     ShaderSource, TextureFormat,
 };
 use render_api::{
-    CreateContext, NodeDesc, NodeKind, OutputPort, PassContext, PrepareContext, RenderError,
-    RenderNode,
+    CreateContext, ExtractContext, Extractor, NodeDesc, NodeKind, OutputPort, PassContext,
+    PrepareContext, RenderError, RenderNode,
 };
 use scene_render_types::{
-    MESH_SHADER, MeshPass, MeshPipelines, SURFACE_SHADER, SceneMeshes, SceneView, closest_depth,
-    material_layout,
+    MESH_SHADER, MeshPass, MeshPipelines, OpaqueView, SURFACE_SHADER, SceneMeshes, SceneView,
+    closest_depth, material_layout,
 };
 use serde::Deserialize;
 
 const DEPTH: TextureFormat = TextureFormat::Depth32Float;
+
+/// Tells the passes whether the view draws transparent objects opaque.
+pub struct ExtractOpaque;
+
+impl Extractor for ExtractOpaque {
+    fn provides(&self) -> Definition {
+        Definition::resource::<OpaqueView>()
+    }
+
+    fn extract(&self, ctx: &mut ExtractContext) -> Result<(), RenderError> {
+        let opaque = ctx.settings.get::<OpaqueView>().copied();
+        ctx.inputs.insert(opaque.unwrap_or_default());
+        Ok(())
+    }
+}
 
 /// Creates a [`DepthNode`].
 pub struct DepthKind;
@@ -21,7 +36,8 @@ pub struct DepthKind;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
-    /// Whether what is behind transparent objects counts instead of them.
+    /// Whether what is behind transparent objects counts instead of them, unless the view draws them
+    /// [opaque](OpaqueView).
     #[serde(default)]
     sees_through: bool,
 }
@@ -53,6 +69,7 @@ impl RenderNode for DepthNode {
             scene: vec![
                 Definition::resource::<SceneView>(),
                 Definition::resource::<SceneMeshes>(),
+                Definition::resource::<OpaqueView>(),
             ],
             ..NodeDesc::default()
         }
@@ -90,6 +107,7 @@ impl RenderNode for DepthNode {
         let scene = context
             .scene::<SceneView>()
             .zip(context.scene::<SceneMeshes>());
+        let is_opaque = context.scene::<OpaqueView>().is_some_and(|it| it.0);
         let depth = context.depth("depth", Some(0.0));
         let mut pass = context.encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("overlay depth"),
@@ -101,7 +119,7 @@ impl RenderNode for DepthNode {
         };
         let view = view.group(context.device, layout);
         pass.set_bind_group(0, &view, &[]);
-        match self.sees_through {
+        match self.sees_through && !is_opaque {
             true => pipelines.draw_solid(&mut pass, meshes, context.counts),
             false => pipelines.draw_all(&mut pass, meshes, context.counts),
         }

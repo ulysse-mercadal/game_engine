@@ -132,7 +132,8 @@ impl Modifier for DataTransfer {
             true => other.placed(place),
             false => other.placed(Affine3A::IDENTITY),
         };
-        let links = Links::new(mesh, &other, self.matches, self.farthest);
+        let is_turned = self.uses_place && place.matrix3.determinant() < 0.0;
+        let links = Links::new(mesh, &other, self.matches, self.farthest, is_turned);
         Sources::new(self, mesh, &other, &links).copy()
     }
 }

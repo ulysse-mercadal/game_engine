@@ -189,7 +189,14 @@ pub fn pack_map(
     let ways: Vec<_> = (0..mesh.count(Domain::Face) as u32)
         .map(|face| way_of(mesh, uvs, face))
         .collect();
+    let mut is_chosen = vec![false; ways.len()];
+    for face in faces {
+        is_chosen[*face as usize] = true;
+    }
     let is_inside = |fold: &Fold| {
+        if !fold.faces.iter().all(|face| is_chosen[*face as usize]) {
+            return false;
+        }
         let [one, other] = fold.faces.map(|face| ways[face as usize]);
         is_same_fold(uvs, fold) && one.is_some() && one == other
     };

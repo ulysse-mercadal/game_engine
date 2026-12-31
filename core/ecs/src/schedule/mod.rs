@@ -47,6 +47,8 @@ pub struct Schedule {
     elapsed: Duration,
     /// Time simulated by the fixed phase.
     fixed_elapsed: Duration,
+    /// Whether time stood still during the last frame.
+    stood_still: bool,
     next_id: u64,
 }
 
@@ -150,6 +152,12 @@ impl Schedule {
         let steps = self.fixed.advance(delta);
         self.elapsed += delta;
         self.advance_events(world, steps, delta);
+        if self.stood_still && !delta.is_zero() {
+            for phase in Phase::ALL {
+                self.phases[phase as usize].skip_events(phase, world);
+            }
+        }
+        self.stood_still = delta.is_zero();
 
         for phase in Phase::ALL {
             match phase {

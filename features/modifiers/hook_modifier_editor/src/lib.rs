@@ -2,6 +2,7 @@
 
 mod add;
 mod bound;
+mod lesson;
 mod marks;
 
 use bound::BoundHook;
@@ -31,6 +32,7 @@ impl EditorPlugin for HookEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
         registrar.provide::<ModifierBindings>(Box::new(ModifierBinding::of::<BoundHook>()));
         registrar.provide::<ViewMarks>(Box::new(marks::HookMarks));
@@ -42,7 +44,7 @@ impl EditorPlugin for HookEditor {
 fn look() -> ComponentLook {
     let radius = FieldLook::new("radius", "Radius").unit("m").at_least(0.0);
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Magnet)
+    ComponentLook::new(COMPONENT, Icon::ModifierHook)
         .named("Hook")
         .added_elsewhere()
         .field(FieldLook::new("object", "Object"))

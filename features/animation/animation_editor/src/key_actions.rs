@@ -4,7 +4,7 @@ use crate::edit::{Edit, KeyChange, scale};
 use crate::menus::interpolations;
 use crate::session::{KeySet, Session};
 use crate::shown::factor_of;
-use animation_types::{Curve, Easing, Handle, HandleKind, Key, Target};
+use animation_types::{Curve, Easing, Handle, HandleKind, Key, Target, read};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use editor_api::ui_kit::{tr, tr_with};
@@ -357,6 +357,7 @@ impl Action for MoveHandle {
     }
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
+        let mut selected = ctx.session.get_or_default::<Session>().keys.clone();
         change(ctx, &self.keys, "Move a handle", |factor, curve, keys| {
             let offset = self.offset / vec2(1.0, factor);
             for index in keys {
@@ -364,7 +365,11 @@ impl Action for MoveHandle {
             }
             curve.update();
             keys.clone()
-        })
+        })?;
+        let session = ctx.session.get_or_default::<Session>();
+        selected.merge(&session.keys);
+        session.select(selected);
+        Ok(())
     }
 }
 
@@ -378,7 +383,7 @@ impl Action for MoveHandle {
 ///
 /// # Errors
 ///
-/// Fails if the object is not there anymore, or without this component.
+/// Fails if the object is not there anymore, or without this property.
 pub fn check_property(
     world: WorldView,
     object: Entity,
@@ -390,13 +395,28 @@ pub fn check_property(
     let is_there = world
         .components_of(object)
         .contains(&target.component.as_str());
-    match is_there {
-        true => Ok(()),
-        false => Err(ActionError::new(tr_with(
+    if !is_there {
+        return Err(ActionError::new(tr_with(
             "The object has no `{component}`",
             &[("component", &target.component)],
-        ))),
+        )));
     }
+    let mut found = None;
+    world.inspect(object, &target.component, |component| {
+        found = read(component, &target.property);
+    });
+    let count = found.map_or(0, |channels| channels.values.len());
+    if (target.channel as usize) < count {
+        return Ok(());
+    }
+    Err(ActionError::new(tr_with(
+        "There is no number {channel} in `{property}` of `{component}`",
+        &[
+            ("channel", &target.channel),
+            ("property", &target.property),
+            ("component", &target.component),
+        ],
+    )))
 }
 
 /// The keys to work on, that are all there. Those of locked curves are left out.
@@ -414,14 +434,16 @@ fn chosen(ctx: &ActionContext, given: &[CurveKeys]) -> Result<KeySet, ActionErro
             .iter()
             .try_for_each(|it| add_given(ctx, it, &mut keys))?,
     }
+    let edit = Edit::of_keys(ctx.world, &keys);
+    let curve = |object: Entity, target: &Target| edit.curves.get(&object)?.get(target);
+    keys.map(|object, target, keys| {
+        let count = curve(object, target).map_or(0, |curve| curve.keys.len());
+        keys.range(..count).copied().collect()
+    });
     if keys.is_empty() {
         return Err(ActionError::new(tr("No key is selected")));
     }
-    let edit = Edit::of_keys(ctx.world, &keys);
-    keys.retain(|object, target| {
-        let curve = edit.curves.get(&object).and_then(|it| it.get(target));
-        curve.is_some_and(|curve| !curve.is_locked)
-    });
+    keys.retain(|object, target| curve(object, target).is_some_and(|curve| !curve.is_locked));
     match keys.is_empty() {
         true => Err(ActionError::new(tr("These curves are locked"))),
         false => Ok(keys),
@@ -454,7 +476,8 @@ fn add_given(ctx: &ActionContext, given: &CurveKeys, keys: &mut KeySet) -> Resul
     Ok(())
 }
 
-/// Changes the keys of an action. They stay selected with the others.
+/// Changes the keys of an action. They stay selected with the others. A curve that loses all of
+/// them goes away.
 ///
 /// # Arguments
 ///
@@ -476,6 +499,13 @@ fn change(
         let factor = factor_of(world, looks, object, &curve.target);
         change(factor, curve, keys)
     });
+    for (object, target, _) in keys.iter() {
+        if let Some(curves) = edit.curves.get_mut(&object) {
+            curves
+                .0
+                .retain(|curve| curve.target != *target || !curve.keys.is_empty());
+        }
+    }
     let mut others = ctx.session.get_or_default::<Session>().keys.clone();
     others.retain(|object, target| keys.of(object, target).is_none());
     edit.keys.merge(&others);

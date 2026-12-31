@@ -1,12 +1,7 @@
 //! The operations of the plugin `uv`, in a menu of the workspace of modeling and of the panel.
 
-use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::{FieldKind, FieldLook};
-use modeling_editor_types::{OperationEntry, OperationLook, OperationMenu, menus};
-
-pub const MENU: OperationMenu = OperationMenu::new("uv.menu", "UV", 35)
-    .opened_with(&[KeyboardShortcut::new(Modifiers::NONE, Key::U)])
-    .inside(&menus::MESH_MORE);
+use modeling_editor_types::{OperationEntry, OperationLook, menus};
 
 /// How the settings of each operation are shown, and its lines in the menu.
 pub fn looks() -> Vec<OperationLook> {
@@ -15,7 +10,7 @@ pub fn looks() -> Vec<OperationLook> {
             .limits(0.0, 0.2)
             .decimals(3)
     };
-    let entry = |label| OperationEntry::new(label, &MENU);
+    let entry = |label| OperationEntry::new(label, &menus::UV);
     let methods = &[("Conformal", "Keep the angles"), ("Even", "Keep the sizes")];
     let axes = &[("X", "X"), ("Y", "Y"), ("Z", "Z")];
     let angle = FieldLook::new("angle", "Largest angle").kind(FieldKind::Angle);

@@ -106,7 +106,8 @@ impl ApplicationHandler for Player {
             event => {
                 let size = opened.window.inner_size();
                 let size = Vec2::new(size.width as f32, size.height as f32);
-                read(&event, size, &mut self.game.engine.input());
+                let scale = opened.window.scale_factor();
+                read(&event, size, scale, &mut self.game.engine.input());
             }
         }
     }
@@ -214,14 +215,16 @@ impl Opened {
 }
 
 /// Puts what happened in the input of a game. Keys that were already down when the
-/// window got the focus are not for the game.
+/// window got the focus are not for the game. The window counts how far the content scrolls to the right, which is to the
+/// left for the game.
 ///
 /// # Arguments
 ///
 /// * `event` - What happened.
 /// * `size` - The size of the window, in pixels.
+/// * `scale` - How many pixels there are for each point of the display.
 /// * `input` - The input of the game.
-fn read(event: &WindowEvent, size: Vec2, input: &mut Input) {
+fn read(event: &WindowEvent, size: Vec2, scale: f64, input: &mut Input) {
     match event {
         WindowEvent::Focused(false) => input.release_all(),
         WindowEvent::KeyboardInput {
@@ -258,9 +261,10 @@ fn read(event: &WindowEvent, size: Vec2, input: &mut Input) {
         }
         WindowEvent::MouseWheel { delta, .. } => {
             input.mouse.scroll += match delta {
-                MouseScrollDelta::LineDelta(x, y) => Vec2::new(*x, *y),
+                MouseScrollDelta::LineDelta(x, y) => Vec2::new(-x, *y),
                 MouseScrollDelta::PixelDelta(delta) => {
-                    Vec2::new(delta.x as f32, delta.y as f32) / Mouse::LINE
+                    let points = delta.to_logical::<f32>(scale);
+                    Vec2::new(-points.x, points.y) / Mouse::LINE
                 }
             };
         }
@@ -271,6 +275,7 @@ fn read(event: &WindowEvent, size: Vec2, input: &mut Input) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use winit::event::TouchPhase;
 
     #[test]
     fn the_mouse_has_no_place_outside_the_window() {
@@ -280,11 +285,41 @@ mod tests {
                 device_id: DeviceId::dummy(),
                 position: PhysicalPosition::new(x, y),
             };
-            read(&event, Vec2::new(200.0, 100.0), &mut input);
+            read(&event, Vec2::new(200.0, 100.0), 1.0, &mut input);
             input.mouse.position
         };
         assert_eq!(place(50.0, 50.0), Some(Vec2::new(0.25, 0.5)));
         assert_eq!(place(-1.0, 50.0), None);
         assert_eq!(place(50.0, 101.0), None);
+    }
+
+    /// What the game reads when the wheel or the fingers move, on a screen where everything is twice as large.
+    ///
+    /// # Arguments
+    ///
+    /// * `delta` - How far they move.
+    fn scrolled(delta: MouseScrollDelta) -> Vec2 {
+        let mut input = Input::default();
+        let event = WindowEvent::MouseWheel {
+            device_id: DeviceId::dummy(),
+            delta,
+            phase: TouchPhase::Moved,
+        };
+        read(&event, Vec2::new(200.0, 100.0), 2.0, &mut input);
+        input.mouse.scroll
+    }
+
+    /// The system counts how far the content moves to the right.
+    #[test]
+    fn a_scroll_to_the_right_is_positive() {
+        let lines = scrolled(MouseScrollDelta::LineDelta(-1.0, 1.0));
+        assert_eq!(lines, Vec2::ONE);
+    }
+
+    #[test]
+    fn a_large_display_does_not_scroll_faster() {
+        let line = f64::from(Mouse::LINE) * 2.0;
+        let pixels = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, line));
+        assert_eq!(scrolled(pixels).y, 1.0);
     }
 }

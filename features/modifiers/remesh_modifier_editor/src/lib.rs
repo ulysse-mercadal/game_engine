@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Remesh".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
@@ -26,6 +28,7 @@ impl EditorPlugin for RemeshEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -41,13 +44,13 @@ fn look() -> ComponentLook {
     let size = FieldLook::new("size", "Size").unit("m").at_least(0.001);
     let angle = FieldLook::new("flattens", "Merge flat faces").kind(FieldKind::Angle);
     let angle = angle.limits(0.0, 90.0).unit("°").decimals(1);
-    ComponentLook::new(COMPONENT, Icon::Grid)
+    ComponentLook::new(COMPONENT, Icon::ModifierRemesh)
         .named("Remesh")
         .added_elsewhere()
         .field(FieldLook::new("shape", "Shape").variants(shapes))
         .field(size.decimals(3))
         .field(part("sharpness", "Sharpness of the corners"))
-        .field(angle.starts_at(0.02).absent("Never"))
+        .field(angle.starts_at(1.0).absent("Never"))
         .field(
             part("smallest_part", "Smallest part")
                 .starts_at(0.1)

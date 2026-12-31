@@ -113,7 +113,9 @@ impl Batch {
 
         world.clear_events();
         for id in &ids {
-            plugins.take_footprint(id).remove_from_world(id, world);
+            let footprint = plugins.take_footprint(id);
+            footprint.remove_from_world(id, world);
+            footprint.discard();
         }
         world.commit_components(components);
         let mut failures = Vec::new();

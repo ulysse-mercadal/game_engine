@@ -1,4 +1,4 @@
-use crate::{AttributeValue, Domain, EditMeshError, Values, names};
+use crate::{AttributeValue, Domain, EditMeshError, Mix, Values, names};
 use glam::Vec3;
 use std::sync::Arc;
 
@@ -144,6 +144,40 @@ impl Relief {
         self.levels = flat.levels;
     }
 
+    /// The same details with flat levels after the others. What is painted goes to the last one.
+    ///
+    /// # Arguments
+    ///
+    /// * `levels` - How many levels there are then, at least as many as now.
+    /// * `corners` - How many corners the mesh has.
+    fn deepened(&self, levels: u32, corners: usize) -> Self {
+        let mut deep = self.clone();
+        deep.set_level_count(levels, corners);
+        let painted = self.painted.iter();
+        let painted = painted.map(|it| it.stretched([self.level_count(), levels]));
+        deep.painted = painted.collect();
+        deep
+    }
+
+    /// Paints the last level with the values of the first one, if nothing has this name yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - Vertices for the points, or faces for what is between them.
+    /// * `name` - The name of the values.
+    /// * `values` - One for each point, or for each face, of the first level.
+    pub(crate) fn paint_missing(&mut self, domain: Domain, name: &str, values: Values) {
+        let painted = Painted {
+            name: name.to_owned(),
+            domain,
+            values: Arc::new(values),
+        };
+        if !self.painted.iter().any(|it| it.is_like(&painted)) {
+            let painted = painted.stretched([1, self.level_count()]);
+            self.painted.push(painted);
+        }
+    }
+
     /// What was painted on the last level with a name, one corner after the other. `None` if there is nothing.
     ///
     /// # Arguments
@@ -257,9 +291,8 @@ impl Relief {
             return None;
         }
         let [first, second] = meshes.map(|(relief, corners)| {
-            let mut relief = relief.cloned().unwrap_or_default();
-            relief.set_level_count(levels, corners);
-            (relief, corners)
+            let deep = relief.map(|relief| relief.deepened(levels, corners));
+            (deep.unwrap_or_else(|| Self::flat(corners, levels)), corners)
         });
         let mut joined = first.0;
         for (offsets, others) in joined.levels.iter_mut().zip(&second.0.levels) {
@@ -370,6 +403,75 @@ impl Painted {
     fn is_like(&self, other: &Self) -> bool {
         self.domain == other.domain && self.name == other.name
     }
+
+    /// The same on a finer level. The points between the others get what is between their values, and the small faces get the
+    /// value of the one that they are in.
+    ///
+    /// # Arguments
+    ///
+    /// * `levels` - The level now, then the finer one.
+    fn stretched(&self, levels: [u32; 2]) -> Self {
+        if levels[0] == levels[1] {
+            return self.clone();
+        }
+        let sides = levels.map(Relief::side);
+        let values = match self.domain {
+            Domain::Face => {
+                let sides = sides.map(|side| side - 1);
+                self.values.picked(&finer_cells(self.values.len(), sides))
+            }
+            _ => self.values.mixed(&finer_points(self.values.len(), sides)),
+        };
+        Self {
+            values: Arc::new(values),
+            ..self.clone()
+        }
+    }
+}
+
+/// The small face that each one of finer squares is in.
+///
+/// # Arguments
+///
+/// * `count` - How many there are in all the squares.
+/// * `sides` - How many there are along a side now, then in the finer squares.
+fn finer_cells(count: usize, sides: [usize; 2]) -> Vec<Option<usize>> {
+    let [side, fine_side] = sides;
+    let steps = fine_side / side;
+    let squares = (0..count).step_by(side * side).flat_map(|first| {
+        (0..fine_side * fine_side).map(move |index| {
+            let (row, column) = (index / fine_side, index % fine_side);
+            Some(first + row / steps * side + column / steps)
+        })
+    });
+    squares.collect()
+}
+
+/// The points that each one of finer squares is between.
+///
+/// # Arguments
+///
+/// * `count` - How many there are in all the squares.
+/// * `sides` - How many there are along a side now, then in the finer squares.
+fn finer_points(count: usize, sides: [usize; 2]) -> Vec<Mix> {
+    let [side, fine_side] = sides;
+    let steps = (fine_side - 1) / (side - 1);
+    let around = |index: usize| {
+        let part = (index % steps) as f32 / steps as f32;
+        let ends = [(index / steps, 1.0 - part), (index / steps + 1, part)];
+        ends.into_iter().filter(|(_, part)| *part > 0.0)
+    };
+    let squares = (0..count).step_by(side * side).flat_map(|first| {
+        (0..fine_side * fine_side).map(move |index| {
+            let rows = around(index / fine_side);
+            let parts = rows.flat_map(|(row, down)| {
+                let columns = around(index % fine_side);
+                columns.map(move |(column, right)| (first + row * side + column, down * right))
+            });
+            Mix::weighted(parts.map(|(point, part)| (point as u32, part)))
+        })
+    });
+    squares.collect()
 }
 
 /// Where each value of some squares comes from. `None` for those of flat squares.

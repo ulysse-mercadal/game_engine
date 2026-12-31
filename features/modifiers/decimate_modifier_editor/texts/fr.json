@@ -5,6 +5,7 @@
   "Method": "Méthode",
   "Only triangles": "Seulement des triangles",
   "Remove edges": "Supprimer des arêtes",
+  "Removes faces and keeps the shape": "Enlève des faces en gardant la forme",
   "Triangles that stay": "Triangles qui restent",
   "the mesh needs more than three faces": "le maillage doit avoir plus de trois faces"
 }

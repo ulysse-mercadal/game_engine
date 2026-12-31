@@ -3,7 +3,7 @@
 use super::field::{Field, part};
 use super::structure::{edit_named, named_parts};
 use super::types::{is_handle, is_list, is_vector, path};
-use super::{Edit, control, edit_field, edit_line, edit_object, note};
+use super::{Change, Edit, control, edit_field, edit_line, edit_object, note};
 use crate::first_value::{first_value, first_variant};
 use crate::numbers;
 use bevy_reflect::enums::{EnumInfo, VariantInfo};
@@ -14,6 +14,9 @@ use engine_api::ecs::Value;
 
 /// An option is saved as its content, or as nothing. A box tells whether there is
 /// something.
+///
+/// If only some objects have something, or not the same, the box gives something to those that have
+/// nothing.
 ///
 /// An enum inside an option has a line of its own below, with the list of its variants.
 ///
@@ -47,9 +50,18 @@ pub(super) fn edit_option(
         let is_some = !value.is_null();
         let can_change = is_some || first.is_some();
         let toggle = ui.add_enabled_ui(can_change, |ui| {
-            let shown = (field.mixed != &Value::Bool(true)).then_some(is_some);
+            let shown = (!field.is_unlike()).then_some(is_some);
             check_box(ui, field.label, shown)
         });
+        if toggle.inner && field.is_unlike() {
+            if let Some(first) = first.filter(|_| !is_some) {
+                *value = first;
+            }
+            return Some(Edit {
+                change: Change::Filled,
+                ..Edit::default()
+            });
+        }
         if toggle.inner {
             *value = first.filter(|_| !is_some).unwrap_or(Value::Null);
             return Some(Edit::default());

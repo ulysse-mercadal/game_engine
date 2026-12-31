@@ -115,6 +115,53 @@ fn a_variant_with_fields_can_be_chosen() {
     no_message(&window);
 }
 
+/// The new item is an object of the scene, that the user can then change.
+#[test]
+fn an_object_is_added_to_a_list() {
+    let (mut window, [object]) = open_with_lists([&[]]);
+    click(&mut window, "Ajouter à Links");
+    let links = lists(&window, object).links;
+    assert_eq!(links.len(), 1);
+    assert!(window.state().world().has::<Name>(links[0]));
+    choose_in(&mut window, "0", "Lamp");
+    let lamp = find(window.state().world(), "Lamp");
+    assert_eq!(lists(&window, object).links, [lamp]);
+    no_message(&window);
+}
+
+/// Only the lights that have no temperature get one. Once they all have the same, the box turns
+/// them all off.
+#[test]
+fn a_mixed_option_is_turned_on_for_every_object() {
+    let mut window = open();
+    let mut open_group = true;
+    for (before, after) in [
+        ([Some(3000.0), Some(6500.0)], [Some(3000.0), Some(6500.0)]),
+        ([None, Some(3000.0)], [Some(3000.0); 2]),
+        ([Some(3000.0), None], [Some(3000.0), Some(6500.0)]),
+        ([Some(3000.0); 2], [None; 2]),
+    ] {
+        let world = window.state_mut().world_mut();
+        let lamps = before.map(|temperature| {
+            let light = PointLight {
+                temperature,
+                ..PointLight::default()
+            };
+            world.spawn((Transform::default(), light)).unwrap()
+        });
+        window.run_steps(2);
+        window.state_mut().selection().select_all(lamps);
+        window.run_steps(3);
+        if std::mem::take(&mut open_group) {
+            click(&mut window, "Source");
+        }
+        click_box(&mut window, "Température");
+        let found = lamps.map(|lamp| light_of(&window, lamp).temperature);
+        assert_eq!(found, after, "{before:?}");
+    }
+    no_message(&window);
+}
+
 #[test]
 fn a_linked_scale_keeps_its_proportions() {
     let mut window = open();

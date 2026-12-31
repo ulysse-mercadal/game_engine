@@ -94,7 +94,7 @@ impl Choice {
     }
 
     /// Whether it makes sense while the user writes.
-    fn is_about_files(&self) -> bool {
+    pub(crate) fn is_about_files(&self) -> bool {
         matches!(
             self,
             Self::NewScene | Self::OpenScene | Self::SaveScene | Self::SaveSceneAs
@@ -124,6 +124,8 @@ pub const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key
 const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const REDO_ON_WINDOWS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+/// Elsewhere, the system has its own way to close a window.
+const QUIT_ON_MACOS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
 
 impl Item {
     /// An item that does something.
@@ -240,8 +242,11 @@ impl Editor {
             ],
         );
         menu.lines.push(Line::Separator);
-        menu.lines
-            .push(Line::Item(Item::new(tr("Quit"), Choice::Quit)));
+        let quit = Item {
+            shortcut: cfg!(target_os = "macos").then_some(QUIT_ON_MACOS),
+            ..Item::new(tr("Quit"), Choice::Quit)
+        };
+        menu.lines.push(Line::Item(quit));
         menu
     }
 
@@ -381,23 +386,38 @@ impl Editor {
 
     /// For a menu that is not drawn by egui, and takes the shortcuts for itself.
     ///
-    /// If a text is being written, the shortcut is for it.
+    /// The keys that a text or a panel waits for are given back to the window, except those to
+    /// quit.
     ///
     /// # Arguments
     ///
     /// * `ctx` - The window.
     /// * `item` - The item.
-    #[cfg_attr(not(target_os = "macos"), expect(dead_code))]
+    #[cfg_attr(not(any(test, target_os = "macos")), expect(dead_code))]
     pub(crate) fn choose_from_system(&mut self, ctx: &Context, item: Item) {
-        let is_taken = self.dialog.is_some() || self.is_in_gesture(ctx);
-        if is_taken && item.choice != Choice::Quit {
-            return;
+        let is_writing = ctx.text_edit_focused();
+        if item.choice == Choice::Quit {
+            return match is_writing {
+                true => self.choose_after_text(ctx, item.choice),
+                false => self.choose(ctx, item.choice),
+            };
         }
-        let shortcut = item.shortcut.filter(|_| ctx.text_edit_focused());
-        match shortcut {
-            Some(shortcut) => ctx.input_mut(|input| input.events.push(press(shortcut))),
-            None => self.choose(ctx, item.choice),
+        let is_for_window = |it: &KeyboardShortcut| is_writing || self.is_for_panel(ctx, it);
+        if let Some(shortcut) = item.shortcut.filter(is_for_window) {
+            ctx.input_mut(|input| input.events.push(press(shortcut)));
+        } else if self.dialog.is_none() && !self.is_in_gesture(ctx) {
+            self.choose(ctx, item.choice);
         }
+    }
+
+    /// Whether a panel holds a shortcut, or takes it since it is under the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `shortcut` - The shortcut.
+    fn is_for_panel(&self, ctx: &Context, shortcut: &KeyboardShortcut) -> bool {
+        self.held_shortcuts.has(shortcut) || self.panels.shortcuts(ctx).contains(shortcut)
     }
 
     /// Whether the user is in the middle of a change, such as moving an object: it cannot be undone,
@@ -530,5 +550,84 @@ fn press(shortcut: KeyboardShortcut) -> Event {
         pressed: true,
         repeat: false,
         modifiers: shortcut.modifiers,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_api::HeldShortcuts;
+    use editor_api::egui::RawInput;
+
+    const TURN_INSIDE: KeyboardShortcut =
+        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::N);
+
+    /// A window where a text is being written.
+    fn writing() -> Context {
+        let ctx = Context::default();
+        let mut text = String::new();
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            ui.text_edit_singleline(&mut text).request_focus();
+        });
+        output.textures_delta.clear();
+        assert!(ctx.text_edit_focused());
+        ctx
+    }
+
+    /// Whether the window gets the press of a shortcut.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The window.
+    /// * `shortcut` - The shortcut.
+    fn is_sent(ctx: &Context, shortcut: KeyboardShortcut) -> bool {
+        ctx.input(|input| input.events.contains(&press(shortcut)))
+    }
+
+    #[test]
+    fn a_shortcut_of_the_system_menu_is_left_to_the_panel_that_holds_it() {
+        let mut editor = Editor::default();
+        let item = Item::new("New object", Choice::ShowShortcuts).shortcut(TURN_INSIDE);
+        let ctx = Context::default();
+        editor.held_shortcuts = HeldShortcuts::These(vec![TURN_INSIDE]);
+        editor.choose_from_system(&ctx, item.clone());
+        assert_eq!(editor.dialog, None, "the menu took the key of the panel");
+        assert!(is_sent(&ctx, TURN_INSIDE));
+
+        let ctx = Context::default();
+        editor.held_shortcuts = HeldShortcuts::default();
+        editor.choose_from_system(&ctx, item);
+        assert_eq!(editor.dialog, Some(crate::dialogs::Dialog::Shortcuts));
+        assert!(!is_sent(&ctx, TURN_INSIDE));
+    }
+
+    #[test]
+    fn a_shortcut_of_the_system_menu_is_for_the_text_of_a_dialog() {
+        let ctx = writing();
+        let mut editor = Editor::default();
+        let item = Item::new("Undo", Choice::Undo).shortcut(UNDO);
+        editor.dialog = Some(crate::dialogs::Dialog::Shortcuts);
+        editor.choose_from_system(&ctx, item);
+        assert!(is_sent(&ctx, UNDO), "the text does not get the key");
+    }
+
+    #[test]
+    fn the_system_menu_quits_while_a_text_is_written() {
+        let ctx = writing();
+        let quit = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
+        let mut editor = Editor::default();
+        editor.choose_from_system(&ctx, Item::new("Quit", Choice::Quit).shortcut(quit));
+        assert_eq!(editor.waiting, Some(Choice::Quit), "the choice is lost");
+        assert!(!is_sent(&ctx, quit));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_program_quits_with_the_keyboard_on_macos() {
+        let lines = Editor::default().file_menu().lines;
+        let mut items = lines.into_iter().filter_map(Line::item);
+        let quit = items.find(|item| item.choice == Choice::Quit);
+        let shortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
+        assert_eq!(quit.and_then(|item| item.shortcut), Some(shortcut));
     }
 }

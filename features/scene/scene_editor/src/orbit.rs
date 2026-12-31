@@ -1,6 +1,6 @@
 use editor_api::ui_kit::tr;
 use editor_api::{Lens, Viewpoint};
-use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3};
+use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3, Vec3Swizzles};
 use std::f32::consts::FRAC_PI_2;
 
 /// An eye that turns around a point.
@@ -47,6 +47,8 @@ impl Side {
 const FIELD_OF_VIEW: f32 = 0.8;
 const MIN_DISTANCE: f32 = 0.01;
 const MAX_DISTANCE: f32 = 1e5;
+/// How far ahead along the ground an eye looks at least, out of 1, for that to tell where it is turned.
+const LEAST_AHEAD: f32 = 1e-3;
 /// How far a plan sees on both sides of its target, at least.
 const PLAN_REACH: f32 = 1000.0;
 
@@ -118,7 +120,8 @@ impl Orbit {
         self.is_orthographic = true;
     }
 
-    /// Goes where another eye is, to turn from there. It stays level.
+    /// Goes where another eye is, to turn from there. It stays level. One that looks straight up or
+    /// down is turned as its right side is.
     ///
     /// # Arguments
     ///
@@ -129,7 +132,13 @@ impl Orbit {
         if ahead == Vec3::ZERO || !position.is_finite() {
             return;
         }
-        self.yaw = (-ahead.x).atan2(-ahead.z);
+        self.yaw = match ahead.xz().length() > LEAST_AHEAD {
+            true => (-ahead.x).atan2(-ahead.z),
+            false => {
+                let right = eye.place.transform_vector3(Vec3::X);
+                (-right.z).atan2(right.x)
+            }
+        };
         self.pitch = (-ahead.y).clamp(-1.0, 1.0).asin();
         self.is_orthographic = false;
         self.target = position + ahead * self.distance;
@@ -224,6 +233,28 @@ mod tests {
         orbit.start_from(&other);
         assert!(orbit.viewpoint().place.abs_diff_eq(other.place, 1e-4));
         assert!(!orbit.is_orthographic);
+    }
+
+    /// Where it looks does not tell how it is turned then.
+    #[test]
+    fn it_keeps_the_heading_of_an_eye_that_looks_straight_down_or_up() {
+        for yaw in [0.0, 1.0, FRAC_PI_2, -2.0] {
+            for pitch in [-FRAC_PI_2, FRAC_PI_2] {
+                let rotation = Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0);
+                let eye = Viewpoint {
+                    place: Affine3A::from_rotation_translation(rotation, Vec3::Y),
+                    ..Orbit::default().viewpoint()
+                };
+                let mut orbit = Orbit::default();
+                orbit.start_from(&eye);
+                let place = orbit.viewpoint().place;
+                let [right, expected] = [place, eye.place].map(|it| it.transform_vector3(Vec3::X));
+                assert!(
+                    right.distance(expected) < 1e-3,
+                    "{yaw}: {right}, not {expected}"
+                );
+            }
+        }
     }
 
     #[test]

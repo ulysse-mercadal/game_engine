@@ -1,10 +1,12 @@
 use crate::common::{region_border, selected, selected_faces, with_selection};
+use crate::loops::chain::chains;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
 use engine_api::ecs::Component;
 use glam::Vec3;
 use mesh_tools_types::{Selection, groups};
 use modeling_types::{Gesture, Operation, OperationError};
+use std::collections::HashSet;
 
 /// Pulls what is selected out of the mesh, and fills the space behind it. Edges become faces,
 /// and vertices alone become edges.
@@ -204,8 +206,8 @@ fn pull_out(mesh: &EditMesh, selection: &Selection, offset: Vec3, keeps_faces: b
 }
 
 /// Pulls the edges and the vertices that are selected without a face. An edge leaves a
-/// face behind it, turned like the first one that already uses the edge, and a vertex
-/// leaves an edge.
+/// face behind it, turned like the first one that already uses the edge, or like those of the
+/// edges before it in the same line. A vertex leaves an edge.
 ///
 /// # Arguments
 ///
@@ -222,6 +224,7 @@ fn pull_edges(
     new: &[Option<u32>],
 ) {
     let mesh = builder.source();
+    let along_lines = along_wires(mesh, topology, selection);
     for edge in selection.elements(Domain::Edge) {
         let mut faces = topology.edge_faces(edge);
         if faces.any(|face| selection.faces[face as usize]) {
@@ -230,7 +233,12 @@ fn pull_edges(
         let ends = match topology.edge_corners(edge) {
             [corner, ..] => [topology.next(*corner), *corner]
                 .map(|corner| (mesh.corner_vertex(corner), Some(corner))),
-            [] => mesh.edges()[edge as usize].map(|end| (end, None)),
+            [] => {
+                let [a, b] = mesh.edges()[edge as usize];
+                let is_turned = along_lines.contains(&[b, a]);
+                let ends = if is_turned { [b, a] } else { [a, b] };
+                ends.map(|end| (end, None))
+            }
         };
         let face = topology
             .edge_faces(edge)
@@ -246,6 +254,26 @@ fn pull_edges(
             builder.edge([old, new], Mix::nothing());
         }
     }
+}
+
+/// The ends of the selected edges that have no face. Those of the same line all go the same way along it.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `selection` - What is selected.
+fn along_wires(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> HashSet<[u32; 2]> {
+    let is_wire =
+        |edge: u32| selection.edges[edge as usize] && topology.edge_corners(edge).is_empty();
+    let mut along = HashSet::new();
+    for line in chains(mesh, topology, is_wire) {
+        along.extend(line.vertices.windows(2).map(|ends| [ends[0], ends[1]]));
+        if let ([first, .., last], true) = (&line.vertices[..], line.is_closed) {
+            along.insert([*last, *first]);
+        }
+    }
+    along
 }
 
 /// Adds a face from the old place of an edge to the new one. Nothing is added if one of

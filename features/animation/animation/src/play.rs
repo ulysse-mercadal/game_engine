@@ -46,15 +46,35 @@ pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
                 return None;
             }
             let frame = timeline.frame_at(&it);
-            it.seconds += delta * it.speed;
-            let length = timeline.length() / timeline.frames_per_second;
-            if it.repeats && length.is_finite() && length > 0.0 {
-                it.seconds = it.seconds.rem_euclid(length);
-            }
+            advance(&timeline, &mut it, delta);
             Some((entity, curves, frame))
         });
         show(ctx, entities);
     })
+}
+
+/// Makes the time of a playback go by. What does not repeat stops at the first or the last frame,
+/// so that it leaves it at once if its speed changes direction.
+///
+/// # Arguments
+///
+/// * `timeline` - The frames of the scene.
+/// * `playback` - The playback, whose frame was already shown.
+/// * `delta` - The time that went by, in seconds.
+fn advance(timeline: &Timeline, playback: &mut Playback, delta: f32) {
+    let length = timeline.length() / timeline.frames_per_second;
+    let has_length = length.is_finite() && length > 0.0;
+    if has_length && playback.starts_from_the_end() {
+        playback.seconds = timeline.last_moment();
+    }
+    playback.is_started = true;
+    playback.seconds += delta * playback.speed;
+    if has_length {
+        playback.seconds = match playback.repeats {
+            true => playback.seconds.rem_euclid(length),
+            false => playback.seconds.clamp(0.0, timeline.last_moment()),
+        };
+    }
 }
 
 /// Writes what the curves say. Any component can be written, so this waits for the other
@@ -98,6 +118,7 @@ fn show<'a>(
                 });
             }
         }
+        angles.retain(|entity| world.is_alive(entity));
         if let Some(mut kept) = world.resource_mut::<Angles>() {
             *kept = angles;
         }

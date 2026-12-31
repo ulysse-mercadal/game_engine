@@ -179,3 +179,19 @@ fn elements_with_the_same_number_need_as_many() {
     let same = nothing.apply(&grid(3), &Places::default());
     assert_eq!(same.unwrap(), grid(3));
 }
+
+#[test]
+fn corners_with_the_same_number_match_in_a_mirror() {
+    let transfer = DataTransfer {
+        matches: Match::Number,
+        uvs: true,
+        ..DataTransfer::default()
+    };
+    let mirror = Affine3A::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    let result = copied(&transfer, &painted(), painted(), mirror).unwrap();
+    let uvs = |mesh: &EditMesh| {
+        let uvs = mesh.values::<Vec2>(Domain::Corner, names::UV);
+        uvs.unwrap().to_vec()
+    };
+    assert_eq!(uvs(&result), uvs(&painted()));
+}

@@ -9,28 +9,30 @@ use crate::edit_mode::{self, click, edit, first_possible, start};
 use crate::handle::start_asked;
 use crate::held_tool::{Tool, use_tools};
 use crate::hint::{show_motion, show_target};
+use crate::in_edit;
 use crate::keys::{self, is_pressed};
-use crate::lists::Asked;
 use crate::magnet::stops;
 use crate::mesh_actions::SetMode;
 use crate::next_motion::{self, start_next};
 use crate::object_drag::Kind;
-use crate::object_mode::{self, ObjectAction, change_objects, run_on_objects};
+use crate::object_entries::ObjectAction;
+use crate::object_mode::{self, change_objects, run_on_objects};
 use crate::objects;
 use crate::operation_handles::show_pulled;
 use crate::pick::Picker;
 use crate::readout;
+use crate::search::SEARCH;
 use crate::state::Modeling;
 use editor_api::egui::{
     Area, Id, Key, KeyboardShortcut, Modifiers, Order, PointerButton, Sense, Ui,
 };
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, WorldView};
-use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
+use engine_api::{Command, ResourceMap};
 use modeling_editor_types::menus::ADD;
 use modeling_editor_types::{MODELING, StartMotion, ToolStep, WorkOn};
-use modeling_types::{EditedMesh, MeshInEdit};
+use modeling_types::EditedMesh;
 use scene_editor_types::{ToolContext, ToolKey, ToolSettings, ToolView, ViewTool};
 use scene_render_types::Highlight;
 
@@ -80,8 +82,11 @@ impl ViewTool for ModelingTool {
                 label,
             }));
         };
-        add(&[TOGGLE], "Edit the mesh");
+        if is_editing {
+            add(&[TOGGLE], "Edit the mesh");
+        }
         add(ADD.shortcuts, ADD.label);
+        add(&[SEARCH], "Search");
         for tool in Tool::all(ctx.world, ctx.extensions, work_on) {
             add(&tool.look.shortcuts, tool.look.label);
         }
@@ -137,9 +142,19 @@ impl ViewTool for ModelingTool {
         }
         let edited = state.edited(ctx.world, ctx.selection.main());
         analysis::follow(ui, ctx, edited.as_ref());
-        show_as_edited(ctx, edited.map(|edited| edited.path));
+        let path = edited.map(|edited| edited.path);
+        if let Some(change) = in_edit::change(ctx.world, path) {
+            ctx.commands.preview(change);
+        }
+        if let Some(drag) = &state.drag {
+            drag.show(ctx);
+        }
         ctx.session.insert(state);
         is_taken
+    }
+
+    fn leave(&self, world: WorldView) -> Vec<Box<dyn Command>> {
+        in_edit::take_back(world)
     }
 }
 
@@ -154,20 +169,6 @@ fn shield(ui: &Ui) {
     area.fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.allocate_rect(window, Sense::click_and_drag());
     });
-}
-
-/// Tells the engine which mesh is edited, to not draw what the user hid.
-///
-/// # Arguments
-///
-/// * `ctx` - What the tool can read and change.
-/// * `path` - The file of the mesh. `None` if the user changes none.
-fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
-    let new = MeshInEdit(path);
-    let known = ctx.world.resource::<MeshInEdit>();
-    if known.is_some_and(|known| *known != new) {
-        ctx.commands.preview(new);
-    }
 }
 
 /// Does what the user asks for in this frame. Returns whether the mouse is for the
@@ -218,7 +219,8 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         ui.request_repaint();
         return true;
     }
-    if let Some(main) = main.filter(|_| is_over && is_pressed(ui, &[TOGGLE])) {
+    let leaves = edited.is_some() && is_over && is_pressed(ui, &[TOGGLE]);
+    if let Some(main) = main.filter(|_| leaves) {
         toggle_editing(state, ctx.world, ctx.commands, main);
     }
     if ctx.view.contains_pointer() && is_pressed(ui, &[TOGGLE]) {
@@ -226,8 +228,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     }
     match state.edited(ctx.world, main) {
         Some(edited) => {
-            let chosen = asked.and_then(Asked::line);
-            edit(ui, ctx, state, &edited, is_over, chosen);
+            edit(ui, ctx, state, &edited, is_over, asked);
             true
         }
         None => {
@@ -279,7 +280,7 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     let again = again.filter(|drag| is_pressed(ui, drag.again()));
     let again = again.and_then(|drag| first_possible(ctx, drag.next()));
     if let Some((drag, choice)) = again.and_then(|choice| Some((state.drag.take()?, choice))) {
-        let edited = drag.give_up(ctx);
+        let edited = drag.give_up();
         start(ui, ctx, state, &edited, choice);
     } else if let Some(drag) = state.drag.take() {
         let (motion, label) = (drag.motion(), drag.label());

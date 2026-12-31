@@ -44,17 +44,14 @@ impl Operation for Bridge {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let selection = selected(mesh)?;
         let topology = Topology::new(mesh);
-        let mut open = mesh.clone();
-        if selection.faces.contains(&true) {
-            open = mesh_tools_types::keep_faces(mesh, |face| !selection.faces[face as usize]);
-        }
-        let (mesh, topology, selection) = match selection.faces.contains(&true) {
-            true => {
-                let selection = Selection::of(&open);
-                let topology = Topology::new(&open);
-                (&open, topology, selection)
+        let has_faces = selection.faces.contains(&true);
+        let opened = has_faces.then(|| Opened::new(mesh, &topology, &selection.faces));
+        let (mesh, topology, selection) = match &opened {
+            Some(opened) => {
+                let mesh = &opened.mesh;
+                (mesh, Topology::new(mesh), Selection::of(mesh))
             }
-            false => (mesh, topology, selection),
+            None => (mesh, topology, selection),
         };
         let lines = Lines::of(mesh, &topology, &selection);
         let lines = lines.ok_or_else(|| OperationError::new("select two lines of edges"))?;
@@ -68,7 +65,11 @@ impl Operation for Bridge {
             false => self.along(mesh, &first, second),
         };
         let votes = [&first, &second].map(|line| with_its_faces(mesh, &topology, line));
-        if votes[0] == 0 && votes[1] < 0 {
+        let is_turned = match opened.as_ref().filter(|_| votes == [0, 0]) {
+            Some(opened) => opened.is_turned(&first, &second),
+            None => votes[0] == 0 && votes[1] < 0,
+        };
+        if is_turned {
             first.reverse();
             second.reverse();
         }
@@ -237,6 +238,84 @@ impl Bridge {
             true => reversed,
             false => second.to_vec(),
         }
+    }
+}
+
+/// A mesh whose selected faces are gone. The edges and the vertices around them stay, even without any other face.
+struct Opened {
+    mesh: EditMesh,
+    /// The ends of the sides of the faces that are gone, in the order that they had there.
+    sides: HashSet<[u32; 2]>,
+}
+
+impl Opened {
+    /// Takes faces away.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `topology` - The topology of `mesh`.
+    /// * `faces` - Whether each face goes.
+    fn new(mesh: &EditMesh, topology: &Topology, faces: &[bool]) -> Self {
+        let is_inside = |edge: u32| {
+            let mut around = topology.edge_faces(edge);
+            topology.edge_corners(edge).len() > 1 && around.all(|face| faces[face as usize])
+        };
+        let mut builder = MeshBuilder::new(mesh);
+        let vertices = (0..mesh.count(Domain::Vertex) as u32).map(|vertex| {
+            let edges = topology.vertex_edges(vertex);
+            let is_gone = !edges.is_empty() && edges.iter().all(|edge| is_inside(*edge));
+            (!is_gone).then(|| builder.copy_vertex(vertex))
+        });
+        let vertices: Vec<_> = vertices.collect();
+        let place = |vertex: u32| vertices[vertex as usize].expect("an edge that stays has it");
+        for (edge, ends) in (0..).zip(mesh.edges()) {
+            if !is_inside(edge) {
+                builder.edge(ends.map(place), Mix::copy(edge));
+            }
+        }
+        let mut sides = HashSet::new();
+        for (index, face) in (0..).zip(mesh.faces()) {
+            if !faces[index as usize] {
+                builder.copy_face(index, place);
+                continue;
+            }
+            let corners = face.indices().zip(face.edges());
+            let around = corners.filter(|(_, edge)| !is_inside(*edge));
+            sides.extend(around.map(|(corner, _)| {
+                [corner, topology.next(corner)].map(|it| place(mesh.corner_vertex(it)))
+            }));
+        }
+        Self {
+            mesh: builder.finish(),
+            sides,
+        }
+    }
+
+    /// Whether both lines have to go the other way for the new faces to look where those that are gone did. If these do not
+    /// agree, the new faces look out of the tunnel.
+    ///
+    /// # Arguments
+    ///
+    /// * `first` - The vertices of the first line, that new faces follow.
+    /// * `second` - Those of the second line that go with them.
+    fn is_turned(&self, first: &[u32], second: &[u32]) -> bool {
+        let along = |line: &[u32]| {
+            let votes = line.windows(2).map(|ends| {
+                let has_side = |ends| i32::from(self.sides.contains(&ends));
+                has_side([ends[0], ends[1]]) - has_side([ends[1], ends[0]])
+            });
+            votes.sum::<i32>()
+        };
+        let votes = along(first).signum() - along(second).signum();
+        if votes != 0 {
+            return votes < 0;
+        }
+        let places = |line: &[u32]| line.iter().map(|it| self.mesh.position(*it)).collect();
+        let [first, second]: [Vec<Vec3>; 2] = [first, second].map(places);
+        let middle = |places: &[Vec3]| places.iter().sum::<Vec3>() / places.len() as f32;
+        let across = middle(&second) - middle(&first);
+        newell_normal(first.iter().copied()).dot(across) < 0.0
     }
 }
 

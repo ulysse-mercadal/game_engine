@@ -84,8 +84,15 @@ impl Modifier for Array {
             for (edge, ends) in (0..).zip(mesh.edges()) {
                 builder.edge(ends.map(|end| vertices[end as usize]), Mix::copy(edge));
             }
-            for face in 0..mesh.count(Domain::Face) as u32 {
-                let copy = builder.copy_face(face, |vertex| vertices[vertex as usize]);
+            let is_mirrored = place.matrix3.determinant() < 0.0;
+            for (index, face) in (0..).zip(mesh.faces()) {
+                let corners = face.vertices().zip(face.indices()).rev();
+                let corners =
+                    corners.map(|(vertex, corner)| (vertices[vertex as usize], Mix::copy(corner)));
+                let copy = match is_mirrored {
+                    true => builder.face(corners, Mix::copy(index)),
+                    false => builder.copy_face(index, |vertex| vertices[vertex as usize]),
+                };
                 if let Some(copy) = copy {
                     builder.turn_normals(copy, place.matrix3.into());
                 }

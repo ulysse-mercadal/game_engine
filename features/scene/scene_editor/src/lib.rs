@@ -8,6 +8,7 @@ mod orbit;
 mod overlay;
 mod picking;
 mod tools;
+mod view_bar;
 mod viewport;
 
 use asset_editor_types::{AssetKind, AssetKinds};

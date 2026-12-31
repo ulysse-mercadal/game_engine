@@ -1,7 +1,9 @@
 //! What the example of a tool needs from it: its operation, its handles, and how to read what they give.
 
+use crate::held_tool::Tool;
 use crate::operation_handles::{Anchor, Around, OnEdge, Seen, handles, on_edge, value};
 use crate::operations::{Choice, apply, axes_of_view, follow, set};
+use crate::own_tool::OwnTool;
 use crate::state::Modeling;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::egui::KeyboardShortcut;
@@ -12,19 +14,23 @@ use glam::{Affine3A, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
     Drawn, Given, Gizmo, Grab, Handle, HeldTool, Lesson, MeshTool, MeshToolLook, MeshTools,
-    MotionHandle, StartMotion, Switch, Target, ToolChoices,
+    MotionHandle, StartMotion, Switch, Target, ToolChoices, WorkOn,
 };
 use modeling_types::Gesture;
 use scene_editor_types::Projection;
 use serde_json::json;
 use std::sync::Arc;
 
-/// The example of the tool that the user holds.
+/// The example of a tool.
 pub struct Example<'a> {
     world: WorldView<'a>,
     extensions: &'a Extensions,
-    pub look: MeshToolLook,
+    look: MeshToolLook,
     pub lesson: Lesson,
+    /// What the user reads for the tool or for the way to use it, in English.
+    pub name: &'static str,
+    /// The one of the workspace that it is.
+    pub own: Option<OwnTool>,
     /// The operation that it does. `None` for a tool that changes nothing.
     choice: Option<Choice>,
 }
@@ -45,31 +51,52 @@ pub struct Held {
 }
 
 impl<'a> Example<'a> {
-    /// The one of the tool that the user holds. `None` if there is nothing to show.
+    /// The one of the tool that the user holds. `None` if they only select, or if there is nothing to show.
     ///
     /// # Arguments
     ///
     /// * `ctx` - What the editor gives to a box.
     pub fn of_held(ctx: &PanelContext<'a>) -> Option<Self> {
         let state = ctx.session.get::<Modeling>()?;
-        let (look, choice) = match &state.held_operation {
-            Some(choice) => (choice.entry.tool.clone()?, Some(choice.clone())),
-            None => {
-                let id = ctx.session.get::<HeldTool>()?.id?;
-                let looks = ctx.extensions.get::<MeshTools>();
-                let mut looks = looks.filter_map(|tool| tool.call(|tool| tool.look()));
-                let look = looks.find(|look| look.id == id && look.lesson.is_some())?;
-                let choice = Choice::of_tool(ctx.extensions, &look);
-                let chosen = ctx.session.get::<ToolChoices>();
-                let chosen = chosen.map_or(&[][..], |choices| choices.of(id));
-                (look, choice.map(|choice| choice.with(chosen)))
-            }
+        let held = *ctx.session.get::<HeldTool>()?;
+        held.id?;
+        let work_on = match state.edited(ctx.world, ctx.selection.main()) {
+            Some(_) => WorkOn::Mesh,
+            None => WorkOn::Objects,
         };
+        let tools = Tool::all(ctx.world, ctx.extensions, work_on);
+        let tool = tools.iter().find(|tool| tool.is_held(held))?;
+        let way = ctx.session.get::<ToolChoices>();
+        let way = way.and_then(|choices| choices.way(tool.look.id));
+        Self::of(ctx, tool, way)
+    }
+
+    /// The one of a tool. `None` if there is nothing to show.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the editor gives to a panel.
+    /// * `tool` - The tool.
+    /// * `way` - The label of the way to use it. `None` for the usual one.
+    pub fn of(ctx: &PanelContext<'a>, tool: &Tool, way: Option<&'static str>) -> Option<Self> {
+        let selects = ctx.session.get::<Modeling>()?.selects;
+        let ways = tool.ways(selects);
+        let way = ways.iter().find(|it| Some(it.entry.label) == way);
+        let choice = match way {
+            Some(way) => Some((*way).clone()),
+            None => tool.usual(ctx.extensions),
+        };
+        let choice = choice.map(|choice| match ctx.session.get::<ToolChoices>() {
+            Some(chosen) => choice.with(chosen.of(tool.look.id)),
+            None => choice,
+        });
         Some(Self {
             world: ctx.world,
             extensions: ctx.extensions,
-            lesson: look.lesson?,
-            look,
+            lesson: tool.look.lesson?,
+            name: way.map_or(tool.look.label, |way| way.entry.label),
+            own: tool.own(),
+            look: tool.look.clone(),
             choice,
         })
     }
@@ -77,7 +104,7 @@ impl<'a> Example<'a> {
     /// The keys of the tool, or those of its operation if both have the same name.
     pub fn shortcuts(&self) -> &[KeyboardShortcut] {
         let entries = self.choice.iter().flat_map(|choice| &choice.look.entries);
-        let same = entries.filter(|entry| entry.label == self.look.label);
+        let same = entries.filter(|entry| entry.label == self.name);
         let own = self.choice.iter().map(|choice| &choice.entry.shortcuts);
         let all = own.chain([&self.look.shortcuts]);
         let mut all = all.chain(same.map(|entry| &entry.shortcuts));

@@ -27,6 +27,8 @@ pub struct Painting {
     /// The button that is down is for the brush.
     is_held: bool,
     waiting: Option<Waiting>,
+    /// The frame where the mouse last ended a change of the size or the strength of the brush.
+    adjusted: Option<u64>,
 }
 
 /// Moves that the next frame will use: a stroke that starts in the frame where another one ends,
@@ -341,18 +343,17 @@ impl Hand<'_> {
     }
 
     /// The mouse changes the size or the strength of the brush, until a click. Returns whether it
-    /// does. Nothing happens if the other panel started it. That click does not paint.
+    /// does. The other panel may have started it, which shows the brush then. That click does not
+    /// paint, in any of them.
     ///
     /// # Arguments
     ///
     /// * `ui` - Where it is drawn.
     fn adjust(&mut self, ui: &Ui) -> bool {
+        let frame = ui.ctx().cumulative_frame_nr();
         let Some(adjusting) = self.settings.adjusting else {
-            return false;
+            return self.painting.adjusted == Some(frame);
         };
-        if !self.response.rect.contains(adjusting.start) {
-            return false;
-        }
         let adjusted = adjusting.follow(ui);
         match adjusting.value {
             Adjusted::Radius => self.settings.radius = adjusted.value,
@@ -365,8 +366,11 @@ impl Hand<'_> {
         if adjusted.is_over {
             self.settings.adjusting = None;
             self.painting.is_held = true;
+            self.painting.adjusted = Some(frame);
         }
-        self.draw_brush(ui, adjusting.start);
+        if self.response.rect.contains(adjusting.start) {
+            self.draw_brush(ui, adjusting.start);
+        }
         true
     }
 
@@ -610,7 +614,7 @@ impl Hand<'_> {
         self.painting.is_held = true;
     }
 
-    /// Paints with the color of the image from now on.
+    /// Paints with the color of the image from now on, or with its level where there is no color.
     ///
     /// # Arguments
     ///
@@ -635,7 +639,10 @@ impl Hand<'_> {
             .to_array();
         let start = (y as usize * width as usize + x as usize) * 4;
         let pixel = &image.pixels()[start..start + 4];
-        self.settings.colors[0] = [pixel[0], pixel[1], pixel[2]];
+        if self.target.part.is_color {
+            self.settings.colors[0] = [pixel[0], pixel[1], pixel[2]];
+            return;
+        }
         let channel = self.target.part.channels.iter().position(|it| *it);
         if let Some(channel) = channel {
             self.settings.levels[0] = f32::from(pixel[channel]) / 255.0;

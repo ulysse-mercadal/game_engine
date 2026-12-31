@@ -119,7 +119,7 @@ fn sides(line: &[Pos2]) -> impl Iterator<Item = [Pos2; 2]> + '_ {
 ///
 /// * `line` - The points of the loop, in order.
 /// * `point` - The one to look for.
-fn is_around(line: &[Pos2], point: Pos2) -> bool {
+pub fn is_around(line: &[Pos2], point: Pos2) -> bool {
     let is_on_the_left = |[a, b]: [Pos2; 2]| {
         let is_level = (a.y > point.y) != (b.y > point.y);
         is_level && a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y) < point.x
@@ -502,7 +502,7 @@ impl MeshSight for Picker<'_> {
 /// * `a` - An end of the line.
 /// * `b` - An end of the line.
 /// * `point` - The point.
-fn closest([a, b]: [Pos2; 2], point: Pos2) -> f32 {
+pub fn closest([a, b]: [Pos2; 2], point: Pos2) -> f32 {
     let side = b - a;
     let along = (point - a).dot(side) / side.length_sq().max(f32::MIN_POSITIVE);
     along.clamp(0.0, 1.0)

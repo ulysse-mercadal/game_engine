@@ -103,6 +103,7 @@ fn show_preview(world: &mut World, playing: &[Playing]) {
 pub fn play() -> FnSystem<impl FnMut(&mut SystemContext<'_>) + use<>> {
     let access = Access::new()
         .query::<(Entity, &mut ClipPlayer)>()
+        .query::<&Rest>()
         .read_resource::<Assets>();
     FnSystem::new("skeleton.play", access, |ctx| {
         let delta = ctx.time().delta_seconds();
@@ -150,18 +151,38 @@ fn kept_bones(world: &World, playing: &[Playing]) -> HashMap<Entity, HashSet<Ent
     kept
 }
 
-/// Moves the bones of a game.
+/// The bones that clips moved and that no player holds anymore: theirs is gone or disabled. A
+/// player that waits still holds its bones, and those put aside with it stay as they are.
+///
+/// # Arguments
+///
+/// * `world` - Where the bones are.
+fn left_bones(world: &World) -> Vec<Entity> {
+    let players = world.query::<(Entity, &ClipPlayer)>();
+    let players: HashSet<_> = players.iter().map(|(entity, _)| entity).collect();
+    let is_held = |bone: Entity| {
+        let mut holders = std::iter::successors(Some(bone), |it| world.parent(*it));
+        holders.any(|holder| players.contains(&holder))
+    };
+    let moved = world.query::<(Entity, &Rest)>();
+    let moved = moved.iter().map(|(bone, _)| bone);
+    let left = moved.filter(|bone| world.is_active(*bone) && !is_held(*bone));
+    left.collect()
+}
+
+/// Moves the bones of a game. Those that no player holds anymore go back to rest.
 ///
 /// # Arguments
 ///
 /// * `ctx` - What the system has access to.
 /// * `playing` - What each player shows.
 fn show(ctx: &mut SystemContext<'_>, playing: Vec<Playing>) {
-    if playing.is_empty() {
+    if playing.is_empty() && ctx.query::<&Rest>().iter().next().is_none() {
         return;
     }
     ctx.deferred().run(move |world| {
-        let mut shown: HashMap<Entity, PartialPlace> = HashMap::new();
+        let left = left_bones(world).into_iter();
+        let mut shown: HashMap<_, _> = left.map(|bone| (bone, PartialPlace::default())).collect();
         let kept = kept_bones(world, &playing);
         for (entity, samples) in &playing {
             let kept = kept.get(entity);

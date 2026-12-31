@@ -91,8 +91,8 @@ fn read_files(ctx: &mut SystemContext<'_>) {
     for object in ctx.query::<&EditableMesh>().iter() {
         reader.need_all(&object.path);
     }
-    reader.need_images();
     reader.take_contents();
+    reader.need_images();
 }
 
 struct FileReader<'a> {
@@ -144,7 +144,7 @@ impl FileReader<'_> {
         }
     }
 
-    /// Those that the user gave to a material since it was read.
+    /// Those of the materials that were just read, and those that the user gave to one since.
     fn need_images(&mut self) {
         let materials = self.files.paths().filter(|path| is_material_file(path));
         let materials = materials.filter_map(|path| self.assets.get::<Material>(path));
@@ -228,7 +228,8 @@ impl FileReader<'_> {
     }
 
     /// Uses what was just read. A material may have changed how an image is used since the reading
-    /// started, so the last way counts.
+    /// started, so the last way counts. A material that was not there leaves the images of the
+    /// others as they are: the user may have changed how they are used.
     ///
     /// # Arguments
     ///
@@ -240,8 +241,11 @@ impl FileReader<'_> {
                 if self.files.has_digest(path, digest) {
                     return;
                 }
+                let is_new = self.assets.get::<Material>(path).is_none();
                 for (image, usage) in file.images() {
-                    self.use_image(image, usage);
+                    if !is_new || !self.is_used(image) {
+                        self.use_image(image, usage);
+                    }
                 }
                 self.assets.insert(path, file.material());
                 self.files.set_read(self.assets, path, digest, None);
@@ -257,6 +261,18 @@ impl FileReader<'_> {
                 self.files.set_read(self.assets, path, digest, fingerprint);
             }
         }
+    }
+
+    /// Whether an image is there, and a material that is there has it.
+    ///
+    /// # Arguments
+    ///
+    /// * `image` - The file of the image.
+    fn is_used(&self, image: &str) -> bool {
+        let materials = self.files.paths().filter(|path| is_material_file(path));
+        let mut materials = materials.filter_map(|path| self.assets.get::<Material>(path));
+        self.assets.get::<Image>(image).is_some()
+            && materials.any(|material| image_paths(&material.images).contains(&image))
     }
 
     /// Follows what a material says about an image, which may already be there. This is not a

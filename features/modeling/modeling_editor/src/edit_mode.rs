@@ -5,12 +5,12 @@ use crate::aimed::show_aimed;
 use crate::area::{Area, Mode, draw_circle, selected};
 use crate::drag::Drag;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls, pressed_at};
-use crate::lists::elements_menu;
-use crate::menus::{self as lists, Line, entries, menus_at_pointer, shortcuts};
+use crate::menus::{self as lists, Line, menus_at_pointer, right_click_entries, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
 use crate::own_tool::OwnTool;
 use crate::pick::Picker;
+use crate::search::show_search;
 use crate::state::{Awaited, Edited, Modeling};
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
@@ -59,12 +59,13 @@ pub fn edit(
         shortcuts(&lines).for_each(|shortcut| ctx.commands.hold_shortcut(shortcut));
         chosen = chosen.or(keys(ui, ctx, state, &lines));
     }
-    chosen = menus_at_pointer(ui, &lines, is_over).or(chosen);
+    let found = show_search(ui, ctx, &lines, Some(edited.object), is_over);
+    chosen = menus_at_pointer(ui, &lines, is_over).or(found).or(chosen);
     if state.cursor_button.is_none() {
         pointer(ui, ctx, state, edited, &lines, &mut chosen);
         if chosen.is_none() || !ctx.view.secondary_clicked() {
             context_menu(ctx.view, |ui| {
-                chosen = entries(ui, &lines, elements_menu(state.selects).id).or(chosen.take());
+                chosen = right_click_entries(ui, &lines, Some(state.selects)).or(chosen.take());
             });
         }
     }
@@ -74,7 +75,7 @@ pub fn edit(
             start(ui, ctx, state, edited, *choice);
         }
         Some(Line::Action(action)) => ctx.commands.request(action.request),
-        None => {}
+        Some(Line::Object(_)) | None => {}
     }
 }
 
@@ -99,6 +100,11 @@ fn pointer(
     let modifiers = ui.input(|input| input.modifiers);
     if ui.input(|input| input.pointer.any_pressed()) {
         state.closes_menu = Popup::is_any_open(ui.ctx());
+    } else if ui.input(|input| !input.pointer.any_down() && !input.pointer.any_released()) {
+        state.closes_menu = false;
+    }
+    if state.closes_menu {
+        return;
     }
     let buttons = [PointerButton::Primary, PointerButton::Secondary];
     let clicked = buttons
@@ -119,7 +125,7 @@ fn pointer(
         }
     }
     match state.held_operation.clone() {
-        Some(_) if chosen.is_some() || state.closes_menu => {}
+        Some(_) if chosen.is_some() => {}
         Some(held) => use_held(ui, ctx, state, edited, &held),
         None => start_area(ui, ctx, state, edited, modifiers),
     }
@@ -419,6 +425,11 @@ pub fn start(
     for (name, wanted) in &choice.entry.given {
         set(&mut settings, name, given(*wanted, ctx, edited, pointer));
     }
+    let awaited = choice.entry.result.map(|result| Awaited {
+        mesh: edited.mesh.clone(),
+        operation: choice.look.id(),
+        result,
+    });
     if choice.entry.follows_mouse {
         state.drag = Drag::start(
             ctx,
@@ -428,6 +439,9 @@ pub fn start(
             pointer,
             state.selects,
         );
+        if state.drag.is_some() {
+            state.awaited = awaited;
+        }
         return;
     }
     if let Some(target) = choice.entry.target {
@@ -447,9 +461,5 @@ pub fn start(
         settings: ActionSettings(settings),
         ..Operate::default()
     });
-    state.awaited = choice.entry.result.map(|result| Awaited {
-        mesh: edited.mesh.clone(),
-        operation: choice.look.id(),
-        result,
-    });
+    state.awaited = awaited;
 }

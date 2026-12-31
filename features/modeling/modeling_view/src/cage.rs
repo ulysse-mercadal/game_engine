@@ -18,8 +18,8 @@ use std::sync::Arc;
 pub struct Cage(pub Option<CageBuffers>);
 
 pub struct CageBuffers {
-    /// Revision of the mesh, what the user selects and what they see of it.
-    source: (u64, Domain, MeshDetails),
+    /// The mesh, what the user selects and what they see of it.
+    source: (Arc<EditMesh>, Domain, MeshDetails),
     /// Holds a [`CageUniform`].
     pub uniform: Buffer,
     pub fills: Option<Elements>,
@@ -135,7 +135,7 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
     let mesh = ctx.world.get::<EditableMesh>(edited.object)?;
     let place = ctx.world.get::<GlobalTransform>(edited.object)?;
     let assets = ctx.world.resource::<Assets>()?;
-    let (mesh, revision) = assets.get_with_revision::<StoredMesh>(&mesh.path)?;
+    let mesh = assets.get::<StoredMesh>(&mesh.path)?;
     let uniform = CageUniform {
         place: Mat4::from(place.affine).to_cols_array_2d(),
         scale: edited.scale,
@@ -147,10 +147,14 @@ fn update(ctx: &ExtractContext, old: Option<CageBuffers>) -> Option<CageBuffers>
         normal_length: 0.0,
         ..edited.details
     };
-    let source = (revision, edited.selects, details);
+    let source = (mesh.0.clone(), edited.selects, details);
     let findings = edited.findings.as_ref();
     let findings = findings.filter(|findings| findings.is_for(&mesh.0));
-    let is_current = |old: &CageBuffers| old.source == source && old.found.has(findings);
+    let is_current = |old: &CageBuffers| {
+        Arc::ptr_eq(&old.source.0, &source.0)
+            && (old.source.1, old.source.2) == (source.1, source.2)
+            && old.found.has(findings)
+    };
     let (old, outdated) = match old {
         Some(old) if is_current(&old) => (Some(old), None),
         old => (None, old),

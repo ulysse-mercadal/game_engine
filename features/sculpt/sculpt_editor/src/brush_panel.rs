@@ -8,7 +8,7 @@ use crate::stroke_panel::{
 };
 use crate::symmetry_panel;
 use crate::target::{Missing, Target};
-use crate::texture::BrushImages;
+use crate::texture::{BrushImages, reads_texture};
 use crate::texture_panel;
 use crate::trail::Method;
 use asset_editor_types::FileChoices;
@@ -129,7 +129,7 @@ impl Panel for BrushPanel {
                     .closed(&summary)
                     .show(ui, |ui| trail_fields(ui, &kind, own));
             }
-            if kind.detail != DetailUse::Only {
+            if kind.detail != DetailUse::Only && reads_texture(&kind) {
                 let own = settings.of_mut(&kind);
                 let summary = texture_panel::summary(&own.texture);
                 let block = Block::new(id.with("texture"), Icon::Texture, tr("Brush texture"));
@@ -328,7 +328,7 @@ fn color_pair(ui: &mut Ui, settings: &mut SculptSettings) {
     };
     match Property::new(label).show(ui, |ui| pair.show(ui)).0 {
         Some(PairChange::Color(index, edited)) => settings.colors[index] = edited.value,
-        Some(PairChange::Swap) => settings.colors.reverse(),
+        Some(PairChange::Swap(colors)) => settings.colors = colors,
         None => {}
     }
 }

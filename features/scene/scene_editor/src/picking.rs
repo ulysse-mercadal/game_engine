@@ -79,6 +79,20 @@ pub fn hit(
     hits.min_by(|(_, a), (_, b)| a.total_cmp(b))
 }
 
+/// The objects with something that the view draws, except those that are hidden.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+pub fn all_drawn(world: WorldView) -> Vec<Entity> {
+    let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
+    let instances = world.query::<(Entity, &MeshInstance)>();
+    let computed = world.query::<(Entity, &DrawnMeshes)>();
+    let instances = instances.iter().map(|(entity, _)| entity);
+    let drawn = instances.chain(computed.iter().map(|(entity, _)| entity));
+    drawn.filter(|it| !hidden.contains(it)).collect()
+}
+
 /// The center and the radius of a sphere around several objects. `None` if none of them has
 /// one, see [`bounds`].
 ///

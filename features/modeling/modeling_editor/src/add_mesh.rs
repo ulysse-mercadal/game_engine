@@ -1,41 +1,31 @@
 //! The window that adds a mesh: its types come from the plugins, as operations of the menu [`ADD`].
 
-use crate::held_tool::hold;
 use crate::keys;
 use crate::menus::Line;
-use crate::operations::{Choice, choices};
+use crate::operations::choices;
 use editor_api::egui::{Id, RichText, Ui, vec2};
-use editor_api::ui_kit::{
-    Icon, Property, Theme, caption, icon_tile, segments, semibold, tr, window_at_pointer,
-};
+use editor_api::ui_kit::{Icon, Theme, icon_tile, semibold, tr, window_in_center};
 use editor_api::{ActionRequest, ActionSettings, WorldView};
-use engine_api::ecs::{Entity, Resource, Value};
-use engine_api::{Extensions, ResourceMap};
+use engine_api::Extensions;
+use engine_api::ecs::Entity;
 use modeling_editor_types::menus::ADD;
-use modeling_editor_types::{AddMesh, HeldTool, MeshTools, Operate, ShapeToDraw, WorkOn};
+use modeling_editor_types::{AddMesh, Operate, ShapeToDraw, WorkOn};
 use scene_editor_types::ToolContext;
-
-/// Where the next mesh goes. It is in the session.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[resource(id = "modeling_editor.add_place")]
-enum AddPlace {
-    /// At the origin of the scene, or in the middle of the mesh that the user changes.
-    #[default]
-    Center,
-    /// The user draws it in the view.
-    Mouse,
-}
 
 /// What the window can read and change.
 pub struct Adding<'a> {
     pub world: WorldView<'a>,
     pub extensions: &'a Extensions,
-    pub session: &'a mut ResourceMap,
     /// The object whose mesh gets the shape. `None` to add another object.
     pub edited: Option<Entity>,
 }
 
-/// Opens the window under the mouse when its keys are pressed.
+/// The id of the window.
+pub fn add_window() -> Id {
+    Id::unique("modeling add")
+}
+
+/// Shows the window once its keys are pressed, or once the button of the panel opened it.
 ///
 /// # Arguments
 ///
@@ -49,27 +39,25 @@ pub fn add_by_key(ui: &Ui, ctx: &mut ToolContext, edited: Option<Entity>, is_ove
         keys.for_each(|shortcut| ctx.commands.hold_shortcut(*shortcut));
     }
     let opens = is_over && keys::is_pressed(ui, ADD.shortcuts);
-    let mut adding = Adding {
+    let adding = Adding {
         world: ctx.world,
         extensions: ctx.extensions,
-        session: ctx.session,
         edited,
     };
-    let id = Id::unique("modeling add");
     let mut request = None;
-    window_at_pointer(ui, id, opens, |ui| request = adding.ui(ui));
+    window_in_center(ui, add_window(), opens, |ui| request = adding.ui(ui));
     if let Some(request) = request {
         ctx.commands.request(request);
     }
 }
 
 impl Adding<'_> {
-    /// Shows the types. Returns what adds the one that the user clicks, unless they draw it.
+    /// Shows the types. Returns what adds the one that the user clicks.
     ///
     /// # Arguments
     ///
     /// * `ui` - The window.
-    pub fn ui(&mut self, ui: &mut Ui) -> Option<ActionRequest> {
+    pub fn ui(&self, ui: &mut Ui) -> Option<ActionRequest> {
         const TILE: f32 = 92.0;
         const GAP: f32 = 6.0;
         const COLUMNS: usize = 3;
@@ -88,18 +76,13 @@ impl Adding<'_> {
                 }
             });
         }
-        let drawer = drawer(self.extensions);
-        let place = match drawer {
-            Some(_) => self.choose_place(ui),
-            None => AddPlace::Center,
-        };
         let line = chosen?;
         ui.close();
-        self.add(line, drawer.filter(|_| place == AddPlace::Mouse))
+        self.add(line)
     }
 
     /// The types, in the order of the plugins. Those that are only for whole objects are at the end.
-    fn lines(&self) -> Vec<Line> {
+    pub fn lines(&self) -> Vec<Line> {
         let mut choices = choices(self.world, self.extensions);
         choices.retain(|choice| self.edited.is_none() || !choice.entry.is_for_objects);
         choices.sort_by_key(|choice| choice.entry.is_for_objects);
@@ -112,51 +95,18 @@ impl Adding<'_> {
         lines
     }
 
-    /// Shows where the mesh goes, and lets the user change it.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The window.
-    fn choose_place(&mut self, ui: &mut Ui) -> AddPlace {
-        let place = self.session.get_or_default::<AddPlace>();
-        let names = [tr("At the center"), tr("With the mouse")];
-        let label = tr("Put it");
-        let (clicked, _) = Property::new(label).show(ui, |ui| {
-            segments(ui, label, usize::from(*place == AddPlace::Mouse), &names)
-        });
-        match clicked {
-            Some(0) => *place = AddPlace::Center,
-            Some(_) => *place = AddPlace::Mouse,
-            None => {}
-        }
-        caption(
-            ui,
-            tr(match place {
-                AddPlace::Center => {
-                    "The mesh is there at once. Its settings are in the panel \"Tool\"."
-                }
-                AddPlace::Mouse => "Choose a type, then draw its base and its height in the view.",
-            }),
-        );
-        *place
-    }
-
-    /// What adds a mesh, or `None` once the user has the tool to draw it.
+    /// What adds a mesh.
     ///
     /// # Arguments
     ///
     /// * `line` - The type that the user chose.
-    /// * `drawer` - The tool that draws it. `None` to add it at once.
-    fn add(&mut self, line: Line, drawer: Option<&'static str>) -> Option<ActionRequest> {
+    pub fn add(&self, line: Line) -> Option<ActionRequest> {
         let choice = match line {
             Line::Operation(choice) => choice,
             Line::Action(action) => return Some(action.request),
+            Line::Object(_) => return None,
         };
         let settings = choice.settings(self.world, None).unwrap_or_default();
-        if let Some(tool) = drawer {
-            self.draw(&choice, settings, tool);
-            return None;
-        }
         Some(match self.edited {
             Some(object) => ActionRequest::new(
                 &Operate {
@@ -177,37 +127,25 @@ impl Adding<'_> {
             ),
         })
     }
-
-    /// Gives the user the tool that draws a shape, for once.
-    ///
-    /// # Arguments
-    ///
-    /// * `choice` - The shape.
-    /// * `settings` - The settings of its operation.
-    /// * `tool` - The tool.
-    fn draw(&mut self, choice: &Choice, settings: Value, tool: &'static str) {
-        let held = HeldTool {
-            id: Some(tool),
-            is_for_once: true,
-        };
-        hold(self.extensions, self.session, held);
-        self.session.insert(ShapeToDraw {
-            label: choice.entry.label,
-            kind: choice.look.id(),
-            settings,
-        });
-    }
 }
 
-/// The tool that draws shapes in the view, if a plugin brings one.
+/// The shapes that the user can draw, in the order of the window.
 ///
 /// # Arguments
 ///
+/// * `world` - The scene, which has the operations.
 /// * `extensions` - What the plugins bring to the editor.
-fn drawer(extensions: &Extensions) -> Option<&'static str> {
-    let tools = extensions.get::<MeshTools>();
-    let mut looks = tools.filter_map(|tool| tool.call(|tool| tool.look()));
-    looks.find(|look| look.draws_shapes).map(|look| look.id)
+pub fn shapes_to_draw(world: WorldView, extensions: &Extensions) -> Vec<ShapeToDraw> {
+    let mut choices = choices(world, extensions);
+    choices.retain(|choice| {
+        choice.entry.menu.is_some_and(|menu| menu.id == ADD.id) && !choice.entry.is_for_objects
+    });
+    let shapes = choices.into_iter().map(|choice| ShapeToDraw {
+        label: choice.entry.label,
+        kind: choice.look.id(),
+        settings: choice.settings(world, None).unwrap_or_default(),
+    });
+    shapes.collect()
 }
 
 /// The line at the top of the window.
@@ -217,6 +155,6 @@ fn drawer(extensions: &Extensions) -> Option<&'static str> {
 /// * `ui` - The window.
 fn title(ui: &mut Ui) {
     let text = Theme::of(ui).text;
-    let title = RichText::new(tr("Add a mesh"));
+    let title = RichText::new(tr("Add a shape"));
     ui.label(title.font(semibold(13.0)).color(text));
 }

@@ -49,14 +49,8 @@ pub fn all(project: &Path) -> Vec<PathBuf> {
 /// project, whatever links there are, or has a name that starts with a dot. Fails too if
 /// the folder of the project, or what a link leads to, does not exist.
 pub fn inside(project: &Path, path: &str) -> Result<PathBuf, String> {
-    let is_plain = |part: Component| match part {
-        Component::Normal(name) => !name.to_string_lossy().starts_with('.'),
-        _ => false,
-    };
     let relative = Path::new(path);
-    let is_valid = !path.is_empty()
-        && !path.contains([':', '\\', '\0'])
-        && relative.components().all(is_plain);
+    let is_valid = !path.is_empty() && !path.contains([':', '\\', '\0']) && is_plain(relative);
     if !is_valid {
         return Err(format!(
             "`{path}` must be the path of a file that is not hidden, from the folder of the \
@@ -72,6 +66,18 @@ pub fn inside(project: &Path, path: &str) -> Result<PathBuf, String> {
     Ok(relative.to_owned())
 }
 
+/// Whether a path only goes down, through names that are not hidden.
+///
+/// # Arguments
+///
+/// * `path` - The path, from the folder of the project.
+fn is_plain(path: &Path) -> bool {
+    path.components().all(|part| match part {
+        Component::Normal(name) => !name.to_string_lossy().starts_with('.'),
+        _ => false,
+    })
+}
+
 /// A path from the folder of the project, written in the same way on every system.
 ///
 /// # Arguments
@@ -80,6 +86,42 @@ pub fn inside(project: &Path, path: &str) -> Result<PathBuf, String> {
 pub fn shown(path: &Path) -> String {
     let names = path.iter().map(|name| name.to_string_lossy());
     names.collect::<Vec<_>>().join("/")
+}
+
+/// Writes a file of a project, that nobody ever sees written only in part. If it is a link to another file of the
+/// project, this one is written and the link stays. Any other link is replaced, so nothing is
+/// written elsewhere.
+///
+/// # Arguments
+///
+/// * `project` - The folder of the project.
+/// * `path` - The file, from this folder.
+/// * `content` - What to put in it.
+///
+/// # Errors
+///
+/// Fails if the disk refuses it. The old file is still there then.
+pub fn write_inside(project: &Path, path: &Path, content: &[u8]) -> std::io::Result<()> {
+    let full = project.join(path);
+    let target = linked(project, &full);
+    write_whole(&target.unwrap_or(full), content)
+}
+
+/// The file that a link leads to. `None` if this is not a link, or if it leads to nothing, out of
+/// the project or to a hidden file.
+///
+/// # Arguments
+///
+/// * `project` - The folder of the project.
+/// * `path` - What may be a link.
+fn linked(project: &Path, path: &Path) -> Option<PathBuf> {
+    if !path.is_symlink() {
+        return None;
+    }
+    let target = path.canonicalize().ok()?;
+    let project = project.canonicalize().ok()?;
+    let is_inside = target.strip_prefix(project).is_ok_and(is_plain);
+    is_inside.then_some(target)
 }
 
 /// Writes a file, that nobody ever sees written only in part.
@@ -98,7 +140,7 @@ pub fn shown(path: &Path) -> String {
 /// # Errors
 ///
 /// Fails if the disk refuses it. The old file is still there then.
-pub fn write_whole(path: &Path, content: &[u8]) -> std::io::Result<()> {
+fn write_whole(path: &Path, content: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }

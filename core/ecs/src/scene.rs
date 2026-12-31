@@ -1,9 +1,11 @@
 //! Everything that is in a world, to write in a file.
 
 use crate::Component;
+use crate::activity::Inactive;
 use crate::entity::Entity;
 use crate::error::EcsError;
-use crate::prefab::{Prefab, SavedComponent};
+use crate::prefab::{Prefab, PrefabInstance, SavedComponent};
+use crate::relation::ChildOf;
 use crate::world::{World, invalid_value};
 use bevy_reflect::Reflect;
 use serde::{Deserialize, Serialize};
@@ -75,7 +77,8 @@ impl World {
         Ok(entities)
     }
 
-    /// Spawns the entities of a scene, then adds their components.
+    /// Spawns the entities of a scene, then adds their components. Those that belong to
+    /// the ECS are known even if nothing declared them.
     ///
     /// # Arguments
     ///
@@ -83,6 +86,9 @@ impl World {
     /// * `entities` - Receives the entities, even on error.
     fn fill_scene(&mut self, scene: &Scene, entities: &mut Vec<Entity>) -> Result<(), EcsError> {
         self.components.register_builtin::<SceneNumber>()?;
+        self.components.register_builtin::<ChildOf>()?;
+        self.components.register_builtin::<Inactive>()?;
+        self.components.register_builtin::<PrefabInstance>()?;
         let mut references = HashMap::new();
         entities.extend(self.spawn_in_order(scene.entities.len()));
         for (number, entity) in scene.entities.keys().zip(&*entities) {

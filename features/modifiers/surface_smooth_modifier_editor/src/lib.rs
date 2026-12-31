@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Smoothing without shrinking".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -24,6 +26,7 @@ impl EditorPlugin for SurfaceSmoothEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -31,7 +34,7 @@ impl EditorPlugin for SurfaceSmoothEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let strength = |name, label| FieldLook::new(name, label).at_least(0.0).decimals(2);
-    ComponentLook::new(COMPONENT, Icon::Sky)
+    ComponentLook::new(COMPONENT, Icon::ModifierSurfaceSmooth)
         .named("Smoothing without shrinking")
         .added_elsewhere()
         .field(strength("strength", "Strength"))

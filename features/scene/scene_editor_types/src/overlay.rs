@@ -1,3 +1,4 @@
+use editor_api::ui_kit::Icon;
 use render_api::Pipeline;
 use std::sync::Arc;
 
@@ -11,6 +12,9 @@ pub struct ViewMode {
     /// What the user reads.
     pub label: &'static str,
     pub usage: ViewModeUse,
+    pub icon: Icon,
+    /// Whether transparent objects are drawn as if they hid what is behind them.
+    pub is_opaque: bool,
     pub pipeline: Arc<Pipeline>,
 }
 

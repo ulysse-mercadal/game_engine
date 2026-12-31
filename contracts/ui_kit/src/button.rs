@@ -1,8 +1,8 @@
 use crate::paint::{focus_ring, line_text, pill, text_width};
 use crate::{CHEVRON, Icon, LARGE, SMALL, Theme, fonts, size, tr_with, window_below};
 use egui::{
-    Align2, Color32, FontId, Rect, Response, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    Align2, Color32, FontId, Rect, Response, RichText, Role, Sense, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -211,33 +211,6 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     response.on_hover_text(name)
 }
 
-/// A round button that stays pressed, to put over a picture: it is black, so it can be seen whatever is behind.
-/// Its name is in a tooltip.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw.
-/// * `icon` - The icon.
-/// * `name` - What the button does, for the tooltip.
-/// * `is_on` - Whether it is pressed.
-pub fn round_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response {
-    let (area, response) = ui.allocate_exact_size(Vec2::splat(size::ROW), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
-    let is_lit = is_on || response.hovered();
-    let ink = Color32::from_gray(if is_lit { 255 } else { 190 });
-    let radius = area.width() / 2.0;
-    ui.painter()
-        .circle_filled(area.center(), radius, Color32::BLACK);
-    if is_on {
-        let border = Stroke::new(1.0, ink);
-        ui.painter()
-            .circle_stroke(area.center(), radius - 0.5, border);
-    }
-    icon.paint(ui, area.center(), SMALL, ink);
-    focus_ring(ui, area, &response);
-    response.on_hover_text(name)
-}
-
 /// A button of the toolbar that stays pressed. It has no tooltip of its own.
 ///
 /// # Arguments
@@ -266,33 +239,133 @@ pub fn tool_toggle(ui: &mut Ui, icon: Icon, name: &str, is_on: bool) -> Response
 
 /// A tool of a list, with its icon and its name, that stays pressed while the user holds it. It has no
 /// tooltip of its own.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw.
-/// * `icon` - The icon.
-/// * `name` - What the tool is called, in the language of the user.
-/// * `is_on` - Whether the user holds it.
-/// * `width` - The width of the line.
-pub fn tool_line(ui: &mut Ui, icon: Icon, name: &str, is_on: bool, width: f32) -> Response {
-    const PADDING: f32 = 6.0;
-    let theme = Theme::of(ui);
-    let (area, response) = ui.allocate_exact_size(vec2(width, size::FIELD), Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
-    let (fill, ink) = match (is_on, response.hovered()) {
-        (true, _) => (theme.selection, theme.on_selection),
-        (false, true) => (theme.button, theme.text),
-        (false, false) => (Color32::TRANSPARENT, theme.text),
-    };
-    pill(ui, area, fill);
-    let inside = area.shrink2(vec2(PADDING, 0.0));
-    let center = pos2(inside.left() + SMALL / 2.0, inside.center().y);
-    icon.paint(ui, center, SMALL, ink);
-    let label = inside.with_min_x(inside.left() + ICON_SPACE);
-    let font = FontId::proportional(12.0);
-    line_text(ui, label, name, font, ink, Align2::LEFT_CENTER);
-    focus_ring(ui, area, &response);
-    response
+pub struct ToolLine<'a> {
+    icon: Icon,
+    name: &'a str,
+    keys: &'a str,
+    is_on: bool,
+    opens: bool,
+    role: Role,
+}
+
+impl<'a> ToolLine<'a> {
+    const PADDING: f32 = 9.0;
+
+    /// A line for a tool that the user does not hold.
+    ///
+    /// # Arguments
+    ///
+    /// * `icon` - The icon.
+    /// * `name` - What the tool is called, in the language of the user.
+    pub fn new(icon: Icon, name: &'a str) -> Self {
+        Self {
+            icon,
+            name,
+            keys: "",
+            is_on: false,
+            opens: false,
+            role: Role::Button,
+        }
+    }
+
+    /// Fills the line with green while the user holds the tool.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_on` - Whether they hold it.
+    pub fn on(mut self, is_on: bool) -> Self {
+        self.is_on = is_on;
+        self
+    }
+
+    /// Writes the keys that take the tool, at the end of the line.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys` - Their names. Empty for none.
+    pub fn keys(mut self, keys: &'a str) -> Self {
+        self.keys = keys;
+        self
+    }
+
+    /// Shows a small arrow at the end of the line, for one that has others behind it.
+    ///
+    /// # Arguments
+    ///
+    /// * `opens` - Whether there are others.
+    pub fn opens(mut self, opens: bool) -> Self {
+        self.opens = opens;
+        if opens {
+            self.role = Role::ComboBox;
+        }
+        self
+    }
+
+    /// Makes it one of several choices where a single one counts at a time, for those who do not see the screen.
+    pub fn exclusive(mut self) -> Self {
+        self.role = Role::RadioButton;
+        self
+    }
+
+    /// The least width that shows the whole line.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where it will be drawn.
+    pub fn width(&self, ui: &Ui) -> f32 {
+        let name = text_width(ui, self.name, fonts::semibold(12.0));
+        let keys = match self.keys {
+            "" => 0.0,
+            keys => text_width(ui, keys, FontId::monospace(11.0)) + size::GAP,
+        };
+        let arrow = if self.opens { CHEVRON } else { 0.0 };
+        (2.0 * Self::PADDING + ICON_SPACE + 3.0 + name + keys + arrow).ceil()
+    }
+
+    /// Draws the line.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw.
+    /// * `width` - The width of the line.
+    pub fn show(self, ui: &mut Ui, width: f32) -> Response {
+        let theme = Theme::of(ui);
+        let (area, response) = ui.allocate_exact_size(vec2(width, size::FIELD), Sense::click());
+        response.widget_info(|| {
+            WidgetInfo::selected(self.role, ui.is_enabled(), self.is_on, self.name)
+        });
+        let (fill, ink, faint) = match (self.is_on, response.hovered()) {
+            (true, false) => (theme.green, theme.on_green, theme.on_green),
+            (true, true) => (theme.green_hover, theme.on_green, theme.on_green),
+            (false, true) => (theme.button, theme.text, theme.muted),
+            (false, false) => (Color32::TRANSPARENT, theme.text, theme.muted),
+        };
+        let (ink, faint) = match ui.is_enabled() {
+            true => (ink, faint),
+            false => (theme.disabled, theme.disabled),
+        };
+        pill(ui, area, fill);
+        let inside = area.shrink2(vec2(Self::PADDING, 0.0));
+        let center = pos2(inside.left() + SMALL / 2.0, inside.center().y);
+        self.icon.paint(ui, center, SMALL, ink);
+        let keys = FontId::monospace(11.0);
+        let mut label = inside.with_min_x(inside.left() + ICON_SPACE + 3.0);
+        if self.opens {
+            let center = pos2(inside.right() - 4.0, inside.center().y);
+            Icon::ChevronRight.paint(ui, center, CHEVRON, faint);
+            label.max.x -= CHEVRON;
+        } else if !self.keys.is_empty() {
+            label.max.x -= text_width(ui, self.keys, keys.clone()) + size::GAP;
+            line_text(ui, inside, self.keys, keys, faint, Align2::RIGHT_CENTER);
+        }
+        let font = match self.is_on {
+            true => fonts::semibold(12.0),
+            false => FontId::proportional(12.0),
+        };
+        line_text(ui, label, self.name, font, ink, Align2::LEFT_CENTER);
+        focus_ring(ui, area, &response);
+        response
+    }
 }
 
 /// Size of a [`tool_button`].
@@ -369,4 +442,23 @@ pub fn tool_with_options(
         options(ui);
     });
     button.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, RawInput};
+
+    #[test]
+    fn a_large_button_is_taller() {
+        let ctx = Context::default();
+        crate::install(&ctx);
+        let mut heights = Vec::new();
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            let buttons = [Button::new("Play"), Button::new("Play").large()];
+            heights = buttons.map(|it| it.show(ui).rect.height()).to_vec();
+        });
+        output.textures_delta.clear();
+        assert_eq!(heights, [size::FIELD, size::LARGE_BUTTON]);
+    }
 }

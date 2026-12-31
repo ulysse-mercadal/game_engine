@@ -3,7 +3,7 @@
 use crate::edit_mode::start;
 use crate::keys::pressed_at;
 use crate::object_drag::{Kind, ObjectDrag};
-use crate::object_mode::{OBJECT_ENTRIES, ObjectAction};
+use crate::object_entries::{OBJECT_ENTRIES, ObjectAction};
 use crate::operations::{Choice, choices};
 use crate::state::{Edited, Modeling};
 use editor_api::egui::Ui;
@@ -23,14 +23,10 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
         return;
     };
     if let Some(edited) = edited {
-        if let Some(choice) = following_mouse(ctx, asked.operation) {
-            let held = ctx
-                .session
-                .get_or_default::<HeldTool>()
-                .id
-                .unwrap_or_default();
-            let choices = ctx.session.get_or_default::<ToolChoices>();
-            let choice = choice.with(choices.of(held));
+        let is_asked =
+            |held: &&Choice| held.look.id() == asked.operation && held.entry.follows_mouse;
+        let held = state.held_operation.as_ref().filter(is_asked).cloned();
+        if let Some(choice) = held.or_else(|| of_held_tool(ctx, asked.operation)) {
             start(ui, ctx, state, edited, choice);
             let drag = state.drag.take().zip(pressed_at(ui));
             state.drag = drag.map(|(drag, at)| drag.held_by(&asked, at, ctx.projection));
@@ -45,6 +41,20 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
         let drag = ObjectDrag::start(ctx, kind, entry.label, pointer);
         state.object_drag = drag.map(|drag| drag.held_by(&asked));
     }
+}
+
+/// An operation that follows the mouse, with what the user chose for the tool that they hold. `None` if there is
+/// none with this id.
+///
+/// # Arguments
+///
+/// * `ctx` - What the tool can read and change.
+/// * `operation` - The id of the operation.
+fn of_held_tool(ctx: &mut ToolContext, operation: &str) -> Option<Choice> {
+    let choice = following_mouse(ctx, operation)?;
+    let held = ctx.session.get_or_default::<HeldTool>().id;
+    let choices = ctx.session.get_or_default::<ToolChoices>();
+    Some(choice.with(choices.of(held.unwrap_or_default())))
 }
 
 /// An operation that follows the mouse. `None` if there is none with this id.

@@ -24,7 +24,7 @@ use crate::common::{Elements, selected, with_found, with_selection, without_sele
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
-use mesh_tools_types::{Selection, edge_loop, edge_ring, parts};
+use mesh_tools_types::{Selection, edge_loop, edge_ring, groups};
 use modeling_types::{Operation, OperationError};
 
 /// Selects everything, or nothing.
@@ -66,7 +66,28 @@ impl Operation for InvertSelection {
     }
 }
 
-/// Also selects what touches the selection.
+/// Whether the user sees each element of a mesh, in order.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `domain` - The kind of the elements.
+fn shown(mesh: &EditMesh, domain: Domain) -> impl Iterator<Item = bool> {
+    let hidden = mesh.values::<bool>(domain, names::HIDDEN);
+    (0..mesh.count(domain)).map(move |element| !hidden.is_some_and(|hidden| hidden[element]))
+}
+
+/// The ends of the edges that the user sees.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn shown_edges(mesh: &EditMesh) -> impl Iterator<Item = [u32; 2]> {
+    let edges = shown(mesh, Domain::Edge).zip(mesh.edges());
+    edges.filter_map(|(is_shown, ends)| is_shown.then_some(*ends))
+}
+
+/// Also selects what touches the selection, unless only something hidden links them.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.grow")]
 pub struct Grow;
@@ -75,13 +96,14 @@ impl Operation for Grow {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let old = selected(mesh)?;
         let mut vertices = old.vertices.clone();
-        for face in mesh.faces() {
+        let faces = shown(mesh, Domain::Face).zip(mesh.faces());
+        for (_, face) in faces.filter(|(is_shown, _)| *is_shown) {
             if face.vertices().any(|vertex| old.vertices[vertex as usize]) {
                 face.vertices()
                     .for_each(|vertex| vertices[vertex as usize] = true);
             }
         }
-        for ends in mesh.edges() {
+        for ends in shown_edges(mesh) {
             if ends.iter().any(|end| old.vertices[*end as usize]) {
                 ends.iter().for_each(|end| vertices[*end as usize] = true);
             }
@@ -116,7 +138,7 @@ impl Operation for Shrink {
     }
 }
 
-/// Selects the whole parts of the mesh that have something selected.
+/// Selects the whole parts of the mesh that have something selected. What is hidden links nothing.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.select_linked")]
 pub struct SelectLinked {
@@ -127,7 +149,7 @@ pub struct SelectLinked {
 impl Operation for SelectLinked {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let old = Selection::of(mesh);
-        let parts = parts(mesh);
+        let parts = groups(mesh.count(Domain::Vertex), shown_edges(mesh));
         let mut is_wanted = vec![false; parts.len()];
         match self.from {
             Some(vertex) if (vertex as usize) < parts.len() => {

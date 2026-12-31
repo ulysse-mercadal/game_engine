@@ -61,8 +61,10 @@ impl Action for ReadProtocol {
     }
 }
 
-/// Replaces the whole script of the scene. The answer tells why it is not right as `problem`, with
-/// the line: it is written anyway, but no game can use it.
+/// Replaces the whole script of the scene. If it is not valid Lua, the answer tells why as `problem`,
+/// with the line: it is written anyway, but no game can use it. The rest is only checked when games
+/// start, such as the messages that it declares: `network.read_games` then gives their state, which
+/// tells why they failed.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "network.write_script")]
 pub struct WriteProtocol {

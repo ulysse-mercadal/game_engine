@@ -10,8 +10,9 @@ use paint_types::{
     Canvas, Corner, Cover, FlatCanvas, Look, ModelCanvas, Rules, Seams, Triangle, UvTriangle,
 };
 use scene_editor_types::{MeshShapes, Projection};
-use scene_types::{GlobalTransform, Image, Mesh};
+use scene_types::{DrawnMeshes, GlobalTransform, Image, Material, Mesh, MeshInstance};
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// What takes time to compute, kept until something changes.
@@ -82,6 +83,7 @@ struct ModelKey {
 
 #[derive(Clone, PartialEq)]
 struct SeamsKey {
+    /// Revisions of the meshes that show the image, on any object.
     meshes: Vec<u64>,
     cover: Cover,
     margin: u32,
@@ -123,8 +125,8 @@ impl Surfaces {
         self.model.as_ref().map_or(&[], |(_, canvases)| canvases)
     }
 
-    /// What follows the pixels that the model shows. It is only computed again when the model
-    /// changed.
+    /// What follows the pixels that the model shows. The pixels that other objects show follow
+    /// nothing. It is only computed again when one of these meshes changed.
     ///
     /// # Arguments
     ///
@@ -132,10 +134,11 @@ impl Surfaces {
     /// * `target` - What is painted.
     /// * `margin` - How far it goes, in pixels.
     pub fn seams(&mut self, world: WorldView, target: &Target, margin: u32) -> Arc<Seams> {
+        let names = meshes_showing(world, target);
         let find = || {
             let assets = world.resource::<Assets>()?;
             Some(SeamsKey {
-                meshes: revisions(&assets, &target.meshes),
+                meshes: revisions(&assets, &names),
                 cover: cover(&assets, target)?,
                 margin,
             })
@@ -150,12 +153,46 @@ impl Surfaces {
         }
         let assets = world.resource::<Assets>();
         let assets = assets.as_deref();
-        let meshes = assets.map(|assets| meshes(assets, &target.meshes));
+        let meshes = assets.map(|assets| meshes(assets, &names));
         let triangles = meshes.into_iter().flatten().flat_map(uv_triangles);
         let seams = Arc::new(Seams::new(key.cover, triangles, margin));
         self.seams = Some((key, seams.clone()));
         seams
     }
+}
+
+/// The names of the meshes that show the image that is painted: those of the target, and those of
+/// every object with a material that has this image.
+///
+/// # Arguments
+///
+/// * `world` - The scene.
+/// * `target` - What is painted.
+fn meshes_showing(world: WorldView, target: &Target) -> Vec<String> {
+    let mut names: BTreeSet<_> = target.meshes.iter().cloned().collect();
+    let (Some(assets), Ok(image)) = (world.resource::<Assets>(), &target.image) else {
+        return names.into_iter().collect();
+    };
+    let shows = |(name, material): (&str, &Material)| {
+        let images = &material.images;
+        let images = [
+            &images.color,
+            &images.roughness_metallic,
+            &images.normal,
+            &images.occlusion,
+            &images.emission,
+        ];
+        images
+            .contains(&&Some(image.clone()))
+            .then(|| name.to_owned())
+    };
+    let materials: BTreeSet<_> = assets.all::<Material>().filter_map(shows).collect();
+    let own = world.query::<&MeshInstance>();
+    let computed = world.query::<&DrawnMeshes>();
+    let all = own.iter().chain(computed.iter().flat_map(|it| &it.0));
+    let all = all.filter(|it| materials.contains(&it.material));
+    names.extend(all.map(|it| it.mesh.clone()));
+    names.into_iter().collect()
 }
 
 /// The meshes that are loaded.
@@ -342,6 +379,100 @@ pub fn as_canvases(models: &[ModelCanvas]) -> Vec<&dyn Canvas> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_api::ecs::World;
+    use material_editor_types::{MaterialSlot, SlotPart, parts_of};
+    use paint_types::Pixels;
+    use scene_types::Vertex;
+
+    const IMAGE: &str = "textures/Atlas.png";
+    /// Side of the image, in pixels.
+    const SIDE: u32 = 32;
+
+    /// Puts in the scene an object that shows a square of the image.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    /// * `name` - The one of its mesh.
+    /// * `material` - What it is made of.
+    /// * `left` - The first column that it shows, of the 8 that it does.
+    fn show(world: &mut World, name: &str, material: &str, left: f32) -> Entity {
+        let corners = [[0.0, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0]];
+        let corners = corners.map(|[x, y]| Vertex {
+            position: [x, y, 0.0],
+            uv: [(left + x) / SIDE as f32, y / SIDE as f32],
+            ..Vertex::default()
+        });
+        let mesh = Mesh::new(corners.to_vec(), vec![0, 1, 2, 0, 2, 3]).unwrap();
+        world.resource_mut::<Assets>().unwrap().insert(name, mesh);
+        let instance = MeshInstance {
+            mesh: name.to_owned(),
+            material: material.to_owned(),
+        };
+        world.spawn(instance).unwrap()
+    }
+
+    /// The object that is painted shows the columns 0 to 7. The two others start at the columns 10
+    /// and 20, one with the same material and one with another.
+    #[test]
+    fn seams_leave_what_other_objects_show() {
+        let part = SlotPart {
+            label: "Color",
+            channels: [true; 4],
+            is_color: true,
+        };
+        let slot = MaterialSlot {
+            id: "test.color",
+            label: "Color",
+            order: 0,
+            parts: &[],
+            suffix: "color",
+            image: |images| &mut images.color,
+            blank: |_| [0; 4],
+            prepare: |_| {},
+        };
+        let mut world = World::new();
+        let mut assets = Assets::default();
+        assets.insert(IMAGE, Image::filled([SIDE; 2], [0; 4]).unwrap());
+        let mut material = Material::default();
+        material.images.color = Some(IMAGE.to_owned());
+        assets.insert("own", material.clone());
+        let mut glowing = Material::default();
+        glowing.images.emission = Some(IMAGE.to_owned());
+        assets.insert("glowing", glowing);
+        world.insert_resource(assets);
+        let object = show(&mut world, "painted", "own", 0.0);
+        let target = Target {
+            object,
+            user: parts_of(WorldView::new(&world), object).remove(0),
+            meshes: vec!["painted".to_owned()],
+            others: Vec::new(),
+            material,
+            slot,
+            part,
+            image: Ok(IMAGE.to_owned()),
+        };
+        let mut surfaces = Surfaces::default();
+        let mut columns = |world: &World| {
+            let seams = surfaces.seams(WorldView::new(world), &target, 4);
+            let mut pixels = Pixels::new([SIDE; 2], vec![0; (SIDE * SIDE * 4) as usize]);
+            let mut found = BTreeSet::new();
+            for index in (0..SIDE * SIDE).filter(|index| index % SIDE < 8) {
+                seams.spread(&mut pixels, index, |index| _ = found.insert(index));
+            }
+            let beside = found.into_iter().filter(|index| index / SIDE < 8);
+            let columns: BTreeSet<_> = beside.map(|index| index % SIDE).collect();
+            let right = columns.into_iter().filter(|column| *column < 24);
+            right.collect::<Vec<_>>()
+        };
+        assert_eq!(columns(&world), [8, 9, 10, 11]);
+        show(&mut world, "same", "own", 10.0);
+        assert_eq!(columns(&world), [8]);
+        show(&mut world, "plain", "", 8.0);
+        assert_eq!(columns(&world), [8]);
+        show(&mut world, "other", "glowing", 8.0);
+        assert!(columns(&world).is_empty());
+    }
 
     #[test]
     fn each_axis_of_symmetry_doubles_the_sides() {

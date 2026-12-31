@@ -194,15 +194,27 @@ struct Fixed;
 const MIN: FieldOption = FieldOption {
     id: "min",
     default: -100.0,
+    step: None,
+    smallest: f64::NEG_INFINITY,
+    largest: f64::INFINITY,
 };
 const MAX: FieldOption = FieldOption {
     id: "max",
     default: 100.0,
+    step: None,
+    smallest: f64::NEG_INFINITY,
+    largest: f64::INFINITY,
 };
 const BITS: FieldOption = FieldOption {
     id: "bits",
     default: 16.0,
+    step: Some(1.0),
+    smallest: 1.0,
+    largest: MOST_BITS,
 };
+
+/// That the number of a field can take.
+pub const MOST_BITS: f64 = 32.0;
 
 /// The bounds, and how many steps there are between them.
 ///
@@ -287,7 +299,7 @@ pub fn steps_of(bits: u32) -> f64 {
 /// Fails if it is not a whole number from 1 to 32.
 pub fn check_bits(field: &Field, option: &FieldOption) -> Result<(), NetworkError> {
     let bits = field.option(option);
-    match bits.fract() == 0.0 && (1.0..=32.0).contains(&bits) {
+    match bits.fract() == 0.0 && (1.0..=MOST_BITS).contains(&bits) {
         true => Ok(()),
         false => Err(NetworkError::new("`bits` must be from 1 to 32")),
     }

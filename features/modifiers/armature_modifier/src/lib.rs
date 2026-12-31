@@ -3,6 +3,7 @@
 mod blend;
 
 use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use blend::Blend;
 use edit_mesh_types::EditMesh;
 use engine_api::ecs::{Component, Entity};
@@ -50,6 +51,7 @@ pub struct Armature {
 
 /// A bone that a mesh is bound to.
 #[derive(Reflect, Clone, Debug, Default, PartialEq)]
+#[reflect(Default)]
 pub struct BoundBone {
     /// The group of vertices that follow it has the same name.
     pub name: String,

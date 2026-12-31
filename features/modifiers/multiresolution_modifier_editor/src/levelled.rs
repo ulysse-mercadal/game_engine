@@ -16,6 +16,8 @@ pub struct Levelled {
     pub mesh: Arc<EditMesh>,
     /// The levels that the user chose, up to how many there are. 0 while the modifier is off.
     pub chosen: Chosen,
+    /// The same, even while the modifier is off.
+    pub stored: Chosen,
     modifier: Option<Modifier>,
 }
 
@@ -55,19 +57,21 @@ impl Levelled {
         let modifier = modifiers.min_by_key(|modifier| !modifier.is_enabled);
         let most = level_count(&mesh);
         let level = |name: &str| {
-            let modifier = modifier.as_ref().filter(|it| it.is_enabled);
-            let settings = &modifier?.settings;
+            let settings = &modifier.as_ref()?.settings;
             let level = u32::try_from(settings.get(name)?.as_u64()?);
             Some(level.unwrap_or(most).min(most))
         };
-        let chosen = Chosen {
+        let stored = Chosen {
             shown: level("levels").unwrap_or_default(),
             sculpted: level("sculpt_levels").unwrap_or_default(),
         };
+        let is_on = modifier.as_ref().is_some_and(|it| it.is_enabled);
+        let chosen = if is_on { stored } else { Chosen::default() };
         Some(Self {
             object,
             mesh,
             chosen,
+            stored,
             modifier,
         })
     }

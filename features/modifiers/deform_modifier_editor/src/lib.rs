@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Deform".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
@@ -26,12 +28,13 @@ impl EditorPlugin for DeformEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
 
 fn look() -> ComponentLook {
-    ComponentLook::new(COMPONENT, Icon::Script)
+    ComponentLook::new(COMPONENT, Icon::ModifierDeform)
         .named("Deform")
         .added_elsewhere()
         .field(FieldLook::new("kind", "How").variants(&[

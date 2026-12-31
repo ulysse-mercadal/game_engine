@@ -197,7 +197,7 @@ fn a_box_cuts_the_mesh_and_what_is_left_can_be_sculpted() {
     drag(
         &mut window,
         Modifiers::NONE,
-        vec2(-300.0, -300.0),
+        vec2(-300.0, -260.0),
         vec2(300.0, -60.0),
     );
     let cut = mesh(&window, object);
@@ -282,7 +282,7 @@ fn an_ai_cuts_the_other_side_of_a_line() {
 fn a_cut_around_its_start_can_be_drawn_from_beside_the_mesh() {
     let (mut window, object) = open_ball();
     click_tool(&mut window, "Couper");
-    let [from, to] = [vec2(-300.0, -300.0), vec2(20.0, 300.0)];
+    let [from, to] = [vec2(-300.0, -260.0), vec2(20.0, 300.0)];
     drag(&mut window, Modifiers::NONE, from, to);
     let whole = volume(&mesh(&window, object));
     undo(&mut window);
@@ -292,5 +292,56 @@ fn a_cut_around_its_start_can_be_drawn_from_beside_the_mesh() {
     let around = volume(&mesh(&window, object));
     undo(&mut window);
     assert!(whole < around && around < volume(&mesh(&window, object)));
+    no_message(&window);
+}
+
+/// Presses the button with Alt, which turns the view, moves the mouse and releases it.
+///
+/// # Arguments
+///
+/// * `window` - The window of the editor.
+/// * `from` - Where the button goes down, from the middle of the view.
+/// * `to` - Where it goes up.
+pub fn turn_view(window: &mut Window, from: Vec2, to: Vec2) {
+    let button = |place, pressed| Event::PointerButton {
+        pos: CENTER + place,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::ALT,
+    };
+    let events = [
+        Event::PointerMoved(CENTER + from),
+        button(from, true),
+        Event::PointerMoved(CENTER + to),
+        button(to, false),
+    ];
+    for event in events {
+        window.event_modifiers(event, Modifiers::ALT);
+        window.run_steps(1);
+    }
+}
+
+#[test]
+fn turning_the_view_adds_no_corner_to_a_polygon() {
+    let (mut window, object) = open_ball();
+    choose_shape(&mut window, "Polygone");
+    click_tool(&mut window, "Masquer");
+    let [first, second, third] = [vec2(-60.0, 50.0), vec2(60.0, 50.0), vec2(0.0, -70.0)];
+    let end = |window: &mut Window| {
+        window.hover_at(CENTER + first);
+        window.run_steps(1);
+        press(window, Modifiers::NONE, Key::Enter);
+        ready(window);
+        put_away(&mesh(window, object))
+    };
+    for corner in [first, second] {
+        click_at(&mut window, CENTER + corner);
+    }
+    turn_view(&mut window, third, third);
+    assert_eq!(end(&mut window), 0);
+    for corner in [first, second, third] {
+        click_at(&mut window, CENTER + corner);
+    }
+    assert!(end(&mut window) > 0);
     no_message(&window);
 }

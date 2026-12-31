@@ -1,9 +1,8 @@
 use editor_api::PanelContext;
 use editor_api::egui::{
-    Color32, FontId, Galley, Popup, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    Color32, Popup, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use editor_api::ui_kit::{CHEVRON, Icon, Theme, line_top, semibold};
-use std::sync::Arc;
 
 engine_api::extension_point! {
     /// Buttons in the row over the view, after those of the view. They are only there while no game runs.
@@ -19,6 +18,12 @@ pub trait ViewButton: Send + Sync {
     /// [have its tools](editor_api::Workspace::with_tools_of). `None` for all of them.
     fn workspace(&self) -> Option<&str> {
         None
+    }
+
+    /// Whether it changes how the user sees the scene. It is then on the right of the row, instead of with the lists
+    /// of what to do.
+    fn is_for_sight(&self) -> bool {
+        false
     }
 
     /// Draws it, at each frame. [`action_list`] draws a button like the others.
@@ -68,102 +73,113 @@ impl ViewBar {
     pub const LINES: f32 = 72.0;
 }
 
-/// A button over the view that opens a list of ways to see the scene, which the caller shows.
+/// A small button over the view that opens a list of ways to see the scene, which the caller shows.
 ///
 /// # Arguments
 ///
 /// * `ui` - Where to draw it.
-/// * `name` - What the list is for. It is not written when the view is too narrow, if there is a choice.
+/// * `icon` - What it shows before its arrow, if other buttons do not show the choice already.
+/// * `name` - What the list is for. It is not written.
 /// * `value` - The current choice. Empty if the list has several ones.
-pub fn view_list(ui: &mut Ui, name: &str, value: &str) -> Response {
-    let fill = Theme::of(ui).panel;
-    let button = list_button(ui, name, value, fill);
-    button.widget_info(|| {
-        let mut info = WidgetInfo::labeled(Role::ComboBox, true, name);
-        info.current_text_value = (!value.is_empty()).then(|| value.to_owned());
-        info
-    });
+pub fn view_list(ui: &mut Ui, icon: Option<Icon>, name: &str, value: &str) -> Response {
+    const ARROW: f32 = 22.0;
+    const ICON: f32 = 22.0;
+    const PICTURE: f32 = 16.0;
+    let width = ARROW + icon.map_or(0.0, |_| ICON);
+    let (area, button) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::click());
+    let ink = background(ui, area, &button);
+    let arrow = area.right_center() - vec2(ARROW / 2.0, 0.0);
+    Icon::ChevronDown.paint(ui, arrow, CHEVRON, Theme::of(ui).secondary);
+    if let Some(icon) = icon {
+        let place = area.left_center() + vec2(ICON / 2.0 + 3.0, 0.0);
+        icon.paint(ui, place, PICTURE, ink);
+    }
+    describe(&button, name, value);
+    button.on_hover_text(name)
+}
+
+/// A name over the view that opens a list of ways to see the scene, which the caller shows.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw it.
+/// * `name` - What is written on it.
+/// * `value` - The current choice, for screen readers.
+pub fn view_menu(ui: &mut Ui, name: &str, value: &str) -> Response {
+    let button = named_button(ui, name);
+    describe(&button, name, value);
     button
 }
 
-/// A button over the view that opens a list of things to do, which the caller shows.
+/// A name over the view that opens a list of things to do, which the caller shows.
 ///
 /// # Arguments
 ///
 /// * `ui` - Where to draw it.
 /// * `name` - What is written on it.
 pub fn action_list(ui: &mut Ui, name: &str) -> Response {
-    let fill = Theme::of(ui).button;
-    let button = list_button(ui, name, "", fill);
+    let button = named_button(ui, name);
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     button
 }
 
-/// A button that opens a list.
+/// The height of a button.
+const HEIGHT: f32 = 28.0;
+
+/// Tells screen readers what a list is for.
 ///
 /// # Arguments
 ///
-/// * `ui` - Where to draw it.
-/// * `name` - What the list is for.
+/// * `button` - What opens the list.
+/// * `name` - What it is for.
 /// * `value` - The current choice, or nothing.
-/// * `fill` - The color behind.
-fn list_button(ui: &mut Ui, name: &str, value: &str, fill: Color32) -> Response {
-    const HEIGHT: f32 = 28.0;
-    const WIDE: f32 = 540.0;
-    let theme = Theme::of(ui);
-    let parts = list_texts(ui, name, value, ui.clip_rect().width() < WIDE);
-    let texts: f32 = parts.iter().map(|(text, _)| text.size().x + GAP).sum();
-    let space = vec2(texts + 36.0, HEIGHT);
-    let (area, response) = ui.allocate_exact_size(space, Sense::click());
-    let radius = HEIGHT / 2.0;
-    let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
-    let fill = match response.hovered() || is_open {
-        true => theme.hover,
-        false => fill,
-    };
-    ui.painter().rect_filled(area, radius, fill);
-    if response.has_focus() {
-        ui.painter()
-            .rect_stroke(area, radius, theme.focus(), StrokeKind::Inside);
-    }
-    if response.clicked() {
-        response.scroll_to_me(None);
-    }
-    let mut left = area.left() + 12.0;
-    for (text, ink) in parts {
-        let place = pos2(left, line_top(ui, &text, area.center().y));
-        left += text.size().x + GAP;
-        ui.painter().galley(place, text, ink);
-    }
-    let chevron = area.right_center() - vec2(16.0, 0.0);
-    Icon::ChevronDown.paint(ui, chevron, CHEVRON, theme.secondary);
-    response
+fn describe(button: &Response, name: &str, value: &str) {
+    button.widget_info(|| {
+        let mut info = WidgetInfo::labeled(Role::ComboBox, true, name);
+        info.current_text_value = (!value.is_empty()).then(|| value.to_owned());
+        info
+    });
 }
 
-/// The room after each text of a button.
-const GAP: f32 = 5.0;
-
-/// What is written on a button that opens a list, with the colors.
+/// A name that is a button.
 ///
 /// # Arguments
 ///
 /// * `ui` - Where to draw it.
-/// * `name` - What the list is for.
-/// * `value` - The current choice, or nothing.
-/// * `is_narrow` - Whether there is only room for the choice.
-fn list_texts(ui: &Ui, name: &str, value: &str, is_narrow: bool) -> Vec<(Arc<Galley>, Color32)> {
-    let theme = Theme::of(ui);
-    let write = |text: &str, font, ink| {
-        let text = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
-        (text, ink)
-    };
-    let strong = |text| write(text, semibold(12.0), theme.text);
-    match (value.is_empty(), is_narrow) {
-        (true, _) => vec![strong(name)],
-        (false, true) => vec![strong(value)],
-        (false, false) => {
-            let name = write(name, FontId::proportional(12.0), theme.secondary);
-            vec![name, strong(value)]
-        }
+/// * `name` - The name.
+fn named_button(ui: &mut Ui, name: &str) -> Response {
+    const PADDING: f32 = 12.0;
+    let ink = Theme::of(ui).text;
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.to_owned(), semibold(12.0), ink);
+    let space = vec2(text.size().x + 2.0 * PADDING, HEIGHT);
+    let (area, button) = ui.allocate_exact_size(space, Sense::click());
+    background(ui, area, &button);
+    if button.clicked() {
+        button.scroll_to_me(None);
     }
+    let place = pos2(area.left() + PADDING, line_top(ui, &text, area.center().y));
+    ui.painter().galley(place, text, ink);
+    button
+}
+
+/// Draws what is behind a button that opens a list. Returns the color to write with.
+///
+/// # Arguments
+///
+/// * `ui` - Where the button is.
+/// * `area` - Its area.
+/// * `button` - What the user does with it.
+fn background(ui: &Ui, area: Rect, button: &Response) -> Color32 {
+    let theme = Theme::of(ui);
+    let is_open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(button));
+    if button.hovered() || is_open {
+        ui.painter().rect_filled(area, HEIGHT / 2.0, theme.hover);
+    }
+    if button.has_focus() {
+        let ring = (HEIGHT / 2.0, theme.focus(), StrokeKind::Inside);
+        ui.painter().rect_stroke(area, ring.0, ring.1, ring.2);
+    }
+    theme.text
 }

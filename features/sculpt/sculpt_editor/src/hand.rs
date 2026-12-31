@@ -10,7 +10,7 @@ use crate::settings::{ALL_AT_ONCE, Held, SculptSettings};
 use crate::size::BrushSize;
 use crate::steps::{LateSteps, LateWhen, Step, steps};
 use crate::target::Target;
-use crate::texture::{BrushImages, BrushTexture, Found, View, can_follow};
+use crate::texture::{BrushImages, BrushTexture, Found, View, can_follow, reads_texture};
 use crate::trail::{Method, Push, Touch, Trail};
 use crate::whole_view::Whole;
 use edit_mesh_types::EditMesh;
@@ -149,7 +149,7 @@ impl Hand<'_, '_> {
             if !is_ready {
                 ui.ctx().request_repaint();
             }
-            return self.draw_area(ui, &tool);
+            return self.draw_area(ui, &tool, is_ready);
         }
         self.sculpting.gesture = None;
         if self.place_pivot(ui, is_ready) {
@@ -175,9 +175,7 @@ impl Hand<'_, '_> {
                 self.sculpting.late.add(steps(ui, self.ctx.view), when);
                 self.sculpting.is_held = self.sculpting.late.is_held();
             }
-            if self.ctx.view.hover_pos().is_some() {
-                self.run_shortcuts(ui, None);
-            }
+            self.point(ui, false);
             ui.ctx().request_repaint();
             return was_held || self.sculpting.is_held;
         }
@@ -229,11 +227,16 @@ impl Hand<'_, '_> {
         }
     }
 
-    /// Makes the surface the one of the object. Returns whether it is ready.
+    /// Makes the surface the one of the object, with the pivot that the user placed on it. Returns whether it is ready.
     fn follow_mesh(&mut self) -> bool {
         let (is_ready, moved) = self.sculptor.follow(self.ctx.world, self.target);
         if let Some(moved) = moved {
             self.ctx.commands.preview(moved);
+        }
+        let placed = self.settings.pivot.placed.as_mut();
+        let placed = placed.filter(|placed| is_ready && placed.object == self.target.object);
+        if let Some(placed) = placed {
+            placed.follow(&self.target.mesh);
         }
         is_ready
     }
@@ -436,6 +439,9 @@ impl Hand<'_, '_> {
             return;
         };
         let mut settings = self.settings.of(&kind);
+        if !reads_texture(&kind) {
+            settings.texture = BrushTexture::default();
+        }
         let pattern = match self.images.find(self.ctx.world, &settings.texture.image) {
             Found::Ready(pattern) => Some(pattern),
             Found::Soon => return ui.ctx().request_repaint(),
@@ -481,7 +487,6 @@ impl Hand<'_, '_> {
             cursor.center - ray.direction * FAR
         }));
         action.view = Some(self.view());
-        action.detail = detail;
         let last = self.sculpting.goal.take();
         let last = last.filter(|(brush, _)| *brush == kind.id).map(|it| it.1);
         let goal = self
@@ -495,6 +500,7 @@ impl Hand<'_, '_> {
             }
         };
         self.sculpting.goal = goal.clone().map(|goal| (kind.id, goal));
+        action.detail = detail;
         if action.detail.is_some() && !self.refine() {
             return;
         }
@@ -888,7 +894,7 @@ impl Hand<'_, '_> {
             let cursor = pointer.and_then(|place| self.cursor(place, &BrushSize::default()));
             let last = self.sculptor.pointed(self.target.object);
             let face = cursor.map(|cursor| cursor.face).or(last);
-            let change = ChangeSculpture::new(&command, face);
+            let change = ChangeSculpture::asked(ui, &command, face, self.settings);
             self.ctx.commands.act_late(&change);
         }
         if let Some(place) = pointer {

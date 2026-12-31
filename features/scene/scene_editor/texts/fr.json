@@ -20,7 +20,6 @@
   "Display": "Affichage",
   "Drag to turn the view, click an axis to look from there": "Glisser pour tourner la vue, cliquer un axe pour la voir de ce côté",
   "Drawn objects": "Objets dessinés",
-  "Memory of the images (KB)": "Mémoire des images (Ko)",
   "Duplicate": "Dupliquer",
   "Enable": "Activer",
   "Enable or disable": "Activer ou désactiver",
@@ -33,8 +32,11 @@
   "Hide or show": "Masquer ou afficher",
   "Hierarchy": "Hiérarchie",
   "Lit": "Éclairé",
+  "Look at everything": "Tout cadrer",
+  "Look at the selection": "Cadrer la sélection",
   "Make a group": "Grouper",
   "Material": "Matériau",
+  "Memory of the images (KB)": "Mémoire des images (Ko)",
   "Mesh": "Maillage",
   "Move": "Déplacer",
   "Move in the hierarchy": "Déplacer dans la hiérarchie",
@@ -71,5 +73,6 @@
   "The rendering stopped": "Le rendu s'est arrêté",
   "Top": "Dessus",
   "Turn the view": "Tourner la vue",
+  "Viewpoint": "Vue",
   "Visible layers": "Calques visibles"
 }

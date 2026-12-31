@@ -115,7 +115,9 @@ impl Action for RemoveOneBone {
 }
 
 /// Attaches the meshes of objects to a skeleton, so that its bones bend them. Each vertex gets
-/// weights for the bones around it. The mesh of a file becomes one that can be edited.
+/// weights for the bones around it. A mesh that was detached keeps those that it has, unless the
+/// skeleton has new bones: attach it once more to compute them again. The mesh of a file becomes one
+/// that can be edited.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "rig.attach")]
 pub struct Attach {

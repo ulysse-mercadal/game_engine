@@ -401,6 +401,84 @@ fn an_object_stays_on_its_vertex_when_meshes_are_joined() {
 }
 
 #[test]
+fn an_object_stays_on_its_vertex_when_its_mesh_is_divided() {
+    let mut session = Session::new();
+    let far = json!({ "translation": [5.0, 0.0, 0.0] });
+    let one = add_cube(&mut session, "One", far);
+    let two = add_cube(&mut session, "Two", json!({}));
+    let hat = add_cube(&mut session, "Hat", json!({}));
+    let both = json!({ "objects": all([one, two]) });
+    run(&mut session, &[("mesh.join", both)]);
+    shown(&mut session, two);
+    let attach = json!({ "mesh": format!("{two:?}"), "objects": all([hat]), "vertices": [8] });
+    run(&mut session, &[("mesh.attach_objects", attach)]);
+    shown(&mut session, two);
+    let point = |session: &Session| {
+        let world = session.window.state().world();
+        let points = world.query::<(Entity, &VertexPoint, &ChildOf)>();
+        let mut points = points.iter();
+        let (point, vertices, parent) = points.next().unwrap();
+        (point, vertices.vertices.clone(), parent.0)
+    };
+    let (entity, _, _) = point(&session);
+    let start = place(&session, entity).translation;
+    assert_eq!(point(&session), (entity, vec![8], two));
+
+    let known = objects(&session);
+    let parts = json!({ "objects": all([two]), "by": "LooseParts" });
+    run(&mut session, &[("mesh.separate", parts)]);
+    let new = objects(&session).into_iter().find(|it| !known.contains(it));
+    let new = new.unwrap();
+    shown(&mut session, new);
+    assert_eq!(point(&session), (entity, vec![0], new));
+    let now = place(&session, entity).translation;
+    assert!(now.abs_diff_eq(start, 1e-4), "{now} {start}");
+}
+
+#[test]
+fn an_object_on_vertices_that_are_divided_stays_where_it_is() {
+    let mut session = Session::new();
+    let far = json!({ "translation": [5.0, 0.0, 0.0] });
+    let one = add_cube(&mut session, "One", far);
+    let two = add_cube(&mut session, "Two", json!({}));
+    let hat = add_cube(&mut session, "Hat", json!({}));
+    let both = json!({ "objects": all([one, two]) });
+    run(&mut session, &[("mesh.join", both)]);
+    shown(&mut session, two);
+    let vertices = [0, 1, 8];
+    let attach = json!({ "mesh": format!("{two:?}"), "objects": all([hat]), "vertices": vertices });
+    run(&mut session, &[("mesh.attach_objects", attach)]);
+    shown(&mut session, two);
+    let start = place(&session, hat);
+    let parts = json!({ "objects": all([two]), "by": "LooseParts" });
+    run(&mut session, &[("mesh.separate", parts)]);
+    shown(&mut session, two);
+    let now = place(&session, hat);
+    assert!(now.abs_diff_eq(start, 1e-4), "{now} {start}");
+    let world = session.window.state().world();
+    assert_eq!(world.query::<&VertexPoint>().iter().count(), 0);
+}
+
+#[test]
+fn what_a_mesh_is_in_cannot_be_attached_to_it() {
+    let mut session = Session::new();
+    let group = add_cube(&mut session, "Group", json!({}));
+    let cube = add_cube(&mut session, "One", json!({}));
+    put_below(&mut session, cube, group);
+    shown(&mut session, cube);
+    let attach = json!({ "mesh": format!("{cube:?}"), "objects": all([group]), "vertices": [0] });
+    let actions = json!([{ "action": "mesh.attach_objects", "settings": attach }]);
+    let why = session.refused("run_actions", json!({ "label": "Non", "actions": actions }));
+    assert!(
+        why.contains(tr("An object cannot go below itself")),
+        "{why}"
+    );
+    let world = session.window.state().world();
+    assert_eq!(world.get::<ChildOf>(cube).unwrap().0, group);
+    assert!(world.get::<ChildOf>(group).is_none());
+}
+
+#[test]
 fn objects_are_attached_to_what_the_modifiers_give() {
     let mut session = Session::new();
     let cube = add_cube(&mut session, "One", json!({}));

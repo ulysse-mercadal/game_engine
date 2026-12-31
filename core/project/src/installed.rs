@@ -2,7 +2,7 @@
 
 use crate::ProjectError;
 use std::env::{current_exe, home_dir, var_os};
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
@@ -12,6 +12,8 @@ const SOURCES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
 const NAME: &str = "first_game";
 /// Where the project keeps its files as they were installed. The editor does not show it.
 const ORIGINALS: &str = ".installed";
+/// The file, among the originals, that a program locks while it updates the copy.
+const LOCK: &str = ".lock";
 
 /// The folder of the project to open when no other one is given.
 ///
@@ -59,7 +61,7 @@ fn user_data() -> Option<PathBuf> {
 }
 
 /// Brings the copy of the user to the version that is installed. What they changed or removed
-/// stays as they left it.
+/// stays as they left it. Two programs may start together: the second one waits for the first.
 ///
 /// # Arguments
 ///
@@ -67,6 +69,7 @@ fn user_data() -> Option<PathBuf> {
 /// * `copy` - The one of the user. It is created if it does not exist.
 fn update(installed: &Path, copy: &Path) -> io::Result<()> {
     let originals = copy.join(ORIGINALS);
+    let _lock = lock(&originals);
     for path in files(installed, Path::new(""))? {
         let new = fs::read(installed.join(&path))?;
         let original = read_if_any(&originals.join(&path))?;
@@ -79,6 +82,20 @@ fn update(installed: &Path, copy: &Path) -> io::Result<()> {
         write(&originals.join(&path), &new)?;
     }
     Ok(())
+}
+
+/// Waits until no other program updates the copy, and keeps the others out until the file is
+/// dropped. `None` if the folder cannot be written or locked: the copy may be up to date all the
+/// same.
+///
+/// # Arguments
+///
+/// * `originals` - Where the project keeps its files as they were installed.
+fn lock(originals: &Path) -> Option<File> {
+    fs::create_dir_all(originals).ok()?;
+    let file = File::create(originals.join(LOCK)).ok()?;
+    file.lock().ok()?;
+    Some(file)
 }
 
 /// Every file of a folder and of those inside, by their path from the first one.
@@ -132,6 +149,8 @@ fn write(path: &Path, content: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Barrier;
+    use std::thread;
 
     #[test]
     fn an_update_leaves_what_the_user_changed() {
@@ -159,6 +178,38 @@ mod tests {
             assert_eq!(read("shaders/new.wgsl").as_deref(), Some("second"));
             assert_eq!(read("scenes/start.scene").as_deref(), Some("mine"));
             assert_eq!(read("models/cube.gltf"), None);
+        }
+    }
+
+    #[test]
+    fn programs_that_start_together_share_the_copy() {
+        const PROGRAMS: usize = 8;
+        const FILES: usize = 200;
+        let folder = tempfile::tempdir().unwrap();
+        let installed = folder.path().join("installed");
+        let paths: Vec<_> = (0..FILES).map(|it| format!("scenes/{it}.scene")).collect();
+        for path in &paths {
+            write(&installed.join(path), path.as_bytes()).unwrap();
+        }
+        for round in 0..4 {
+            let copy = folder.path().join(format!("copy {round}"));
+            let start = Barrier::new(PROGRAMS);
+            let open = || {
+                start.wait();
+                update(&installed, &copy)
+            };
+            thread::scope(|scope| {
+                let programs = [(); PROGRAMS].map(|()| scope.spawn(open));
+                for program in programs {
+                    program.join().unwrap().unwrap();
+                }
+            });
+            for path in &paths {
+                assert_eq!(fs::read_to_string(copy.join(path)).unwrap(), *path);
+            }
+            let left = files(&copy, Path::new("")).unwrap().into_iter();
+            let drafts = left.filter(|path| path.extension().is_some_and(|it| it == "new"));
+            assert_eq!(drafts.count(), 0);
         }
     }
 }

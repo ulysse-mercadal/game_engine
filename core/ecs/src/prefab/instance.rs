@@ -277,12 +277,19 @@ impl World {
         self.insert(entity, instance).map(|_| ())
     }
 
-    /// Reads every value once, so that an error is found before anything changes.
+    /// Reads every value once, so that an error is found before anything changes. The
+    /// numbers of the nodes must leave some for new ones.
     ///
     /// # Arguments
     ///
     /// * `prefab` - The prefab.
     fn check_prefab(&self, prefab: &Prefab) -> Result<(), EcsError> {
+        let last = prefab.nodes.keys().last().copied();
+        let last = last.filter(|node| !is_node_number(*node));
+        let next = Some(prefab.next_node).filter(|node| *node > Entity::MAX_INDEX);
+        if let Some(number) = last.or(next) {
+            return Err(EcsError::InvalidEntity(Prefab::reference(number)));
+        }
         prefab.tree_order().ok_or(EcsError::PrefabNotATree)?;
         for (id, saved) in prefab.nodes.values().flat_map(|node| &node.components) {
             if [ChildOf::ID, PrefabInstance::ID].contains(&&**id) {
@@ -519,7 +526,8 @@ impl World {
     }
 
     /// Gives a number to each entity of a tree, parents first. Those that already
-    /// are in this prefab keep theirs.
+    /// are in this prefab keep theirs, unless it is too large, which only comes from a
+    /// broken file.
     ///
     /// # Arguments
     ///
@@ -527,7 +535,8 @@ impl World {
     /// * `root` - The entity at the top of the tree.
     fn number_nodes(&self, name: &str, root: Entity) -> Vec<(Entity, u32)> {
         let members = self.members_of(name, root).into_iter();
-        let known: HashMap<_, _> = members.map(|(node, entity)| (entity, node)).collect();
+        let known = members.filter(|(node, _)| is_node_number(*node));
+        let known: HashMap<_, _> = known.map(|(node, entity)| (entity, node)).collect();
         let first_free = self.prefabs.get(name).map(Prefab::free_node);
         let last_known = known.values().max().copied().unwrap_or(Prefab::ROOT);
         let mut free = first_free.unwrap_or_default().max(last_known + 1)..;
@@ -582,4 +591,13 @@ impl World {
         prefab.next_node = prefab.free_node().max(used.unwrap_or_default());
         Ok(prefab)
     }
+}
+
+/// Whether a node can have this number, and leave one for the next node.
+///
+/// # Arguments
+///
+/// * `number` - The number.
+fn is_node_number(number: u32) -> bool {
+    number < Entity::MAX_INDEX
 }

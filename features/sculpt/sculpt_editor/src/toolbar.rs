@@ -3,15 +3,12 @@ use crate::filter_settings::Filtered;
 use crate::settings::{Held, SculptSettings};
 use crate::transform_view::TransformTool;
 use editor_api::egui::{Response, Ui, vec2};
-use editor_api::ui_kit::{Icon, segments, semibold, size, text_width, tool_line, tool_toggle, tr};
+use editor_api::ui_kit::{Icon, ToolLine, segments, size, tool_toggle, tr};
 use editor_api::{ActionContext, ToolbarPart};
 use sculpt_editor_types::{AreaShape, AreaTool, area_tools};
 
 /// The room of each shape.
 const SHAPE_WIDTH: f32 = 59.0;
-
-/// The room around the name of a tool, with its icon.
-const AROUND_NAME: f32 = 38.0;
 
 /// The room of a button without a name, with what is between two of them.
 const ICON_WIDTH: f32 = 38.0;
@@ -143,14 +140,14 @@ fn has_room(ui: &Ui, names: impl Iterator<Item = &'static str>) -> bool {
     start + shapes + icons + named.sum::<f32>() <= ui.clip_rect().width()
 }
 
-/// The room of a button with its name.
+/// The room of a button with its name, whatever its icon is.
 ///
 /// # Arguments
 ///
 /// * `ui` - The toolbar.
 /// * `name` - The name.
 fn name_width(ui: &Ui, name: &str) -> f32 {
-    text_width(ui, name, semibold(12.0)) + AROUND_NAME
+    ToolLine::new(Icon::Brush, name).width(ui)
 }
 
 /// A button with an icon, and with a name if there is room.
@@ -167,7 +164,7 @@ fn tool_button(ui: &mut Ui, icon: Icon, name: &str, is_on: bool, has_name: bool)
         return tool_toggle(ui, icon, name, is_on);
     }
     let width = name_width(ui, name);
-    tool_line(ui, icon, name, is_on, width)
+    ToolLine::new(icon, name).on(is_on).show(ui, width)
 }
 
 /// What the user reads for a shape.
@@ -181,5 +178,26 @@ fn shape_name(shape: AreaShape) -> &'static str {
         AreaShape::Lasso => tr("Lasso"),
         AreaShape::Line => tr("Line"),
         AreaShape::Polygon => tr("Polygon"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_api::egui::{Context, RawInput};
+    use editor_api::ui_kit::install;
+
+    #[test]
+    fn the_name_of_a_tool_is_whole() {
+        let ctx = Context::default();
+        install(&ctx);
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            for name in [SPREAD, "Mask", "Smooth"] {
+                let needed = ToolLine::new(Icon::Spread, name).width(ui);
+                let width = tool_button(ui, Icon::Spread, name, true, true).rect.width();
+                assert!(width >= needed, "{name}: {width} instead of {needed}");
+            }
+        });
+        output.textures_delta.clear();
     }
 }

@@ -1,5 +1,7 @@
 //! Meshes made in the workspace "Modeling".
 
+use crate::assistant::{Session, run};
+use crate::choose;
 use crate::scenes::Copy;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Topology};
@@ -7,25 +9,31 @@ use editor_api::egui::accesskit::{Role, Toggled};
 use editor_api::egui::util::IdTypeMap;
 use editor_api::egui::{
     Event, Id, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase,
-    Vec2, pos2, vec2,
+    Vec2, ViewportCommand, pos2, vec2,
 };
+use editor_api::{EditorPlugin, EditorRegistrar, WorldView};
 use egui_kittest::Node;
 use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{ChildOf, Entity};
-use engine_api::{Assets, Command, Task, Tasks};
+use engine_api::{Assets, Command, Manifest, Task, Tasks};
 use glam::{Mat3, Quat, Vec3};
 use image::Rgba;
 use measure_tool_editor::Rulers;
 use mesh_tools_types::{Selection, active};
-use modeling_editor_types::{Cursor, HeldTool, KeptSettings, LastOperation};
+use modeling_editor_types::{
+    AddMesh, Cursor, HeldTool, KeptSettings, LastOperation, MenuAction, MenuActions, ModifierLook,
+    ModifierLooks, WorkOn, menus,
+};
 use modeling_types::{
-    ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe, modifiers_of,
-    ready_path,
+    MeshInEdit, ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe,
+    modifiers_of, ready_path,
 };
 use notes_types::Notes;
-use scene_editor_types::ToolSettings;
-use scene_types::{GlobalTransform, Hidden, MeshInstance, Transform};
+use scene_editor_types::{ToolSettings, ViewMarks};
+use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Mesh, MeshInstance, Name, Transform};
+use serde_json::json;
 use std::f32::consts::FRAC_PI_2;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -37,6 +45,106 @@ pub const OVER: Pos2 = pos2(700.0, 420.0);
 const CORNER: Pos2 = pos2(780.0, 382.0);
 /// The middle of this cube.
 const CENTER: Pos2 = pos2(695.0, 506.0);
+
+/// The lines of the list of the tools that open another list, with the tools behind each one.
+const FAMILIES: [(&str, &[&str]); 12] = [
+    ("Sélection", &["Au clic", "Boîte", "Cercle", "Lasso"]),
+    ("Taille", &["Redimensionner", "Cage de taille"]),
+    ("Extrusion", &["Extruder"]),
+    ("Biseau", &["Biseauter"]),
+    ("Boucle", &["Boucle", "Border"]),
+    ("Découpe", &["Couteau", "Couper en deux"]),
+    ("Déchirure", &["Déchirer", "Prolonger"]),
+    ("Surface", &["Lisser", "Bousculer"]),
+    ("Glissement", &["Glisser arêtes", "Glisser points"]),
+    ("Volume", &["Selon normales", "Pousser ou tirer"]),
+    ("Forme", &["Cisailler", "En sphère"]),
+    (
+        "Notes",
+        &["Note libre", "Note droite", "Note polygone", "Gommer"],
+    ),
+];
+
+/// Clicks on a button, or on a tool. The one behind another line is taken from its list.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `label` - What it says.
+fn click(window: &mut Window, label: &str) {
+    const LONGEST: usize = 60;
+    if label == "Mesurer" {
+        window
+            .get_by_role_and_label(Role::Button, label)
+            .scroll_to_me();
+        window.run_steps(3);
+    }
+    let family = FAMILIES.iter().find(|(_, tools)| tools.contains(&label));
+    let line = |window: &Window, name| {
+        let lines = window.query_all_by_role_and_label(Role::ComboBox, name);
+        let line = lines.min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
+        line.map(|line| {
+            line.scroll_to_me();
+            line.rect().center()
+        })
+    };
+    let family = family.map(|(name, _)| *name);
+    if let Some(name) = family.filter(|_| !is_shown(window, label)) {
+        line(window, name);
+        window.run_steps(3);
+        let line = line(window, name).expect("the list of the tools is open");
+        window.hover_at(line);
+        let mut steps = 0..LONGEST;
+        while !is_shown(window, label) && steps.next().is_some() {
+            window.run_steps(1);
+        }
+        if !is_shown(window, label) {
+            return click_at(window, line);
+        }
+    }
+    crate::window::click(window, label);
+}
+
+/// Chooses something in a window of the toolbar, then closes it.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `button` - The name of the option.
+/// * `role` - Whether there can be several choices.
+/// * `choice` - What to choose.
+fn choose_above(window: &mut Window, button: &str, role: Role, choice: &str) {
+    let button = window.get_by_role_and_label(Role::ComboBox, button);
+    button.click();
+    window.run_steps(3);
+    window.get_by_role_and_label(role, choice).click();
+    window.run_steps(3);
+    window.key_press(Key::Escape);
+    window.run_steps(3);
+}
+
+/// A line of a list. The hierarchy, at the right of the window, can have an object with the same name.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `name` - What the user reads.
+fn beside_the_hierarchy<'a>(window: &'a Window, name: &'a str) -> Node<'a> {
+    let mut lines = window.get_all_by_role_and_label(Role::Button, name);
+    let line = lines.find(|line| line.rect().right() < 1120.0);
+    line.expect("the list has the line")
+}
+
+/// Hides the example of the tool that is held, which is over the view.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn hide_example(window: &mut Window) {
+    if is_shown(window, HIDE_EXAMPLE) {
+        click(window, HIDE_EXAMPLE);
+    }
+}
 
 fn open_modeling() -> Window {
     let mut window = open();
@@ -394,6 +502,52 @@ fn the_selection_goes_on_from_the_last_element() {
     no_message(&window);
 }
 
+/// Selects two faces that touch each other, then goes to the next one and back with Alt.
+///
+/// # Arguments
+///
+/// * `key` - What the system says of the key that writes a plus.
+/// * `modifiers` - What is held with it.
+fn go_to_the_next_with(key: Key, modifiers: Modifiers) {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    click_at(&mut window, CORNER + vec2(-60.0, 40.0));
+    click_with(&mut window, CORNER - vec2(0.0, 30.0), Modifiers::COMMAND);
+    wait(&mut window);
+    assert_eq!(selected(&mut window, Domain::Face), 2);
+    for pressed in [true, false] {
+        window.event_modifiers(
+            Event::Key {
+                key,
+                physical_key: Some(Key::Equals),
+                pressed,
+                repeat: false,
+                modifiers,
+            },
+            modifiers,
+        );
+    }
+    window.run_steps(3);
+    wait(&mut window);
+    assert_eq!(selected(&mut window, Domain::Face), 3);
+    press(&mut window, Modifiers::ALT, Key::Minus);
+    assert_eq!(selected(&mut window, Domain::Face), 2);
+    no_message(&window);
+}
+
+/// Most keyboards write a plus with Shift.
+#[test]
+fn the_plus_of_a_keyboard_goes_to_the_next_element() {
+    go_to_the_next_with(Key::Plus, Modifiers::ALT | Modifiers::SHIFT);
+}
+
+/// On macOS, Option writes another sign, so only the place of the key is known.
+#[test]
+fn the_plus_that_option_replaces_goes_to_the_next_element() {
+    go_to_the_next_with(Key::Equals, Modifiers::ALT | Modifiers::SHIFT);
+    go_to_the_next_with(Key::Equals, Modifiers::ALT);
+}
+
 #[test]
 fn a_box_selects_what_is_seen_or_everything() {
     let mut window = edit_cube();
@@ -727,22 +881,52 @@ fn objects_are_deleted_from_the_hierarchy_too() {
     assert!(count(&window) < before);
 }
 
+/// The name is only written where the objects are listed.
+#[test]
+fn a_rename_without_the_hierarchy_does_not_start_later() {
+    let mut window = open_modeling();
+    open_tab(&mut window, "Hiérarchie");
+    click(&mut window, "Crates");
+    let crates = find(window.state().world(), "Crates");
+    let name = |window: &Window| {
+        let world = window.state().world();
+        world.get::<Name>(crates).unwrap().0.clone()
+    };
+    let rename = |window: &mut Window, name| {
+        type_text(window, name);
+        press(window, Modifiers::NONE, Key::Enter);
+    };
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::F2);
+    rename(&mut window, "Moon");
+    assert_eq!(name(&window), "Moon");
+
+    choose(&mut window, "Panneaux", "Hiérarchie");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::F2);
+    choose(&mut window, "Panneaux", "Hiérarchie");
+    rename(&mut window, "Star");
+    assert_eq!(name(&window), "Moon");
+}
+
 /// The lists stay on a single line, and none goes under the axes. The wheel brings the last ones, and does not
 /// move the view.
 #[test]
 fn the_lists_scroll_in_a_narrow_view() {
     let mut window = edit_cube();
     let place = |window: &Window, name| window.get_by_role_and_label(Role::Button, name).rect();
-    let [first, last] = ["Sélection", "Maillage"].map(|name| place(&window, name));
+    let [first, last] = ["Sélection", "UV"].map(|name| place(&window, name));
     assert_eq!(first.top(), last.top());
     window.set_size(vec2(960.0, 900.0));
     window.run_steps(3);
     let axes = place(&window, "Tourner la vue");
-    let render = window.get_by_role_and_label(Role::ComboBox, "Rendu").rect();
-    let before = place(&window, "Maillage");
-    assert_eq!(render.top(), before.top());
-    assert!(before.right() > axes.left(), "{before} {axes}");
-    window.hover_at(render.center());
+    let views = window.get_by_role_and_label(Role::ComboBox, "Vue").rect();
+    let sight = window.get_by_role_and_label(Role::ComboBox, "Rendu").rect();
+    assert!(sight.right() <= axes.left(), "{sight} {axes}");
+    let before = place(&window, "UV");
+    assert_eq!(views.top(), before.top());
+    assert!(before.right() > sight.left(), "{before} {sight}");
+    window.hover_at(views.center());
     window.event(Event::MouseWheel {
         unit: MouseWheelUnit::Point,
         delta: vec2(0.0, -400.0),
@@ -751,8 +935,8 @@ fn the_lists_scroll_in_a_narrow_view() {
         modifiers: Modifiers::NONE,
     });
     window.run_steps(20);
-    let after = place(&window, "Maillage");
-    assert!(after.right() <= axes.left(), "{after} {axes}");
+    let after = place(&window, "UV");
+    assert!(after.right() <= sight.left(), "{after} {sight}");
     no_message(&window);
 }
 
@@ -854,6 +1038,74 @@ fn the_axes_of_a_mirror_are_in_one_field() {
     no_message(&window);
 }
 
+/// Turns the option of an angle on, and reads the angle that it starts with, in degrees.
+///
+/// # Arguments
+///
+/// * `group` - The line of the menu that has the modifier.
+/// * `name` - The name of the modifier.
+/// * `title_of_group` - What opens the settings that have the option. `None` if they are open.
+/// * `option` - What the option says.
+/// * `component` - The settings of the modifier.
+/// * `setting` - The name of the angle in them.
+fn angle_turned_on(
+    [group, name]: [&str; 2],
+    title_of_group: Option<&str>,
+    option: &str,
+    [component, setting]: [&str; 2],
+) -> f64 {
+    let mut window = edit_cube();
+    open_tab(&mut window, "Modificateurs");
+    for entry in ["Ajouter un modificateur", group, name] {
+        click(&mut window, entry);
+    }
+    if let Some(label) = title_of_group {
+        title(&window, label).click();
+        window.run_steps(3);
+    }
+    let angle = |window: &Window| {
+        let world = window.state().world();
+        let value = world.value(only_modifier(window), component);
+        value.unwrap().unwrap()[setting].as_f64()
+    };
+    let toggle = |window: &mut Window| {
+        let toggle = window.get_by_role_and_label(Role::CheckBox, option);
+        toggle.click();
+        window.run_steps(3);
+    };
+    if angle(&window).is_some() {
+        toggle(&mut window);
+    }
+    assert_eq!(angle(&window), None);
+    toggle(&mut window);
+    angle(&window).expect("it is on").to_degrees()
+}
+
+#[test]
+fn the_angle_that_splits_edges_starts_with_its_usual_value() {
+    let modifier = ["Génération", "Séparation d'arêtes"];
+    let setting = ["modifier.edge_split", "angle"];
+    let angle = angle_turned_on(modifier, None, "Au-delà d'un angle", setting);
+    assert!((angle - 30.0).abs() < 1e-3, "{angle}");
+}
+
+#[test]
+fn the_angle_that_merges_faces_starts_with_a_useful_value() {
+    let modifier = ["Génération", "Remaillage"];
+    let setting = ["modifier.remesh", "flattens"];
+    let option = "Fusionner les faces à plat";
+    let angle = angle_turned_on(modifier, Some("Précision"), option, setting);
+    assert!((angle - 1.0).abs() < 1e-3, "{angle}");
+}
+
+#[test]
+fn the_angle_of_a_projector_starts_with_a_useful_value() {
+    let modifier = ["Données", "Projeter les UV"];
+    let setting = ["modifier.uv_project", "angle"];
+    let angle = angle_turned_on(modifier, Some("Image"), "Angle de vue", setting);
+    assert!((angle - 45.0).abs() < 1e-3, "{angle}");
+}
+
 /// A switch that is not the same everywhere is first turned on.
 #[test]
 fn an_axis_changes_alone_for_several_mirrors() {
@@ -871,11 +1123,7 @@ fn an_axis_changes_alone_for_several_mirrors() {
     });
     window.state_mut().selection().select_all(mirrors);
     window.run_steps(3);
-    window.get_by_label_contains("autres onglets").click();
-    window.run_steps(3);
-    let tab = window.query_by_label("Propriétés");
-    tab.expect("the panel is in the menu").click();
-    window.run_steps(3);
+    open_tab(&mut window, "Propriétés");
     let axes = |window: &Window| {
         let world = window.state().world();
         mirrors.map(|mirror| {
@@ -1341,9 +1589,7 @@ fn area_in_outlines(window: &mut Window, objects: &[Entity]) -> f32 {
         .select_all(objects.iter().copied());
     window.run_steps(1);
     let before = mesh(window);
-    click(window, "Faces");
-    click(window, "Arêtes");
-    click(window, "Couper et tourner");
+    click(window, "Maillage");
     click(window, "Couper le long du contour des autres objets");
     let after = mesh(window);
     let inside: Vec<_> = Selection::of(&after).elements(Domain::Face).collect();
@@ -1402,6 +1648,7 @@ fn a_knife_cuts_from_click_to_click() {
     let mut window = edit_cube();
     let before = mesh(&mut window);
     press(&mut window, Modifiers::NONE, Key::K);
+    hide_example(&mut window);
     let start = CORNER + vec2(-430.0, 60.0);
     for along in [0.0, 430.0, 660.0] {
         click_view(&mut window, start + vec2(along, 0.0));
@@ -1494,13 +1741,17 @@ fn a_mesh_has_no_outline_while_it_is_edited() {
 /// * `window` - The window.
 /// * `name` - What the user clicks for the shape.
 fn choose_with_the_mouse(window: &mut Window, name: &str) {
-    window.hover_at(OVER);
-    press(window, Modifiers::SHIFT, Key::A);
-    let mouse = window.query_by_role_and_label(Role::RadioButton, "À la souris");
-    mouse.expect("the window is open").click();
+    const LIST: f32 = 1200.0;
+    click(window, "Tracer une forme");
+    hide_example(window);
+    let shapes = window.get_all_by_role_and_label(Role::ComboBox, "Forme");
+    let shapes = shapes.last().expect("the tool has settings");
+    shapes.click();
     window.run_steps(3);
-    let shape = window.get_all_by_role_and_label(Role::Button, name).next();
-    shape.expect("the window has the shape").click();
+    let shapes = window.get_all_by_role_and_label(Role::Button, name);
+    let place = shapes.map(|shape| shape.rect()).find(|it| it.left() > LIST);
+    let place = place.expect("the list has the shape").center();
+    click_at(window, place);
     window.run_steps(3);
 }
 
@@ -1597,6 +1848,7 @@ fn a_ruler_goes_from_corner_to_corner() {
     let mut window = edit_cube();
     let before = mesh(&mut window);
     click(&mut window, "Mesurer");
+    hide_example(&mut window);
     let end = CORNER + vec2(-200.0, 100.0);
     drag(&mut window, CORNER, end - CORNER);
     let rulers = |window: &mut Window| {
@@ -2000,14 +2252,14 @@ fn a_plane_is_drawn_in_one_drag() {
     assert_eq!(place.scale.y, 1.0);
     assert!(place.translation.y.abs() < 1e-4, "{place:?}");
     let held = window.state_mut().session().get::<HeldTool>().copied();
-    assert_eq!(held, Some(HeldTool::default()));
+    assert_eq!(held.and_then(|held| held.id), Some("draw_tools.shape"));
     no_message(&window);
 }
 
 #[test]
 fn a_shape_is_added_from_the_panel_to_the_edited_mesh() {
     let mut window = edit_cube();
-    click(&mut window, "Ajouter un mesh");
+    click(&mut window, "Ajouter");
     assert!(window.query_by_label("Cage").is_none());
     click(&mut window, "Plan");
     wait(&mut window);
@@ -2166,19 +2418,14 @@ fn a_handle_that_is_released_at_once_changes_nothing() {
 /// The corner on the left of the closest one, on the top of a cube that is looked at.
 const NEXT_CORNER: Pos2 = pos2(369.0, 314.0);
 
-/// Clicks on a box to check, in the window of a button of the toolbar.
+/// Makes what moves stick to something, and to nothing else.
 ///
 /// # Arguments
 ///
 /// * `window` - The window.
-/// * `button` - What the button is called.
-/// * `name` - What is next to the box.
-fn check_option(window: &mut Window, button: &str, name: &str) {
-    click(window, &format!("Options : {button}"));
-    window.get_by_role_and_label(Role::CheckBox, name).click();
-    window.run_steps(2);
-    window.key_press(Key::Escape);
-    window.run_steps(2);
+/// * `target` - What it sticks to.
+fn stick_to(window: &mut Window, target: &str) {
+    choose_above(window, "Aimant", Role::CheckBox, target);
 }
 
 /// Moves the corner of a cube with the mouse, almost onto the next one.
@@ -2206,11 +2453,10 @@ fn a_corner_stops_on_another_one() {
         let there = mesh.positions().iter();
         there.filter(|it| it.distance(place) < 1e-5).count() == 2
     };
-    check_option(&mut window, "Aimant", "Sommets");
     let [_, free] = move_corner(&mut window);
     assert!(!is_doubled(&free), "the magnet is off");
     undo(&mut window);
-    click(&mut window, "Aimant");
+    stick_to(&mut window, "Sommet");
     let [_, held] = move_corner(&mut window);
     assert!(is_doubled(&held), "{:?}", held.positions());
     no_message(&window);
@@ -2222,8 +2468,7 @@ fn an_object_stops_on_another_one() {
     let mut window = edit_cube();
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::Tab);
-    check_option(&mut window, "Aimant", "Sommets");
-    click(&mut window, "Aimant");
+    stick_to(&mut window, "Sommet");
     window.hover_at(OVER);
     press(&mut window, Modifiers::SHIFT, Key::D);
     for key in [Key::X, Key::Num3, Key::Enter, Key::G] {
@@ -2247,7 +2492,9 @@ fn a_magnet_that_comes_late_stops_at_the_same_place() {
         let mut window = edit_cube();
         window.hover_at(OVER);
         press(&mut window, Modifiers::NONE, Key::Tab);
-        check_option(&mut window, "Aimant", "Sommets");
+        stick_to(&mut window, "Sommet");
+        let settings = window.state_mut().session();
+        settings.get_or_default::<ToolSettings>().is_snapping = false;
         window.hover_at(OVER);
         press(&mut window, Modifiers::SHIFT, Key::D);
         for key in [Key::X, Key::Num3, Key::Enter, Key::G] {
@@ -2279,8 +2526,7 @@ fn a_magnet_that_comes_late_stops_at_the_same_place() {
 #[test]
 fn a_copy_stops_on_its_original() {
     let mut window = edit_cube();
-    check_option(&mut window, "Aimant", "Sommets");
-    click(&mut window, "Aimant");
+    stick_to(&mut window, "Sommet");
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::A);
     press(&mut window, Modifiers::SHIFT, Key::D);
@@ -2298,7 +2544,6 @@ fn a_copy_stops_on_its_original() {
 #[test]
 fn only_what_goes_somewhere_stops_on_a_mesh() {
     let mut window = edit_cube();
-    check_option(&mut window, "Aimant", "Sommets");
     let sized = |window: &mut Window| {
         click_at(window, CORNER);
         window.hover_at(CORNER);
@@ -2311,8 +2556,7 @@ fn only_what_goes_somewhere_stops_on_a_mesh() {
         after
     };
     let free = sized(&mut window);
-    check_option(&mut window, "Aimant", "Pas de la grille");
-    click(&mut window, "Aimant");
+    stick_to(&mut window, "Grille");
     let settings = window.state_mut().session();
     settings.get_or_default::<ToolSettings>().snap.distance = 1e-6;
     let held = sized(&mut window);
@@ -2320,27 +2564,30 @@ fn only_what_goes_somewhere_stops_on_a_mesh() {
     assert!(places.clone().all(|(a, b)| a.distance(*b) < 1e-3));
 }
 
-/// Something else that the user opens closes the window, even under a list.
+/// Another button of the toolbar takes the place of the window that is open.
 #[test]
 fn a_window_does_not_stay_under_another_menu() {
     let mut window = edit_cube();
-    let button = "Déplacer aussi autour de la sélection";
-    click(&mut window, &format!("Options : {button}"));
     let list = |window: &mut Window, name: &str| {
         window.get_by_role_and_label(Role::ComboBox, name).click();
         window.run_steps(3);
     };
-    list(&mut window, "Atténuation");
+    list(&mut window, "Influence");
+    assert!(window.query_by_label("Constante").is_none());
+    window
+        .get_by_role_and_label(Role::RadioButton, "Oui")
+        .click();
+    window.run_steps(3);
     assert!(window.query_by_label("Constante").is_some());
-    list(&mut window, "Point de pivot");
-    assert!(window.query_by_label("Atténuation").is_none());
+    list(&mut window, "Pivot");
+    assert!(window.query_by_label("Constante").is_none());
     assert!(window.query_by_label("Centre de la boîte").is_some());
 }
 
 #[test]
 fn both_sides_of_a_mesh_move_at_once() {
     let mut window = edit_cube();
-    click(&mut window, "Symétrie");
+    choose_above(&mut window, "Symétrie", Role::CheckBox, "Gauche et droite");
     let [before, after] = move_corner(&mut window);
     let moved = |from: Vec3| {
         let index = before.positions().iter().position(|it| *it == from);
@@ -2372,16 +2619,7 @@ fn what_grows_goes_away_from_the_pivot() {
     };
     let around_middle = grown(&mut window);
     assert_eq!(around_middle, start.map(|corner| corner * 2.0));
-    window
-        .get_by_role_and_label(Role::ComboBox, "Point de pivot")
-        .click();
-    window.run_steps(3);
-    window
-        .get_all_by_role_and_label(Role::Button, "Curseur 3D")
-        .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
-        .expect("it is in the list")
-        .click();
-    window.run_steps(3);
+    choose_above(&mut window, "Pivot", Role::RadioButton, "Curseur 3D");
     let around_cursor = grown(&mut window);
     assert_eq!(around_cursor, [Vec3::splat(-0.5), Vec3::splat(1.5)]);
     no_message(&window);
@@ -2419,10 +2657,15 @@ fn objects_grow_from_the_same_point() {
 #[test]
 fn the_curve_of_the_spread_is_chosen_in_its_window() {
     let mut window = edit_cube();
-    let button = "Déplacer aussi autour de la sélection";
-    click(&mut window, button);
-    click(&mut window, &format!("Options : {button}"));
-    choose_in(&mut window, "Atténuation", "Linéaire");
+    let button = window.get_by_role_and_label(Role::ComboBox, "Influence");
+    button.click();
+    window.run_steps(3);
+    for choice in ["Oui", "Linéaire"] {
+        window
+            .get_by_role_and_label(Role::RadioButton, choice)
+            .click();
+        window.run_steps(3);
+    }
     write_number(&mut window, "Rayon", "3");
     let kept = window.state_mut().session().get::<KeptSettings>().unwrap();
     let spread = &kept.0["spread"];
@@ -2465,15 +2708,14 @@ fn show(window: &mut Window, name: &str) {
 }
 
 #[test]
-fn the_elements_are_counted_in_the_view() {
+fn the_elements_are_counted_below_the_panels() {
     let mut window = edit_cube();
     window.hover_at(OVER);
     press(&mut window, Modifiers::ALT, Key::A);
     let none = "Sommets 0 / 8   Arêtes 0 / 12   Faces 0 / 6   Triangles 12";
-    let tab = window.get_by_role_and_label(Role::Tab, "Scène").rect();
     let counts = window.get_by_label(none).rect();
-    assert!(counts.bottom() > 865.0, "{counts}");
-    assert!(counts.left() < tab.left() + 20.0, "{counts}");
+    assert!(counts.top() > 888.0, "{counts}");
+    assert!(counts.right() > 1410.0, "{counts}");
     click_at(&mut window, CORNER);
     let one = "Sommets 1 / 8   Arêtes 0 / 12   Faces 0 / 6   Triangles 12";
     assert!(window.query_by_label(one).is_some());
@@ -2555,17 +2797,14 @@ fn what_is_wrong_in_a_mesh_is_found_again_when_it_changes() {
     assert!(window.query_by_label("Rien n'a été trouvé.").is_none());
 }
 
-/// The list of the mesh fits on a screen, and does not repeat the tools beside the view.
+/// The longest list fits on a screen.
 #[test]
-fn the_list_of_the_mesh_is_short() {
+fn the_list_of_the_mesh_fits_on_a_screen() {
     let mut window = edit_cube();
     click(&mut window, "Maillage");
     let line = |name| window.get_by_role_and_label(Role::Button, name).rect();
-    let height = line("Autres outils").bottom() - line("Faces planes").top();
-    assert!(height < 360.0, "{height}");
-    for tool in ["Déplacer", "Tourner", "Lisser", "Couteau", "Déchirer"] {
-        assert_eq!(window.query_all_by_label(tool).count(), 1, "{tool}");
-    }
+    assert!(line("Supprimer").bottom() < 850.0);
+    no_message(&window);
 }
 
 /// The list shows how light goes over the mesh now, and changes it.
@@ -2575,7 +2814,7 @@ fn the_shading_is_chosen_in_the_list_of_the_mesh() {
     let choices = ["Faces planes", "Lisser selon l'angle", "Lisser partout"];
     let chosen = |window: &Window| {
         choices.map(|name| {
-            let line = window.get_by_role_and_label(Role::Button, name);
+            let line = beside_the_hierarchy(window, name);
             line.accesskit_node().toggled() == Some(Toggled::True)
         })
     };
@@ -2630,15 +2869,79 @@ fn the_angle_of_the_shading_is_chosen_in_the_view() {
     no_message(&window);
 }
 
+/// An angle that leaves no sharp edge makes the mesh as if it was smooth everywhere.
+#[test]
+fn the_angle_stays_in_the_view_without_any_sharp_edge() {
+    let mut window = edit_cube();
+    click(&mut window, "Maillage");
+    click(&mut window, "Lisser selon l'angle");
+    wait(&mut window);
+    click_box(&mut window, "Refaire quand la forme change");
+    wait(&mut window);
+    write_number(&mut window, "Angle", "120");
+    wait(&mut window);
+    let has_angle = |window: &Window| {
+        let angle = window.query_by_role_and_label(Role::SpinButton, "Angle");
+        angle.is_some()
+    };
+    assert!(has_angle(&window), "the angle can still be changed");
+    click(&mut window, "Maillage");
+    click(&mut window, "Lisser partout");
+    wait(&mut window);
+    assert!(!has_angle(&window), "there is no angle anymore");
+    no_message(&window);
+}
+
+/// The menu of the right button does the same as the list.
+#[test]
+fn choosing_the_same_shading_again_keeps_its_angle() {
+    const MODIFIER: &str = "modifier.smooth_by_angle";
+    let mut window = edit_cube();
+    click(&mut window, "Maillage");
+    click(&mut window, "Lisser selon l'angle");
+    wait(&mut window);
+    write_number(&mut window, "Angle", "1");
+    wait(&mut window);
+    window.hover_at(OVER);
+    for key in [Key::Tab, Key::G, Key::Y, Key::Num9, Key::Enter, Key::Period] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    let object = main_object(&mut window);
+    let settings = |window: &Window| {
+        let world = window.state().world();
+        let modifiers = modifiers_of(world, object).into_iter();
+        let kinds = modifiers.map(|it| format!("{:?}", world.save_component(it, MODIFIER)));
+        kinds.collect::<Vec<_>>()
+    };
+    let before = settings(&window);
+    assert_eq!(before.len(), 1);
+    let choose = |window: &mut Window, choice| {
+        window.hover_at(CENTER);
+        window.run_steps(1);
+        for pressed in [true, false] {
+            window.event(egui_button(CENTER, PointerButton::Secondary, pressed));
+            window.run_steps(2);
+        }
+        beside_the_hierarchy(window, choice).click();
+        wait(window);
+        assert_eq!(main_object(window), object);
+    };
+    choose(&mut window, "Lisser selon l'angle");
+    assert_eq!(settings(&window), before);
+    choose(&mut window, "Lisser partout");
+    assert!(settings(&window).is_empty());
+    choose(&mut window, "Lisser selon l'angle");
+    assert_eq!(settings(&window).len(), 1);
+    no_message(&window);
+}
+
 /// The settings of what was just done are over the view, whatever the tab beside it.
 #[test]
 fn cuts_are_chosen_after_a_subdivision() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::NONE, Key::A);
     open_tab(&mut window, "Modificateurs");
-    click(&mut window, "Sommets");
-    click(&mut window, "Arêtes");
-    click(&mut window, "Subdiviser");
+    choose(&mut window, "Arête", "Subdiviser");
     wait(&mut window);
     assert_eq!(counts(&mut window), [26, 48, 24]);
     write_number(&mut window, "Coupes", "3");
@@ -2654,9 +2957,7 @@ fn cuts_are_chosen_after_a_subdivision() {
 fn the_box_of_an_operation_grows() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::NONE, Key::A);
-    click(&mut window, "Sommets");
-    click(&mut window, "Arêtes");
-    click(&mut window, "Subdiviser");
+    choose(&mut window, "Arête", "Subdiviser");
     wait(&mut window);
     let place = title(&window, "Subdiviser").rect();
     click(&mut window, "Subdiviser");
@@ -2665,8 +2966,8 @@ fn the_box_of_an_operation_grows() {
     assert_eq!(title(&window, "Subdiviser").rect(), place);
     window.hover_at(OVER);
     press(&mut window, Modifiers::NONE, Key::Num3);
-    click(&mut window, "Faces");
-    title(&window, "Incruster").click();
+    click(&mut window, "Face");
+    click_last(&mut window, "Incruster");
     window.run_steps(6);
     press(&mut window, Modifiers::NONE, Key::Enter);
     wait(&mut window);
@@ -2681,9 +2982,7 @@ fn the_box_of_an_operation_grows() {
 fn an_undo_forgets_the_new_settings() {
     let mut window = edit_cube();
     press(&mut window, Modifiers::NONE, Key::A);
-    click(&mut window, "Sommets");
-    click(&mut window, "Arêtes");
-    click(&mut window, "Subdiviser");
+    choose(&mut window, "Arête", "Subdiviser");
     finish_tasks(&mut window);
     let (is_free, _blocked) = block_tasks(&window);
     write_number(&mut window, "Coupes", "3");
@@ -2701,7 +3000,8 @@ fn an_undo_forgets_the_new_settings() {
 fn a_key_over_the_box_does_not_reach_the_object() {
     let mut window = edit_cube();
     let object = main_object(&mut window);
-    let place = window.get_by_label("Taille").rect().center();
+    let place = window.get_by_role_and_label(Role::SpinButton, "Taille");
+    let place = place.rect().center();
     window.hover_at(place);
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert!(window.state().world().is_alive(object));
@@ -2713,8 +3013,8 @@ const FRONT: Pos2 = pos2(480.0, 450.0);
 /// The button that closes the example of a tool.
 const HIDE_EXAMPLE: &str = "Masquer l'exemple";
 
-/// The button that opens all there is to know about a tool.
-const HOW_TO_USE: &str = "Comment utiliser cet outil";
+/// What the picture of an example is called.
+const EXAMPLE: &str = "Exemple de l'outil";
 
 /// Selects the front of a cube.
 fn select_front() -> Window {
@@ -2734,9 +3034,7 @@ fn select_front() -> Window {
 fn hold_on_front(name: &str) -> Window {
     let mut window = select_front();
     click(&mut window, name);
-    if is_shown(&window, HIDE_EXAMPLE) {
-        click(&mut window, HIDE_EXAMPLE);
-    }
+    hide_example(&mut window);
     window.run_steps(1);
     window
 }
@@ -2894,7 +3192,7 @@ fn a_click_on_a_handle_selects_as_beside_it() {
 /// What the user chose stays when they open the editor again.
 #[test]
 fn the_example_of_a_tool_is_closed_and_comes_back() {
-    let is_there = |window: &Window| is_shown(window, HOW_TO_USE);
+    let is_there = |window: &Window| is_shown(window, HIDE_EXAMPLE);
     let is_kept = |window: &Window| {
         let kept = |data: &mut IdTypeMap| data.get_persisted(Id::unique("modeling.lessons"));
         window.ctx.data_mut(kept)
@@ -2907,7 +3205,7 @@ fn the_example_of_a_tool_is_closed_and_comes_back() {
     assert!(is_there(&window));
     assert_eq!(is_kept(&window), Some(true));
     assert_eq!(counts(&mut window), [8, 12, 6]);
-    click(&mut window, "Note libre");
+    click(&mut window, "Boîte");
     window.run_steps(1);
     assert!(!is_there(&window));
     no_message(&window);
@@ -2940,6 +3238,13 @@ fn every_tool_plays_its_example() {
         "Tout en un",
         "Cage de taille",
         "Révolution",
+        "Tracer une forme",
+        "Au clic",
+        "Cercle",
+        "Lasso",
+        "Curseur 3D",
+        "Note libre",
+        "Gommer",
         "Couteau",
         "Couper en deux",
         "Faces libres",
@@ -2949,6 +3254,8 @@ fn every_tool_plays_its_example() {
     show(&mut window, "Exemple de l'outil");
     for tool in tools {
         click(&mut window, tool);
+        window.hover_at(OVER);
+        window.run_steps(STEPS);
         for step in 0..STEPS {
             window.run_steps(1);
             let example = window.query_by_role_and_label(Role::Image, "Exemple de l'outil");
@@ -2961,70 +3268,55 @@ fn every_tool_plays_its_example() {
     no_message(&window);
 }
 
+/// The example says what the tool does and its keys. A key that is pressed over it does nothing to the object.
 #[test]
-fn a_bulb_tells_how_to_use_a_tool() {
-    const LINE: &str = "X Y Z: Bloque sur un axe";
+fn an_example_tells_how_to_use_a_tool() {
     let mut window = hold_on_front("Extruder");
-    show(&mut window, "Exemple de l'outil");
-    assert!(window.query_by_label(LINE).is_none());
-    click(&mut window, HOW_TO_USE);
-    window.run_steps(2);
-    assert!(window.query_by_label(LINE).is_some());
-    assert!(window.query_all_by_label("E").next().is_some());
-    assert!(window.query_by_label("Fait sortir la sélection").is_some());
+    show(&mut window, EXAMPLE);
+    for text in ["X Y Z: Bloque sur un axe", "E", "Fait sortir la sélection"] {
+        assert!(window.query_all_by_label(text).next().is_some(), "{text}");
+    }
     let object = main_object(&mut window);
-    window.hover_at(pos2(350.0, 700.0));
+    let example = window.get_by_role_and_label(Role::Image, EXAMPLE);
+    let place = example.rect().center();
+    window.hover_at(place);
     window.run_steps(2);
-    press(&mut window, Modifiers::NONE, Key::Escape);
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert!(window.state().world().is_alive(object));
-    click(&mut window, HOW_TO_USE);
-    window.run_steps(2);
-    assert!(window.query_by_label(LINE).is_none());
 }
 
-/// A second click without moving the mouse closes the help, however long it is.
+/// The list of a line has its tools, and shows the example of the one under the mouse before the user takes it.
 #[test]
-fn the_bulb_stays_in_place_when_the_help_opens() {
-    let mut window = hold_on_front("Extruder");
-    show(&mut window, "Exemple de l'outil");
-    let place = |window: &Window| {
-        let image = window.get_by_role_and_label(Role::Image, "Exemple de l'outil");
-        (window.get_by_label(HOW_TO_USE).rect(), image.rect())
-    };
-    for tool in ["Mesurer", "Incruster", "Couteau"] {
-        click(&mut window, tool);
-        window.run_steps(3);
-        let (closed, low) = place(&window);
-        click(&mut window, HOW_TO_USE);
-        window.run_steps(3);
-        let (open, high) = place(&window);
-        assert!(high.top() < low.top() - 30.0, "{tool}: {low} then {high}");
-        assert!(
-            closed.center().distance(open.center()) < 0.5,
-            "{tool}: {closed} then {open}"
-        );
-        assert!(!high.intersects(open), "{tool}");
-        click(&mut window, HOW_TO_USE);
-        window.run_steps(3);
-        assert_eq!(place(&window), (closed, low), "{tool}");
+fn a_line_opens_the_tools_that_are_behind_it() {
+    let mut window = hold_on_front("Border");
+    let line = window.get_by_role_and_label(Role::ComboBox, "Découpe");
+    let line = line.rect().center();
+    window.hover_at(line);
+    window.run_steps(60);
+    for tool in ["Couteau", "Couper en deux"] {
+        assert!(is_shown(&window, tool), "{tool}");
     }
-    window.set_size(vec2(1440.0, 640.0));
+    let tool = window.get_by_role_and_label(Role::Button, "Couper en deux");
+    let tool = tool.rect().center();
+    window.hover_at(tool);
     window.run_steps(3);
-    let (closed, _) = place(&window);
-    let click_there = |window: &mut Window| {
-        click_at(window, closed.center());
-        window.run_steps(2);
-        window.query_by_label("Maj: Va doucement").is_some()
+    let example = window.query_by_role_and_label(Role::Image, EXAMPLE);
+    assert!(example.is_some());
+    click_at(&mut window, tool);
+    window.run_steps(3);
+    assert!(!is_shown(&window, "Couteau"));
+    let held = |window: &mut Window| {
+        let held = window.state_mut().session().get::<HeldTool>().copied();
+        held.and_then(|held| held.id)
     };
-    click(&mut window, "Incruster");
-    assert!(click_there(&mut window));
-    let (open, _) = place(&window);
-    assert!(
-        closed.center().distance(open.center()) < 0.5,
-        "{closed} then {open}"
-    );
-    assert!(!click_there(&mut window));
+    assert_eq!(held(&mut window), Some("cut_tools.bisect"));
+    click(&mut window, "Border");
+    window
+        .get_by_role_and_label(Role::ComboBox, "Découpe")
+        .click();
+    window.hover_at(OVER);
+    window.run_steps(60);
+    assert_eq!(held(&mut window), Some("cut_tools.bisect"));
 }
 
 /// The picture is drawn by the engine: the top of the cube, which is selected, goes up.
@@ -3064,4 +3356,600 @@ fn the_example_of_a_tool_moves() {
         assert!(moved > 15.0, "it only moved by {moved}");
         no_message(&window);
     }
+}
+
+/// The example of each modifier uses the real one, which accepts it, and shows a change.
+#[test]
+fn every_modifier_has_an_example() {
+    const STEPS: u8 = 10;
+    let window = open_modeling();
+    let world = WorldView::new(window.state().world());
+    let looks = window.state().provided().get::<ModifierLooks>();
+    let looks: Vec<_> = looks
+        .filter_map(|look| look.call(ModifierLook::clone))
+        .collect();
+    assert!(looks.len() > 40);
+    let mut wrong = Vec::new();
+    for look in looks {
+        let Some(lesson) = look.lesson else {
+            wrong.push(format!("{}: nothing", look.component));
+            continue;
+        };
+        let results = (0..=STEPS).map(|step| {
+            let sample = (lesson.sample)(f32::from(step) / f32::from(STEPS));
+            let is_moving = sample.gap > 0.0;
+            let mesh = sample.applied(world, look.component)?;
+            let is_there = mesh.count(Domain::Face) > 0 || step == 0;
+            is_there
+                .then_some((mesh, is_moving))
+                .ok_or("no face".to_owned())
+        });
+        match results.collect::<Result<Vec<_>, String>>() {
+            Err(error) => wrong.push(format!("{}: {error}", look.component)),
+            Ok(meshes) => {
+                let (first, _) = &meshes[0];
+                let is_other =
+                    |(mesh, is_moving): &(EditMesh, bool)| *is_moving || !mesh.looks_like(first);
+                if !meshes.iter().any(is_other) {
+                    wrong.push(format!("{}: always the same", look.component));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Enter does the first operation that is found.
+#[test]
+fn an_operation_is_found_by_its_name() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::F3);
+    window.run_steps(3);
+    type_text(&mut window, "subdiv");
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.run_steps(3);
+    assert!(!is_shown(&window, "Subdiviser"));
+    click(&mut window, "Chercher");
+    window.run_steps(3);
+    type_text(&mut window, "subdiv");
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window);
+    assert_eq!(counts(&mut window), [26, 48, 24]);
+    no_message(&window);
+}
+
+/// The line at the bottom tells other keys for objects, for a mesh, and during a motion.
+#[test]
+fn the_keys_are_told_below_the_panels() {
+    let mut window = edit_cube();
+    let is_told = |window: &Window, text| window.query_by_label(text).is_some();
+    assert!(is_told(&window, "Tab: Finir"));
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::G);
+    window.run_steps(2);
+    assert!(is_told(&window, "X Y Z: Bloque sur un axe"));
+    assert!(!is_told(&window, "Tab: Finir"));
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    wait(&mut window);
+    assert!(is_told(&window, "Tab: Modifier le maillage"));
+    open_workspace(&mut window, "Scène");
+    assert!(!is_told(&window, "Tab: Modifier le maillage"));
+}
+
+/// The mouse goes out of the view on the right, and comes back on the left. What it moves goes on.
+#[test]
+fn a_motion_goes_on_from_the_other_side_of_the_view() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    press(&mut window, Modifiers::NONE, Key::S);
+    let width = |window: &mut Window| {
+        let mesh = mesh(window);
+        let places = mesh.positions().iter().map(|place| place.x);
+        places.fold(f32::MIN, f32::max)
+    };
+    window.hover_at(OVER + vec2(300.0, 0.0));
+    window.run_steps(2);
+    let before = width(&mut window);
+    window.hover_at(OVER + vec2(440.0, 0.0));
+    window.step();
+    let outside = width(&mut window);
+    let place = window.output().viewport_output.values().find_map(|output| {
+        output.commands.iter().find_map(|command| match command {
+            ViewportCommand::CursorPosition(place) => Some(*place),
+            _ => None,
+        })
+    });
+    let place = place.expect("the mouse is sent to the other side");
+    assert!(place.x < 300.0, "{place}");
+    window.hover_at(place);
+    window.run_steps(2);
+    assert!((width(&mut window) - outside).abs() < 1e-3);
+    window.hover_at(place + vec2(100.0, 0.0));
+    window.run_steps(2);
+    let after = width(&mut window);
+    assert!(
+        before < outside && outside < after,
+        "{before} {outside} {after}"
+    );
+}
+
+/// Moves the mouse out of the view, on the right, then where the system sends it: on the other side.
+///
+/// # Arguments
+///
+/// * `window` - The window, during a motion.
+fn cross_the_view(window: &mut Window) {
+    window.hover_at(OVER + vec2(440.0, 0.0));
+    window.step();
+    let mut outputs = window.output().viewport_output.values();
+    let place = outputs.find_map(|output| {
+        output.commands.iter().find_map(|command| match command {
+            ViewportCommand::CursorPosition(place) => Some(*place),
+            _ => None,
+        })
+    });
+    window.hover_at(place.expect("the mouse is sent to the other side"));
+    window.run_steps(2);
+}
+
+/// The magnet finds what is under the real mouse, wherever the motion is.
+#[test]
+fn a_corner_stops_under_the_mouse_from_the_other_side_of_the_view() {
+    let mut window = edit_cube();
+    stick_to(&mut window, "Sommet");
+    click_at(&mut window, CORNER);
+    window.hover_at(CORNER);
+    window.run_steps(1);
+    press(&mut window, Modifiers::NONE, Key::G);
+    cross_the_view(&mut window);
+    window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let mesh = mesh(&mut window);
+    let place = Vec3::new(-0.5, 0.5, 0.5);
+    let there = mesh.positions().iter();
+    let there = there.filter(|it| it.distance(place) < 1e-5).count();
+    assert_eq!(there, 2, "{:?}", mesh.positions());
+    no_message(&window);
+}
+
+#[test]
+fn an_object_stops_under_the_mouse_from_the_other_side_of_the_view() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    stick_to(&mut window, "Sommet");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::SHIFT, Key::D);
+    for key in [Key::X, Key::Num3, Key::Enter, Key::G] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    cross_the_view(&mut window);
+    window.hover_at(NEXT_CORNER + vec2(6.0, 4.0));
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let copy = main_object(&mut window);
+    let place = window.state().world().get::<Transform>(copy).unwrap();
+    let corner = Vec3::new(-0.5, 0.5, 0.5) - place.translation;
+    assert!((corner.abs() - 0.5).abs().max_element() < 1e-5, "{corner}");
+    no_message(&window);
+}
+
+/// A window with a cube to edit whose scene is saved, an AI, and the file of the mesh.
+fn cube_with_an_ai() -> (Session, PathBuf) {
+    let copy = Copy::new();
+    let folder = copy.0.path().to_owned();
+    let mut window = copy.open();
+    open_workspace(&mut window, MODELING);
+    add_cube_to_edit(&mut window);
+    let mut session = Session::of(copy, window);
+    session.get("save_scene", json!({}));
+    let object = main_object(&mut session.window);
+    let world = session.window.state().world();
+    let path = world.get::<EditableMesh>(object).unwrap().path.clone();
+    (session, folder.join(path))
+}
+
+/// Starts to move what is selected, without ending it.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn start_to_move(window: &mut Window) {
+    window.hover_at(OVER);
+    press(window, Modifiers::NONE, Key::G);
+    window.hover_at(OVER + vec2(120.0, 60.0));
+    window.run_steps(3);
+}
+
+/// Gives up with the right button of the mouse.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn give_up(window: &mut Window) {
+    for pressed in [true, false] {
+        window.event(Event::PointerButton {
+            pos: OVER,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    window.run_steps(3);
+}
+
+/// The user did not accept what they see yet: neither the file nor another action gets it.
+#[test]
+fn what_an_ai_does_during_a_motion_is_without_it() {
+    let (mut session, file) = cube_with_an_ai();
+    let before = mesh(&mut session.window);
+    press(&mut session.window, Modifiers::NONE, Key::A);
+    start_to_move(&mut session.window);
+    let moved = mesh(&mut session.window);
+    assert_ne!(moved.positions(), before.positions(), "it is shown");
+    session.get("save_scene", json!({}));
+    let saved = EditMesh::from_bytes(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(saved.positions(), before.positions(), "the file");
+    give_up(&mut session.window);
+
+    start_to_move(&mut session.window);
+    let object = format!("{:?}", main_object(&mut session.window));
+    let settings = json!({ "object": object, "parts": "Faces", "facing": [0, 1, 0] });
+    run(
+        &mut session,
+        json!([{ "action": "mesh.select", "settings": settings }]),
+    );
+    give_up(&mut session.window);
+    let after = mesh(&mut session.window);
+    assert_eq!(after.positions(), before.positions(), "the mesh");
+}
+
+/// The same for objects.
+#[test]
+fn a_scene_is_saved_without_the_motion_of_its_objects() {
+    let copy = Copy::new();
+    let folder = copy.0.path().to_owned();
+    let mut window = copy.open();
+    open_workspace(&mut window, MODELING);
+    add_cube_to_edit(&mut window);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let mut session = Session::of(copy, window);
+    let path = json!({ "path": "scenes/moved.scene" });
+    let save = |session: &mut Session| {
+        session.get("save_scene", path.clone());
+        std::fs::read_to_string(folder.join("scenes/moved.scene")).unwrap()
+    };
+    let before = save(&mut session);
+    let object = main_object(&mut session.window);
+    let place = |window: &Window| *window.state().world().get::<Transform>(object).unwrap();
+    let start = place(&session.window);
+    start_to_move(&mut session.window);
+    assert_ne!(place(&session.window), start, "it is shown");
+    assert!(save(&mut session) == before, "the motion is in the file");
+    give_up(&mut session.window);
+    assert_eq!(place(&session.window), start);
+}
+
+#[test]
+fn a_click_that_closes_a_menu_keeps_the_selection() {
+    const EMPTY: Pos2 = pos2(320.0, 300.0);
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::A);
+    window
+        .get_by_role_and_label(Role::ComboBox, "Aimant")
+        .click();
+    window.run_steps(3);
+    let is_open = |window: &Window| {
+        let line = window.query_by_role_and_label(Role::CheckBox, "Sommet");
+        line.is_some()
+    };
+    assert!(is_open(&window));
+    click_at(&mut window, EMPTY);
+    window.run_steps(3);
+    assert!(!is_open(&window));
+    assert_eq!(selected(&mut window, Domain::Vertex), 8);
+    click_at(&mut window, EMPTY);
+    assert_eq!(selected(&mut window, Domain::Vertex), 0);
+}
+
+/// The new edges are selected, not the faces: the user goes on with edges.
+#[test]
+fn an_operation_that_follows_the_mouse_changes_what_is_selected() {
+    let mut window = select_front();
+    let is_on = |window: &Window, elements| {
+        let button = window.get_by_role_and_label(Role::RadioButton, elements);
+        button.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    assert!(is_on(&window, "Faces"));
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::F3);
+    window.run_steps(3);
+    type_text(&mut window, "couper des deux");
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    window.hover_at(OVER + vec2(40.0, 0.0));
+    window.run_steps(2);
+    assert!(is_on(&window, "Faces"));
+    click_at(&mut window, OVER + vec2(40.0, 0.0));
+    wait(&mut window);
+    assert!(counts(&mut window)[0] > 8);
+    assert!(is_on(&window, "Arêtes"));
+    no_message(&window);
+}
+
+/// A handle starts the method that is chosen with its settings, as a drag beside it.
+#[test]
+fn a_handle_has_the_settings_of_the_method() {
+    let mut window = hold_on_front("Extruder");
+    choose_in(&mut window, "Méthode", "Répéter l'extrusion");
+    write_number(&mut window, "Étapes", "5");
+    drag(&mut window, pos2(486.0, 626.0), vec2(-60.0, 35.0));
+    wait(&mut window);
+    assert_eq!(counts(&mut window)[2], 26);
+
+    let mut window = hold_on_front("Lisser");
+    choose_in(&mut window, "Méthode", "Lisser sans rétrécir");
+    write_number(&mut window, "Répétitions", "10");
+    drag(&mut window, pos2(631.0, 585.0), vec2(-90.0, 0.0));
+    wait(&mut window);
+    let session = window.state_mut().session();
+    let last = session.get::<LastOperation>().expect("it is smoothed");
+    assert_eq!(last.look.id(), "mesh.smooth_in_place");
+    assert_eq!(last.settings["repeat"], json!(10));
+    no_message(&window);
+}
+
+/// Two menus can have a line with the same name, and a shape can have the name of a tool.
+#[test]
+fn everything_with_the_same_name_is_found() {
+    let found = |window: &mut Window, wanted: &str, name: &str| {
+        window.hover_at(OVER);
+        press(window, Modifiers::NONE, Key::F3);
+        window.run_steps(3);
+        type_text(window, wanted);
+        window.run_steps(2);
+        let entries = window.get_all_by_role(Role::Button);
+        let names = entries.filter_map(|entry| entry.accesskit_node().label());
+        let names: Vec<_> = names.filter(|label| label.starts_with(name)).collect();
+        press(window, Modifiers::NONE, Key::Escape);
+        window.run_steps(3);
+        names
+    };
+    let mut window = edit_cube();
+    assert_eq!(found(&mut window, "cercle", "Cercle"), ["Cercle", "Cercle"]);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let mut places = found(&mut window, "position", "Position");
+    places.sort();
+    assert_eq!(
+        places,
+        ["Position (Appliquer)", "Position (Remettre à zéro)"]
+    );
+}
+
+/// How many corners of triangles are drawn for the selected object.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn drawn_corners(window: &mut Window) -> usize {
+    let object = main_object(window);
+    let world = window.state().world();
+    let assets = world.resource::<Assets>().unwrap();
+    let drawn = world.get::<DrawnMeshes>(object).unwrap();
+    let meshes = drawn.0.iter().map(|it| &it.mesh);
+    let corners = meshes.map(|mesh| assets.get::<Mesh>(mesh).unwrap().indices().len());
+    corners.sum()
+}
+
+/// An undo changes the scene before the tool says again which mesh is edited.
+#[test]
+fn hidden_faces_do_not_come_back_with_an_undo() {
+    const WITHOUT_FRONT: usize = 30;
+    let mut window = select_front();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::H);
+    wait(&mut window);
+    press(&mut window, Modifiers::NONE, Key::A);
+    wait(&mut window);
+    assert_eq!(selected(&mut window, Domain::Face), 5);
+    assert_eq!(drawn_corners(&mut window), WITHOUT_FRONT);
+    let events = &mut window.input_mut().events;
+    events.push(Event::ModifiersChanged(Modifiers::COMMAND));
+    events.push(Event::Key {
+        key: Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    });
+    let frames = (0..5).map(|_| {
+        window.run_steps(1);
+        window.state().world().resource::<Tasks>().unwrap().wait();
+        drawn_corners(&mut window)
+    });
+    let frames: Vec<_> = frames.collect();
+    assert_eq!(selected(&mut window, Domain::Face), 0, "it is undone");
+    assert_eq!(frames, [WITHOUT_FRONT; 5]);
+    no_message(&window);
+}
+
+/// The game has all the faces from its first frame.
+#[test]
+fn a_game_starts_with_the_hidden_faces() {
+    const LONGEST: usize = 10;
+    let mut window = select_front();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::H);
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), 30);
+    let is_in_edit = |window: &Window| {
+        let edited = window.state().world().resource::<MeshInEdit>();
+        edited.unwrap().0.is_some()
+    };
+    window.get_by_role_and_label(Role::Button, "Lancer").click();
+    let mut steps = 0..LONGEST;
+    while is_in_edit(&window) && steps.next().is_some() {
+        window.run_steps(1);
+    }
+    assert!(!is_in_edit(&window));
+    assert_eq!(drawn_corners(&mut window), 36);
+    no_message(&window);
+}
+
+/// What a plugin adds to the menu of the shapes is a shape and a line of the menus at once.
+#[test]
+fn what_a_plugin_adds_to_the_shapes_is_found_once() {
+    let mut window = open_modeling();
+    let editor = window.state_mut();
+    editor.install(Vec::new(), vec![Box::new(Trees)]).unwrap();
+    window.run_steps(2);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::F3);
+    type_text(&mut window, "tree");
+    window.run_steps(2);
+    let entries = window.get_all_by_role(Role::Button);
+    let names = entries.filter_map(|entry| entry.accesskit_node().label());
+    let names: Vec<_> = names.filter(|label| label.starts_with("Tree")).collect();
+    assert_eq!(names, ["Tree"]);
+    no_message(&window);
+}
+
+/// Adds a line to the menu of the shapes, for objects only.
+struct Trees;
+
+impl EditorPlugin for Trees {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.trees", "1.0.0").depends_on("modeling_view")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        let line = MenuAction::new("Tree", &menus::ADD, AddMesh::default());
+        registrar.provide::<MenuActions>(Box::new(line.only_on(WorkOn::Objects)));
+    }
+}
+
+/// What is hidden to edit a mesh is only hidden there.
+#[test]
+fn a_mesh_is_not_in_edit_out_of_the_workspace() {
+    let is_in_edit = |window: &Window| {
+        let edited = window.state().world().resource::<MeshInEdit>();
+        edited.unwrap().0.is_some()
+    };
+    let mut window = edit_cube();
+    window.run_steps(2);
+    assert!(is_in_edit(&window));
+    open_workspace(&mut window, "Scène");
+    window.run_steps(2);
+    assert!(!is_in_edit(&window), "in another workspace");
+    open_workspace(&mut window, MODELING);
+    window.run_steps(2);
+    assert!(is_in_edit(&window));
+    click(&mut window, "Lancer");
+    window.run_steps(2);
+    assert!(!is_in_edit(&window), "during a game");
+    no_message(&window);
+}
+
+/// Neither the views of the network nor the one of the player have a tool.
+#[test]
+fn hidden_faces_come_back_where_the_scene_has_no_view_to_edit_it() {
+    const WITHOUT_FRONT: usize = 30;
+    const ALL: usize = 36;
+    let mut window = select_front();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::H);
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), WITHOUT_FRONT);
+    open_workspace(&mut window, "Réseau");
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), ALL, "in the network");
+    open_workspace(&mut window, MODELING);
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), WITHOUT_FRONT);
+    click(&mut window, "Panneaux");
+    click(&mut window, "Jeu");
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), ALL, "behind the game");
+    let view = window.get_by_role_and_label(Role::Tab, "Scène");
+    view.click();
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), WITHOUT_FRONT);
+    no_message(&window);
+}
+
+/// What was under the mouse the last time does not matter.
+#[test]
+fn a_line_shows_the_example_of_its_own_tool_again() {
+    const LONG: usize = 60;
+    let mut window = edit_cube();
+    let line = window.get_by_role_and_label(Role::ComboBox, "Découpe");
+    let line = line.rect().center();
+    let is_shown = |window: &Window, example| {
+        let mut titles = window.query_all_by_role_and_label(Role::Label, example);
+        titles.next().is_some()
+    };
+    window.hover_at(line);
+    window.run_steps(LONG);
+    assert!(is_shown(&window, "Couteau"));
+    let second = window.get_by_role_and_label(Role::Button, "Couper en deux");
+    let second = second.rect().center();
+    window.hover_at(second);
+    window.run_steps(3);
+    assert!(is_shown(&window, "Couper en deux"));
+    window.hover_at(OVER);
+    window.run_steps(LONG);
+    assert!(!is_shown(&window, "Couper en deux"));
+    window.hover_at(line);
+    window.run_steps(LONG);
+    assert!(is_shown(&window, "Couteau"));
+    assert!(!is_shown(&window, "Couper en deux"));
+}
+
+/// Only the object that is edited has its edges drawn by the edition.
+#[test]
+fn the_other_objects_of_a_mesh_of_edges_stay_visible() {
+    let mut window = edit_cube();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    let first = main_object(&mut window);
+    press(&mut window, Modifiers::ALT, Key::D);
+    window.run_steps(2);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let copy = main_object(&mut window);
+    assert_ne!(first, copy);
+    let world = window.state_mut().world_mut();
+    let path = world.get::<EditableMesh>(copy).unwrap().path.clone();
+    let edge = EditMesh::new(vec![Vec3::ZERO, Vec3::X], &[], &[[0, 1]]).unwrap();
+    let edge = Box::new(ReplaceMesh::new(path, edge));
+    edge.apply(world).expect("the mesh is replaced");
+    wait(&mut window);
+    let drawn = |window: &Window| {
+        let editor = window.state();
+        let world = WorldView::new(editor.world());
+        let marks = editor.provided().get::<ViewMarks>();
+        let marks = marks.filter_map(|it| it.call(|it| it.marks(world, &[copy])));
+        let drawn = marks.flatten().map(|mark| mark.entity);
+        let mut drawn: Vec<_> = drawn.filter(|it| [first, copy].contains(it)).collect();
+        drawn.sort();
+        drawn
+    };
+    let mut both = vec![first, copy];
+    both.sort();
+    assert_eq!(drawn(&window), both);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::Tab);
+    wait(&mut window);
+    assert_eq!(drawn(&window), [first]);
 }

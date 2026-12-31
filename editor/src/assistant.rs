@@ -321,6 +321,7 @@ impl Editor {
             Call::ReadObjects { objects } => self.read_objects(&objects).map(Outcome::Now),
             Call::ListComponents { search } => Ok(self.list_components(search.as_deref()).into()),
             Call::ChangeScene { label, changes } => {
+                self.check_dialog()?;
                 self.check_gesture(ctx)?;
                 self.change_scene(label, changes).map(Outcome::Now)
             }
@@ -405,7 +406,8 @@ impl Editor {
         text
     }
 
-    /// Uses an item of the menus, as if the user had clicked it.
+    /// Uses an item of the menus, as if the user had clicked it. What is being written is not a
+    /// change yet, but it will be, so the scene can already be saved.
     ///
     /// The answer comes some frames later, since panels do things with it at the next
     /// one.
@@ -422,10 +424,12 @@ impl Editor {
             .filter_map(Line::item)
             .find(|item| item.choice.id() == id);
         let item = item.ok_or_else(|| format!("no item has the id `{id}`, see list_menus"))?;
-        if !item.is_enabled {
+        let is_writing = ctx.text_edit_focused() && self.game.is_none();
+        let is_ready = item.is_enabled || (is_writing && item.choice.is_about_files());
+        if !is_ready {
             return Err(format!("`{id}` cannot be used now"));
         }
-        self.choose(ctx, item.choice);
+        self.choose_from_toolbar(ctx, item.choice);
         Ok(Outcome::Later(Step::Input(FRAMES_AFTER)))
     }
 

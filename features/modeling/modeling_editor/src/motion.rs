@@ -1,6 +1,9 @@
 //! What the user does with the mouse, the wheel and the keys once an operation started.
 
-use editor_api::egui::{Event, InputState, Key, MouseWheelUnit, PointerButton, Pos2, Vec2};
+use crate::wrap::Wrap;
+use editor_api::egui::{
+    Event, InputState, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Ui, Vec2,
+};
 use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{HeldAxis, StartMotion};
 use modeling_types::{Gesture, Limit};
@@ -25,6 +28,8 @@ pub struct Motion {
     start: Pos2,
     /// Where the mouse would be if it really went slower with Shift.
     pointer: Pos2,
+    /// How far the mouse jumped to come back from the other side of the view.
+    jumped: Vec2,
     /// How much it turned around the center.
     angle: f32,
     limit: Option<HeldAxis>,
@@ -39,6 +44,7 @@ pub struct Motion {
     typed: String,
     /// In notches of the wheel.
     scrolled: f32,
+    wrap: Wrap,
 }
 
 impl Motion {
@@ -53,6 +59,7 @@ impl Motion {
             center,
             start: pointer,
             pointer,
+            jumped: Vec2::ZERO,
             angle: 0.0,
             limit: None,
             is_aiming: false,
@@ -61,6 +68,7 @@ impl Motion {
             has_moved: false,
             typed: String::new(),
             scrolled: 0.0,
+            wrap: Wrap::default(),
         }
     }
 
@@ -132,9 +140,12 @@ impl Motion {
     ///
     /// * `center` - The point that things turn and grow around from now on.
     pub fn restart(&mut self, center: Vec3) {
-        let scrolled = self.scrolled;
-        *self = Self::new(center, self.pointer);
-        self.scrolled = scrolled;
+        *self = Self {
+            jumped: self.jumped,
+            scrolled: self.scrolled,
+            wrap: self.wrap,
+            ..Self::new(center, self.pointer)
+        };
     }
 
     /// Reads what happened since the last frame. Returns how the movement ended, if it
@@ -154,7 +165,10 @@ impl Motion {
         is_local: bool,
     ) -> Option<End> {
         let speed = if input.modifiers.shift { PRECISE } else { 1.0 };
-        self.move_by(input.pointer.delta() * speed, projection);
+        let seen = input.pointer.delta();
+        let moved = self.wrap.without_jump(seen);
+        self.jumped += seen - moved;
+        self.move_by(moved * speed, projection);
         self.has_moved |= input.pointer.is_decidedly_dragging();
         self.write(&input.events);
         for event in &input.events {
@@ -194,6 +208,16 @@ impl Motion {
         }
         let mut keys = [Key::Enter, Key::Space].into_iter();
         (is_ended || keys.any(is_pressed)).then_some(End::Accept)
+    }
+
+    /// Lets the mouse go on from the other side of the view once it leaves it.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `view` - Where the view is in the window.
+    pub fn keep_inside(&mut self, ui: &Ui, view: Rect) {
+        self.wrap.keep_inside(ui, view);
     }
 
     /// Moves the pointer, and changes the angle by how much it turned around the center.
@@ -423,6 +447,11 @@ impl Motion {
     /// Where the mouse would be if it really went slower while the user holds Shift.
     pub fn pointer(&self) -> Pos2 {
         self.pointer
+    }
+
+    /// The same in the view: it comes back from the other side as the mouse does.
+    pub fn pointer_in_view(&self) -> Pos2 {
+        self.pointer + self.jumped
     }
 
     /// The number, as it is written.

@@ -1,6 +1,6 @@
 use crate::area::{Area, Mode};
 use crate::drag::Drag;
-use crate::lists::Asked;
+use crate::menus::Line;
 use crate::next_motion::NextMotion;
 use crate::object_drag::ObjectDrag;
 use crate::operations::Choice;
@@ -59,7 +59,7 @@ pub struct Modeling {
     /// The button of the mouse that was pressed for the cursor, until it is released.
     pub cursor_button: Option<PointerButton>,
     /// What the user clicked in a list over the view.
-    pub asked: Option<Asked>,
+    pub asked: Option<Line>,
     /// What to select once an operation is done.
     pub awaited: Option<Awaited>,
     /// Pixels in a point of the screen.
@@ -145,6 +145,11 @@ impl Modeling {
     /// Whether an operation or a zone follows the mouse.
     pub fn is_moving(&self) -> bool {
         self.drag.is_some() || self.object_drag.is_some() || self.area.is_some()
+    }
+
+    /// Whether an operation or objects follow the mouse.
+    pub fn has_motion(&self) -> bool {
+        self.drag.is_some() || self.object_drag.is_some()
     }
 
     /// Whether the mouse and the keys are for what already started.

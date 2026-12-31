@@ -16,7 +16,7 @@ use modeling_types::modifiers_of;
 pub fn register(registrar: &mut EditorRegistrar) {
     const LABEL: &str = "Copy the modifiers";
     registrar.action(ActionLook::<CopyModifiers>::new(LABEL));
-    let line = line(LABEL, &menus::OBJECT_MORE, CopyModifiers::default());
+    let line = line(LABEL, &menus::OBJECT, CopyModifiers::default()).at(40);
     provide(registrar, [line]);
 }
 

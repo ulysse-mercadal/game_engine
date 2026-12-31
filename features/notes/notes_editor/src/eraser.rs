@@ -1,11 +1,15 @@
 use crate::actions::RedrawNotes;
+use crate::lessons;
 use crate::marks::{Seen, visible};
+use edit_mesh_types::EditMesh;
 use editor_api::egui::{Color32, Id, Key, Pos2, Stroke as Line, Ui};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::Vec3;
-use modeling_editor_types::{MeshTool, MeshToolContext, MeshToolLook, ToolStep, sections};
+use modeling_editor_types::{
+    Drawn, MeshTool, MeshToolContext, MeshToolLook, ToolStep, families, sections,
+};
 use notes_types::Stroke;
 use scene_editor_types::{Projection, distance_to_line};
 
@@ -38,6 +42,15 @@ impl MeshTool for EraserTool {
             &sections::MEASURE,
             23,
         )
+        .in_family(&families::NOTE)
+        .taught_by(lessons::ERASER)
+    }
+
+    fn drawn(&self, _: &EditMesh, places: &[Vec3], _: &Projection) -> Option<Drawn> {
+        let reached = places.last()?.x;
+        let line = lessons::SCRIBBLE.iter().copied().map(Vec3::from);
+        let left = line.filter(|place| places.len() < 2 || place.x > reached);
+        Some(Drawn::Line(left.collect()))
     }
 
     fn leave(&self, session: &mut ResourceMap) {
@@ -45,8 +58,6 @@ impl MeshTool for EraserTool {
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
-        let help = tr("Drag over the notes to erase them.");
-        ctx.hint(ui, tr("Erase the notes"), help);
         let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else {
             return ToolStep::Waits;
         };

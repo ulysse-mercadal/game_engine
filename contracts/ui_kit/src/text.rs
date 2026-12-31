@@ -19,6 +19,8 @@ pub enum Written {
 /// A text that is not complete.
 #[derive(Clone)]
 struct Draft {
+    /// The text that the user started from.
+    first: String,
     text: String,
     /// The last frame where it was shown.
     frame: u64,
@@ -47,16 +49,28 @@ impl Draft {
         is_recent.then_some(draft)
     }
 
+    /// The draft of a field where the user starts to write.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - The text to start from.
+    fn new(text: &str) -> Self {
+        Self {
+            first: text.to_owned(),
+            text: text.to_owned(),
+            frame: 0,
+        }
+    }
+
     /// Keeps what the user has written so far.
     ///
     /// # Arguments
     ///
     /// * `ui` - Where the field is.
     /// * `id` - The id of the field.
-    /// * `text` - The text.
-    fn store(ui: &Ui, id: Id, text: String) {
-        let frame = ui.ctx().cumulative_frame_nr();
-        ui.data_mut(|data| data.insert_temp(Self::id(id), Self { text, frame }));
+    fn store(mut self, ui: &Ui, id: Id) {
+        self.frame = ui.ctx().cumulative_frame_nr();
+        ui.data_mut(|data| data.insert_temp(Self::id(id), self));
     }
 
     /// Forgets the draft, once the user has left.
@@ -78,11 +92,14 @@ impl Draft {
 /// * `ui` - Where the field is.
 /// * `id` - The id of the widget.
 pub fn is_written(ui: &Ui, id: Id) -> bool {
+    if !ui.is_enabled() {
+        return false;
+    }
     let has_focus = ui.memory_mut(|memory| {
         memory.interested_in_focus(id, ui.layer_id());
         memory.has_focus(id)
     });
-    ui.is_enabled() && (has_focus || Draft::load(ui, id).is_some())
+    has_focus || Draft::load(ui, id).is_some()
 }
 
 /// Lets the user write in an area, starting from a text that is selected. Only for the
@@ -90,7 +107,8 @@ pub fn is_written(ui: &Ui, id: Id) -> bool {
 /// it.
 ///
 /// The keys that leave a field take the focus away before it is drawn: the text then
-/// comes from the draft.
+/// comes from the draft. A text that is the same as at the start is cancelled, because
+/// what it stands for may have changed meanwhile.
 ///
 /// # Arguments
 ///
@@ -110,23 +128,24 @@ pub fn write(
     if draft.is_none() {
         select_all(ui, id, initial);
     }
-    let mut text = draft.map_or_else(|| initial.to_owned(), |draft| draft.text);
+    let mut draft = draft.unwrap_or_else(|| Draft::new(initial));
     let has_focus = ui.memory(|memory| memory.has_focus(id));
     let response = match has_focus {
-        true => edit(ui, id, area, &mut text, font),
+        true => edit(ui, id, area, &mut draft.text, font),
         false => ui.interact(area, id.with("left"), Sense::hover()),
     };
     if has_focus && !response.lost_focus() {
-        Draft::store(ui, id, text.clone());
+        let text = draft.text.clone();
+        draft.store(ui, id);
         return (response, text, Written::NotYet);
     }
     Draft::remove(ui, id);
-    let is_cancelled = ui.input(|input| input.key_pressed(Key::Escape));
-    let written = match is_cancelled {
+    let is_given_up = ui.input(|input| input.key_pressed(Key::Escape));
+    let written = match is_given_up || draft.text == draft.first {
         true => Written::Cancelled,
-        false => Written::Done(text.clone()),
+        false => Written::Done(draft.text.clone()),
     };
-    (response, text, written)
+    (response, draft.text, written)
 }
 
 /// Draws the text that has the focus.
@@ -199,7 +218,7 @@ pub fn text<'a>(
     value: impl Into<Option<&'a str>>,
     problem: impl Fn(&str) -> Option<&'static str>,
 ) -> Option<String> {
-    let id = ui.scope_id().with(("text", name));
+    let id = text_id(ui, name);
     let space = vec2(ui.available_width(), size::FIELD);
     let (_, area) = ui.allocate_space(space);
     let inside = area.shrink2(vec2(12.0, 0.0));
@@ -228,6 +247,30 @@ pub fn text<'a>(
         Written::Done(text) if text != value.unwrap_or_default() => Some(text),
         _ => None,
     }
+}
+
+/// What the user is writing in a [`text`], whether it would be refused or not. `None` if they
+/// are not writing in it.
+///
+/// Before the field is drawn, it is the text of the last frame, even if the user is about to leave it.
+/// After, it has what they just wrote.
+///
+/// # Arguments
+///
+/// * `ui` - What the field is drawn in.
+/// * `name` - What the text is, as the field has it.
+pub fn text_being_written(ui: &Ui, name: &str) -> Option<String> {
+    Draft::load(ui, text_id(ui, name)).map(|draft| draft.text)
+}
+
+/// The id of a [`text`].
+///
+/// # Arguments
+///
+/// * `ui` - What the field is drawn in.
+/// * `name` - What the text is.
+fn text_id(ui: &Ui, name: &str) -> Id {
+    ui.scope_id().with(("text", name))
 }
 
 /// Draws the text while nobody writes it. A click starts to.
@@ -327,10 +370,12 @@ mod tests {
     use super::*;
     use egui::{Context, Event, Modifiers, RawInput};
 
-    /// Two fields in a window, driven by keys.
+    /// Fields in a window, driven by keys.
     struct Form {
         ctx: Context,
-        values: [String; 2],
+        values: Vec<String>,
+        /// The one that cannot be used.
+        disabled: Option<usize>,
     }
 
     impl Form {
@@ -338,7 +383,8 @@ mod tests {
         fn new() -> Self {
             let mut form = Self {
                 ctx: Context::default(),
-                values: ["one".to_owned(), "two".to_owned()],
+                values: vec!["one".to_owned(), "two".to_owned()],
+                disabled: None,
             };
             form.frame(Vec::new());
             form.focus_first();
@@ -359,10 +405,11 @@ mod tests {
                 events,
                 ..RawInput::default()
             };
-            let values = &mut self.values;
+            let (values, disabled) = (&mut self.values, self.disabled);
             let mut output = self.ctx.run_ui(input, |ui| {
                 for (index, value) in values.iter_mut().enumerate() {
-                    let new = text(ui, &index.to_string(), &**value, |_| None);
+                    let field = |ui: &mut Ui| text(ui, &index.to_string(), &**value, |_| None);
+                    let new = ui.add_enabled_ui(disabled != Some(index), field).inner;
                     *value = new.unwrap_or(std::mem::take(value));
                 }
             });
@@ -415,5 +462,28 @@ mod tests {
         form.focus_first();
         form.press(Key::Enter);
         assert_eq!(form.values[0], "one");
+    }
+
+    #[test]
+    fn a_text_left_as_it_was_keeps_what_changed_meanwhile() {
+        for key in [Key::Enter, Key::Tab] {
+            let mut form = Form::new();
+            form.frame(Vec::new());
+            form.values[0] = "changed".to_owned();
+            form.frame(Vec::new());
+            form.press(key);
+            assert_eq!(form.values[0], "changed", "{key:?}");
+        }
+    }
+
+    #[test]
+    fn tab_goes_over_a_field_that_cannot_be_used() {
+        let mut form = Form::new();
+        form.values.push("three".to_owned());
+        form.disabled = Some(1);
+        form.press(Key::Tab);
+        form.write("x");
+        form.press(Key::Enter);
+        assert_eq!(form.values, ["one", "two", "x"]);
     }
 }

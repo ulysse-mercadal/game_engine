@@ -267,13 +267,36 @@ fn set(host: Host, arguments: &[Value]) -> Result {
         true => Value::Array(Vec::new()),
         false => arguments[3].clone(),
     };
-    if *place == value {
+    if is_same(place, &value) {
         return Ok(Value::Null);
     }
     *place = value;
     let inserted = host.world_mut().insert_value(entity, id, component);
     inserted.map_err(|error| NetworkError::new(error.to_string()))?;
     Ok(Value::Null)
+}
+
+/// Whether two values are the same. Lua does not make a difference between 2 and 2.0, so
+/// neither does this.
+///
+/// # Arguments
+///
+/// * `one` - The first value.
+/// * `other` - The second one.
+fn is_same(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Number(a), Value::Number(b)) if a.is_f64() || b.is_f64() => {
+            a.as_f64() == b.as_f64()
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| is_same(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            let is_there = |(name, a)| b.get(name).is_some_and(|b| is_same(a, b));
+            a.len() == b.len() && a.iter().all(is_there)
+        }
+        _ => one == other,
+    }
 }
 
 /// A component of an entity, as a value. Fails if there is none.

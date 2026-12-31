@@ -1,10 +1,11 @@
 use crate::mesh::Corner;
+use crate::normals::ChosenNormals;
 use crate::relief::Taken;
 use crate::{Attribute, Domain, EditMesh, Mix};
 use glam::{Mat3, Vec3};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Makes a mesh from another one. Each new element tells which old ones it is made from, and
 /// gets its attributes and its weights from them.
@@ -26,6 +27,8 @@ pub struct MeshBuilder<'a> {
     /// The faces that go somewhere else than those that they come from, with how they turn.
     turns: HashMap<u32, Mat3>,
     source: &'a EditMesh,
+    /// The directions that were chosen in the source, once they are needed.
+    normals: Arc<OnceLock<Option<ChosenNormals>>>,
     positions: Vec<Vec3>,
     ends: Vec<[u32; 2]>,
     face_ends: Vec<u32>,
@@ -65,9 +68,31 @@ impl<'a> MeshBuilder<'a> {
     ///
     /// * `source` - The mesh that the new one is made from.
     pub fn new(source: &'a EditMesh) -> Self {
+        let edges =
+            HashMap::with_capacity_and_hasher(source.count(Domain::Edge), Default::default());
+        Self {
+            edge_of: edges,
+            ..Self::empty(source, Arc::default())
+        }
+    }
+
+    /// Starts another mesh made from the same source, also empty. What takes long to find in the source is only computed
+    /// once for both, which is faster to make many small meshes.
+    pub fn another(&self) -> Self {
+        Self::empty(self.source, self.normals.clone())
+    }
+
+    /// Starts empty, without any room for what comes.
+    ///
+    /// # Arguments
+    ///
+    /// * `source` - The mesh that the new one is made from.
+    /// * `normals` - The directions that were chosen in it, once they are needed.
+    fn empty(source: &'a EditMesh, normals: Arc<OnceLock<Option<ChosenNormals>>>) -> Self {
         Self {
             turns: HashMap::new(),
             source,
+            normals,
             positions: Vec::new(),
             ends: Vec::new(),
             face_ends: Vec::new(),
@@ -76,10 +101,7 @@ impl<'a> MeshBuilder<'a> {
             edges: Vec::new(),
             faces: Vec::new(),
             corners: Vec::new(),
-            edge_of: HashMap::with_capacity_and_hasher(
-                source.count(Domain::Edge),
-                Default::default(),
-            ),
+            edge_of: HashMap::default(),
         }
     }
 
@@ -360,7 +382,13 @@ impl<'a> MeshBuilder<'a> {
             materials: self.source.materials.clone(),
             drawn_uv: self.source.drawn_uv.clone(),
         };
-        mesh.take_normals(self.source, &self.corners, &self.faces, &self.turns);
+        mesh.take_normals(
+            self.source,
+            &self.normals,
+            &self.corners,
+            &self.faces,
+            &self.turns,
+        );
         mesh
     }
 }

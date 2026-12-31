@@ -254,7 +254,9 @@ impl Resources<'_> {
             }
         }
         let shown = match self.desc(self.passes.output) {
-            ResourceDesc::Texture(texture) => is_color(texture.format),
+            ResourceDesc::Texture(texture) => {
+                is_color(texture.format) && TextureKind::of(texture.format) == TextureKind::Float
+            }
             ResourceDesc::Buffer(_) => false,
         };
         if !shown {

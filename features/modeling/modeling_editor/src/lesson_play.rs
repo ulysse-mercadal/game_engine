@@ -3,6 +3,8 @@
 use crate::lesson_example::Example;
 use crate::motion::Motion;
 use crate::operation_handles::OnEdge;
+use crate::own_lessons::{self, Path};
+use crate::own_tool::OwnTool;
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{Pos2, Rect, Ui, Vec2, vec2};
 use editor_api::{Lens, Viewpoint};
@@ -15,17 +17,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// When the mouse is over the handle, in seconds from the start.
-const THERE: f64 = 0.8;
+const THERE: f64 = 0.35;
 /// When it presses the button.
-const PRESSED: f64 = 1.1;
+const PRESSED: f64 = 0.45;
 /// When it starts to move again.
-const PULLS: f64 = 1.3;
+const PULLS: f64 = 0.5;
 /// When it stops.
-const STOPS: f64 = 2.6;
+const STOPS: f64 = 1.45;
 /// When it releases the button.
-const RELEASED: f64 = 2.9;
+const RELEASED: f64 = 1.55;
 /// When everything starts again.
-const END: f64 = 4.2;
+const END: f64 = 2.3;
 
 /// Where a value is, from the mouse.
 const BESIDE: Vec2 = vec2(46.0, 8.0);
@@ -60,6 +62,12 @@ pub struct Frame {
     pub on_edge: Option<OnEdge>,
     /// The line that the mouse draws.
     pub drawn: Vec<Vec3>,
+    /// Whether the line goes from point to point, instead of along the movement.
+    pub has_corners: bool,
+    /// What the mouse goes around to select, on the screen.
+    pub around: Option<Vec<Pos2>>,
+    /// Where the cursor is, for the tool that places it.
+    pub cursor: Option<Vec3>,
     pub pointer: Pos2,
     pub is_pressed: bool,
     /// What the mouse gives to the operation, and where to write it.
@@ -76,7 +84,7 @@ impl Play {
     /// * `example` - What to show.
     pub fn go_on(before: Option<Self>, ui: &Ui, example: &Example) -> Self {
         let frame = ui.ctx().cumulative_frame_nr();
-        let (tool, lesson) = (example.look.id, example.lesson);
+        let (tool, lesson) = (example.name, example.lesson);
         let is_it = |it: &Self| (it.tool, it.lesson) == (tool, lesson) && it.frame + 1 >= frame;
         let play = before.filter(is_it).unwrap_or_else(|| Self {
             tool,
@@ -165,6 +173,9 @@ impl Play {
             axes: Vec::new(),
             on_edge: None,
             drawn: Vec::new(),
+            has_corners: true,
+            around: None,
+            cursor: None,
             pointer,
             is_pressed: false,
             value: None,
@@ -198,6 +209,23 @@ impl Play {
         let away = FROM * (1.0 - part(time, 0.0, THERE));
         let mut frame = self.still(projection, projection.point(now)? + away);
         if time < PRESSED {
+            match example.drawn(&self.cube, &places[..1], projection) {
+                Some(Drawn::Mesh(mesh)) => frame.mesh = Arc::new(mesh),
+                Some(Drawn::Line(line)) => {
+                    frame.has_corners = false;
+                    frame.drawn = line;
+                }
+                _ if example.own == Some(OwnTool::Cursor) => {
+                    frame.cursor = Some(own_lessons::FIRST_CURSOR);
+                }
+                _ => {}
+            }
+            return Some(frame);
+        }
+        if let Some(own) = example.own {
+            let is_over = time >= RELEASED;
+            let path = Path { places, done, now };
+            own_lessons::play(own, &path, is_over, &mut frame);
             return Some(frame);
         }
         let line: Vec<_> = places[..=before].iter().copied().chain([now]).collect();
@@ -208,6 +236,17 @@ impl Play {
                 return Some(frame);
             }
             Some(Drawn::Text(text)) => frame.value = Some((frame.pointer + BESIDE, text)),
+            Some(Drawn::Mesh(mesh)) => {
+                frame.is_pressed = !is_over;
+                frame.mesh = Arc::new(mesh);
+                return Some(frame);
+            }
+            Some(Drawn::Line(left)) => {
+                frame.is_pressed = !is_over;
+                frame.has_corners = false;
+                frame.drawn = left;
+                return Some(frame);
+            }
             _ => {}
         }
         let is_clicked = match last {
@@ -255,7 +294,7 @@ fn beside(end: Pos2, area: Rect) -> Vec2 {
 /// # Arguments
 ///
 /// * `room` - How much room to leave above the cube, in meters.
-fn eye(room: f32) -> Viewpoint {
+pub fn eye(room: f32) -> Viewpoint {
     const FROM: Vec3 = Vec3::new(2.6, 2.3, 4.4);
     /// How high the cube looks from there, in meters.
     const CUBE: f32 = 1.85;
@@ -292,7 +331,7 @@ fn until_next(time: f64) -> Duration {
 /// * `time` - Now.
 /// * `start` - When it starts.
 /// * `end` - When it ends.
-fn part(time: f64, start: f64, end: f64) -> f32 {
+pub fn part(time: f64, start: f64, end: f64) -> f32 {
     let done = ((time - start) / (end - start)).clamp(0.0, 1.0) as f32;
     done * done * (3.0 - 2.0 * done)
 }

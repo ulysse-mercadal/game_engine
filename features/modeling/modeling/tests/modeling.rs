@@ -312,6 +312,41 @@ fn a_file_that_changes_is_read_again_unless_it_was_edited() {
     assert_eq!(it.x(object), 1.0);
 }
 
+/// Such as when the user deletes an object, then undoes it.
+#[test]
+fn a_file_that_changes_while_no_object_has_it_is_read_again() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    it.world().despawn(object);
+    it.update();
+    write(it.folder.path(), &triangle(1.0));
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    let object = it.object();
+    it.update();
+    assert_eq!(it.x(object), 1.0);
+    assert_eq!(it.changed(), 0);
+}
+
+#[test]
+fn a_file_that_did_not_change_is_still_the_one_that_was_edited() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    it.update();
+    let edit = ReplaceMesh::new(PATH, triangle(5.0));
+    let undo = Box::new(edit).apply(it.world()).unwrap();
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.changed(), 1);
+    undo.apply(it.world()).unwrap();
+    assert_eq!(it.changed(), 0);
+    write(it.folder.path(), &triangle(2.0));
+    it.world().resource_mut::<Assets>().unwrap().files_changed();
+    it.update();
+    assert_eq!(it.x(object), 2.0);
+}
+
 #[test]
 fn undoing_an_edit_leaves_nothing_to_save() {
     let mut it = Fixture::new();
@@ -911,6 +946,25 @@ fn a_modifier_remembers_its_work_when_its_settings_change() {
     it.update();
     assert_eq!(it.x(object), 6.0);
     assert_eq!(*times.lock().unwrap(), 2);
+}
+
+/// The new version may give another mesh from the same settings.
+#[test]
+fn a_modifier_is_applied_again_when_its_plugin_is_reloaded() {
+    let mut it = Fixture::new();
+    let object = it.object();
+    let modifier = it.push(object, 0, 1.0);
+    it.update();
+    let before = it.modified(object).mesh.clone();
+    let times = it.world().get::<Push>(modifier).unwrap().times();
+    it.engine.install(vec![Box::new(PushPlugin)]).unwrap();
+    it.update();
+    assert!(!Arc::ptr_eq(&it.modified(object).mesh, &before));
+    assert_eq!(it.x(object), 2.0);
+
+    let applied = *times.lock().unwrap();
+    it.update();
+    assert_eq!(*times.lock().unwrap(), applied, "once is enough");
 }
 
 #[test]

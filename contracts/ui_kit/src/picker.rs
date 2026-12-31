@@ -18,30 +18,35 @@ const CELLS: u32 = 24;
 /// # Arguments
 ///
 /// * `ui` - Where to draw.
-/// * `value` - The color now.
-pub fn picker(ui: &mut Ui, value: [u8; 3]) -> Option<[u8; 3]> {
+/// * `value` - The color now. `None` if several things differ: it starts from white, and any
+///   point of the square is then a new color.
+pub fn picker(ui: &mut Ui, value: Option<[u8; 3]>) -> Option<[u8; 3]> {
+    let start = value.unwrap_or([255; 3]);
     let id = ui.scope_id().with("chosen");
     let chosen = ui.data(|data| data.get_temp::<HsvaGamma>(id));
     let mut color = chosen
-        .filter(|color| to_rgb(*color) == value)
-        .unwrap_or_else(|| Hsva::from_srgb(value).into());
+        .filter(|color| to_rgb(*color) == start)
+        .unwrap_or_else(|| Hsva::from_srgb(start).into());
     ui.spacing_mut().item_spacing.y = 8.0;
-    square(ui, &mut color);
+    let is_held = square(ui, &mut color);
     bar(ui, &mut color);
     ui.data_mut(|data| data.insert_temp(id, color));
     let new = to_rgb(color);
-    (new != value).then_some(new)
+    let is_first = value.is_none() && is_held;
+    (is_first || new != start).then_some(new)
 }
 
-/// Draws the square, and changes how strong and bright the color is.
+/// Draws the square, and changes how strong and bright the color is. Returns whether the
+/// user holds it.
 ///
 /// # Arguments
 ///
 /// * `ui` - Where to draw.
 /// * `color` - The color to change.
-fn square(ui: &mut Ui, color: &mut HsvaGamma) {
+fn square(ui: &mut Ui, color: &mut HsvaGamma) -> bool {
     let (area, response) = surface(ui, vec2(SQUARE, SQUARE), tr("Saturation and brightness"));
-    if let Some(position) = held(area, &response) {
+    let held = held(area, &response);
+    if let Some(position) = held {
         color.s = position.x;
         color.v = 1.0 - position.y;
     }
@@ -53,6 +58,7 @@ fn square(ui: &mut Ui, color: &mut HsvaGamma) {
     ui.painter().add(gradient(area, [CELLS, CELLS], shade));
     let position = vec2(color.s, 1.0 - color.v);
     handle(ui, at(area, position), *color);
+    held.is_some()
 }
 
 /// Draws the bar, and changes the hue of the color.

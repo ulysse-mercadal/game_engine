@@ -2,7 +2,7 @@
 
 use super::field::Field;
 use super::structure::fold;
-use super::types::item_type;
+use super::types::{is_handle, item_type};
 use super::variants::is_group;
 use super::{Change, Edit, edit_field, note};
 use crate::first_value::first_item;
@@ -41,7 +41,8 @@ pub(super) fn edit_items(ui: &mut Ui, items: &mut [Value], owner: Field) -> Opti
     result
 }
 
-/// A list whose items can be added, removed and moved.
+/// A list whose items can be added, removed and moved. A new object is the first of the scene, for
+/// the user to change it.
 ///
 /// # Arguments
 ///
@@ -65,7 +66,11 @@ pub(super) fn edit_list(
     let content = |ui: &mut Ui| edit_list_items(ui, items, field);
     let title_line = fold(&label, field, summary).buttons(1 + u8::from(is_changed));
     let edit = title_line.show(ui, content).flatten();
-    let first = item_type(field.info, 0).and_then(|info| first_item(info, field.look));
+    let info = item_type(field.info, 0);
+    let first = match is_handle(info) {
+        true => field.options.objects.first(),
+        false => info.and_then(|info| first_item(info, field.look)),
+    };
     let first = first.filter(|_| items.len() < MAX_ITEMS);
     match list_buttons(ui, title, field.label, first.is_some(), is_changed) {
         Some(ListAction::Add) => {

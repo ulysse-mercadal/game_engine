@@ -2,6 +2,7 @@
 
 mod change;
 mod choose;
+mod lesson;
 mod levelled;
 mod part;
 mod section;
@@ -41,6 +42,7 @@ impl EditorPlugin for MultiresolutionEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
         registrar.provide::<ModifierParts>(Box::new(LevelButtons));
         registrar.provide::<SculptSections>(Box::new(LevelSection));
@@ -52,7 +54,7 @@ impl EditorPlugin for MultiresolutionEditor {
 /// How the settings of the modifier are shown.
 fn look() -> ComponentLook {
     let most = f64::from(Relief::MOST_LEVELS);
-    ComponentLook::new(COMPONENT, Icon::Grid)
+    ComponentLook::new(COMPONENT, Icon::ModifierMultiresolution)
         .named(NAME)
         .added_elsewhere()
         .field(FieldLook::new("levels", "Shown level").limits(0.0, most))

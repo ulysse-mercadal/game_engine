@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Copy data".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -24,6 +26,7 @@ impl EditorPlugin for DataTransferEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DATA,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -44,7 +47,7 @@ fn look() -> ComponentLook {
     let farthest = FieldLook::new("farthest", "Farthest")
         .unit("m")
         .at_least(0.0);
-    ComponentLook::new(COMPONENT, Icon::Clone)
+    ComponentLook::new(COMPONENT, Icon::ModifierDataTransfer)
         .named("Copy data")
         .added_elsewhere()
         .field(FieldLook::new("object", "Source"))

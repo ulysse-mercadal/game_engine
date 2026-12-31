@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Corrective smoothing".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -27,6 +29,7 @@ impl EditorPlugin for CorrectiveSmoothEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -34,7 +37,7 @@ impl EditorPlugin for CorrectiveSmoothEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let strength = FieldLook::new("factor", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Sky)
+    ComponentLook::new(COMPONENT, Icon::ModifierCorrectiveSmooth)
         .named("Corrective smoothing")
         .added_elsewhere()
         .field(strength.decimals(2))

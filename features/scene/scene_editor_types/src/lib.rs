@@ -2,6 +2,7 @@
 //! draw, and what is drawn over the image.
 
 mod actions;
+mod asked;
 mod change;
 mod edits;
 mod hierarchy;
@@ -21,6 +22,7 @@ pub use actions::{
     ActivateObjects, AddObject, Align, ChangeLayer, DeleteObjects, DuplicateObjects, MakeGroup,
     MoveObjects, RenameObject, SelectObjects, ShowObjects,
 };
+pub use asked::AskedName;
 pub use change::{
     ObjectBefore, ObjectChange, place_objects, round_to, snap_angle, snap_move, snap_scale,
 };
@@ -39,5 +41,5 @@ pub use tool::{
 };
 pub use view_box::{BoxSide, ViewBox, ViewBoxes};
 pub use view_button::{
-    ViewBar, ViewButton, ViewButtons, ViewDisplay, ViewDisplays, action_list, view_list,
+    ViewBar, ViewButton, ViewButtons, ViewDisplay, ViewDisplays, action_list, view_list, view_menu,
 };

@@ -81,6 +81,21 @@ impl PhaseSystems {
         world.flush();
     }
 
+    /// Makes the systems that do not run while time stands still miss the events sent so
+    /// far.
+    ///
+    /// # Arguments
+    ///
+    /// * `phase` - The phase of these systems.
+    /// * `world` - The world of the systems.
+    pub fn skip_events(&mut self, phase: Phase, world: &World) {
+        for system in &mut self.systems {
+            if phase == Phase::Fixed || system.config.only_in_game {
+                system.skip_events(world);
+            }
+        }
+    }
+
     /// The systems that failed since the last call.
     pub fn take_failures(&mut self) -> impl Iterator<Item = SystemFailure> + '_ {
         self.systems.iter_mut().filter_map(SystemSlot::take_failure)

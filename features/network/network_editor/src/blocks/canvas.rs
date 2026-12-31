@@ -8,7 +8,9 @@ use editor_api::egui::{
     Ui, UiBuilder, pos2, vec2,
 };
 use editor_api::ui_kit::{Category, Entry, Icon, Theme, context_menu, tr};
-use network_script_types::{Block, BlockKind, Body, Call, Edit, Expression, Path, Script};
+use network_script_types::{
+    Block, BlockKind, Body, Call, Edit, Expression, ExpressionKind, Path, Script,
+};
 use network_types::{Moment, ParameterKind};
 use std::ops::Range;
 
@@ -76,7 +78,8 @@ impl<'a> Canvas<'a> {
         });
     }
 
-    /// Draws blocks one below the other, with the places where another one can go.
+    /// Draws blocks one below the other, with the places where another one can go. A block can
+    /// use the variables that are declared before it. Those of the whole script are already known.
     ///
     /// # Arguments
     ///
@@ -84,6 +87,7 @@ impl<'a> Canvas<'a> {
     /// * `body` - The blocks.
     /// * `first` - The place of the first block.
     fn body(&mut self, ui: &mut Ui, body: &Body, first: &Path) {
+        let known = self.names.len();
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
             for (index, block) in body.blocks.iter().enumerate() {
@@ -91,6 +95,11 @@ impl<'a> Canvas<'a> {
                 let top = ui.next_widget_position();
                 self.add_place(path.clone(), top.x, top.y - 1.5);
                 ui.push_id(index, |ui| self.block(ui, block, &path));
+                if let BlockKind::Local { name, .. } = &block.kind
+                    && path != Path::top(index)
+                {
+                    self.names.push(self.script.part(name).to_owned());
+                }
             }
             let end = first.after(body.blocks.len());
             if body.blocks.is_empty() {
@@ -104,6 +113,7 @@ impl<'a> Canvas<'a> {
                 self.add_place(end, bottom.x, bottom.y + 1.5);
             }
         });
+        self.names.truncate(known);
     }
 
     /// Adds a place where a block can go, between two others.
@@ -170,7 +180,8 @@ impl<'a> Canvas<'a> {
         self.block_menu(&response, block, path);
     }
 
-    /// The menu of a block, to copy it or to remove it.
+    /// The menu of a block, to copy it or to remove it. No block stays selected then, because
+    /// those after it are not where they were.
     ///
     /// # Arguments
     ///
@@ -183,10 +194,12 @@ impl<'a> Canvas<'a> {
             if duplicate.clicked() {
                 let text = self.script.copy_of(block);
                 self.result.edits.push(Edit::Insert(path.after(1), text));
+                self.result.selected = None;
             }
             let delete = Entry::new(tr("Delete")).icon(Icon::Delete).show(ui);
             if delete.clicked() {
                 self.result.edits.push(Edit::Remove(path.clone()));
+                self.result.selected = None;
             }
         });
     }
@@ -419,8 +432,10 @@ impl<'a> Canvas<'a> {
         let (Some(values), Moment::Receive) = (parameters.first(), moment) else {
             return;
         };
-        let name = choice.map(|choice| self.script.part(&choice.span).trim_matches('"'));
-        if let Some(message) = name.and_then(|name| self.library.message(name)) {
+        let Some(ExpressionKind::Text(name)) = choice.map(|choice| &choice.kind) else {
+            return;
+        };
+        if let Some(message) = self.library.message(name) {
             let fields = message.fields.iter();
             let fields = fields.map(|field| format!("{values}.{}", field.name));
             self.names.extend(fields);

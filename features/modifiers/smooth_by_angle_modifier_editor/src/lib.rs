@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Smooth by angle".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, export_editor_plugin,
@@ -26,6 +28,7 @@ impl EditorPlugin for SmoothByAngleEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DATA,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -33,7 +36,7 @@ impl EditorPlugin for SmoothByAngleEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let angle = FieldLook::new("angle", "Angle").kind(FieldKind::Angle);
-    ComponentLook::new(COMPONENT, Icon::Material)
+    ComponentLook::new(COMPONENT, Icon::ModifierSmoothByAngle)
         .named("Smooth by angle")
         .added_elsewhere()
         .field(angle.limits(0.0, 180.0).unit("°").decimals(1))

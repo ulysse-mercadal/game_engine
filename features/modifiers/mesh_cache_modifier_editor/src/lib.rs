@@ -1,6 +1,7 @@
 //! Shows the settings of the modifier "Mesh cache".
 
 mod cache_files;
+mod lesson;
 
 use asset_editor_types::AssetKinds;
 use cache_files::CacheFiles;
@@ -30,6 +31,7 @@ impl EditorPlugin for MeshCacheEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DATA,
+            lesson: Some(lesson::LESSON),
         }));
         registrar.provide::<AssetKinds>(Box::new(CacheFiles));
     }
@@ -40,7 +42,7 @@ fn look() -> ComponentLook {
     let file = FieldLook::new("file", "File").kind(FieldKind::File(CacheFiles::ID));
     let up = FieldLook::new("up", "Axis that goes up").variants(&[("Y", "Y"), ("Z", "Z")]);
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Animation)
+    ComponentLook::new(COMPONENT, Icon::ModifierMeshCache)
         .named("Mesh cache")
         .added_elsewhere()
         .field(file)

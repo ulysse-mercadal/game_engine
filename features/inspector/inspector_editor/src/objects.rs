@@ -34,6 +34,12 @@ impl<'a> ObjectChoices<'a> {
         }
     }
 
+    /// The first object that can be chosen, as it is saved. `None` if there is none.
+    pub fn first(&self) -> Option<Value> {
+        let objects = self.objects.get_or_init(|| read(self.world));
+        objects.first().map(|object| object.value.clone())
+    }
+
     /// A list to choose an object. Returns the new one, as it is saved.
     ///
     /// # Arguments

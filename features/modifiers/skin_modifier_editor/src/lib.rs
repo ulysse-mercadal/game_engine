@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Skin".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -23,6 +25,7 @@ impl EditorPlugin for SkinEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -31,7 +34,7 @@ impl EditorPlugin for SkinEditor {
 fn look() -> ComponentLook {
     let radius = FieldLook::new("radius", "Radius").unit("m").at_least(0.0);
     let branches = FieldLook::new("branch_smoothing", "Smooth the branches");
-    ComponentLook::new(COMPONENT, Icon::Grid)
+    ComponentLook::new(COMPONENT, Icon::ModifierSkin)
         .named("Skin")
         .added_elsewhere()
         .field(radius.decimals(3))

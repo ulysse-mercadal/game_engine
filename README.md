@@ -399,14 +399,14 @@ was computed from, so a file that is out of date only makes the game compute wha
 
 The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is over the view.
 
-- The button `Add a mesh` of the panel `Tools`, or Shift+A, opens a window with every shape. A click adds one
-  at the center. After `With the mouse`, the user draws it in the view: its base, then its height. Tab goes from the objects to the mesh of the one that is selected,
-  and back. An object with an imported mesh gets a copy of it to edit.
+- The button `Add` of the panel `Tools`, or Shift+A, opens a window with every shape. A click adds one
+  at the center. With the tool `Draw a shape`, the user draws it in the view: its base, then its height. Tab goes
+  from the objects to the mesh of the one that is selected, and back. An object with an imported mesh gets a copy of it to edit.
 - 1, 2 and 3 choose vertices, edges or faces. Select them with a click, with a box by
   dragging or after B, with a lasso by dragging with Ctrl and the right button, or with a
   brush after C. With Shift too, the lasso removes. Alt and a click select a loop.
 - Ctrl and a click take the shortest path from the last element, which is white. With Shift too,
-  everything between both. Ctrl+Shift with + or - goes to the next or the previous element of the
+  everything between both. Alt with + or - goes to the next or the previous element of the
   same path, and Shift+G selects what is similar.
 - X opens the menu of what to delete, dissolve or collapse, M the one that merges vertices.
   `Mesh > Clean up` repairs a mesh: loose or flat parts, bent or hollow faces, holes.
@@ -414,19 +414,22 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   loop. The mouse gives the amount, or type a number. X, Y and Z keep to an axis, and
   so does the middle button, to the one that the mouse follows. G, R and S also go from one to the other. A click or
   Enter accepts, a right click or Escape cancels. The vertices that E makes stay then, where they started.
+- The mouse never stops at the side of the view while something follows it: it goes on from the other side.
+- F3 finds a tool or an operation by its name. The line at the bottom of the window tells what the mouse and the
+  keys do now, and how many elements there are.
 - J links the selected vertices by a cut across the faces. V rips the surface open towards the
   mouse, Alt+V fills the hole too, and Alt+D pulls a new vertex along an edge.
 - Ctrl+G opens the menu of the groups of vertices, and Alt+N the one of the normals: turn faces
   over, and choose where light sees that they look.
 - Shift and the right button put the 3D cursor under the mouse, and the tool `3D cursor` does it
   with the left one. To slide the view, use shift and the middle button. Shift+S opens the menu that
-  puts the selection or the cursor on something, makes circles, flattens, and evens or bends lines
-  of edges.
+  puts the selection or the cursor on something, makes circles and flattens. `Edge > Loops` evens or
+  bends lines of edges.
 - The toolbar has what every move follows, and an arrow next to a button opens its options. The magnet stops
   moves on steps, vertices, edges or faces, and Ctrl does the opposite while it is held. The symmetry moves
   the other side of the mesh too. O makes what is around the selection follow it, and the wheel changes how far.
   The two lists choose the axes, and the point that things turn and grow around.
-- The list `Display`, over the view, also chooses what is seen of the mesh: how many elements it has, the edges
+- The list `Display`, over the view, also chooses what is seen of the mesh: the edges
   with a mark, the normals, and the lengths, angles and areas of what is selected.
 - `Flaw to show`, in the same list, colors what may be wrong: overhangs and thin walls for a 3D printer, faces that cross,
   that are bent or turned inside, tight folds, and also the weights of a group. Each check is a plugin.
@@ -443,6 +446,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   `Extrude`, starts each time the mouse is dragged, and has the same handles as `Move`, or the
   circle of `Resize` for a size. What it gives is written beside the mouse.
   Escape lets the tool go. K takes the knife.
+- The panel shows the tools by what they are for, and an arrow at the end of a line opens those that do almost the
+  same. The objects of the scene are on the right, above the settings of the tool, the properties and the modifiers.
 - An example of the tool plays in a corner of the view, such as an arrow that pulls a
   face for `Extrude`. A light
   bulb over it opens the rest below. The cross closes it, for every tool and for the next times, and the list
@@ -459,17 +464,19 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
 - After an operation, a box in a corner of the view has its settings, such as how many times `Subdivide` cuts
   each edge, and how round the result is. Changing one does the operation again.
 - The other operations are in the lists over the view and in the menu of the right click:
-  `Edges > Make a screw`, `Faces > Fill with a grid`, `Faces > Triangles to quads` (Alt+J) and more. The list
-  of the vertices, the edges or the faces is the one of what is selected, and has the two others at its end.
+  `Edge > Make a screw`, `Face > Fill with a grid`, `Face > Triangles to quads` (Alt+J) and more. Vertices,
+  edges and faces have a list each, and the right click has what is most often done to what is selected.
 
 The panel `Modifiers` has a stack of changes that are computed again each time the mesh does,
 and that leave it as it is until they are applied. Some follow another object, and remember how it was
 when `Bind` was pressed: a cage, a surface, bones. Three commands make what they need:
 
-- `Vertices > Hooks` (Ctrl+H) makes the selected vertices follow an object.
+- `Vertex > Hooks` (Ctrl+H) makes the selected vertices follow an object.
 - `Object > Put in a soft cage` puts a cage around the selected objects, whose points deform them.
-- `Vertices > Attach objects to the vertices` (Ctrl+P) is the opposite: the other selected objects follow
+- `Vertex > Attach objects to the vertices` (Ctrl+P) is the opposite: the other selected objects follow
   one or three vertices, wherever the modifiers take them.
+
+While the mouse is over a modifier in the list that adds them, an example shows what it does.
 
 Each modifier is a plugin, in `features/modifiers`, and so is the set of operations. The
 workspace only knows the traits `Modifier` and `Operation` of `modeling_types`. To add a

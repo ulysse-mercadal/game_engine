@@ -3,14 +3,14 @@
 use animation_types::{Playhead, Timeline};
 use engine::Engine;
 use engine_api::Assets;
-use engine_api::ecs::{ChildOf, Entity};
+use engine_api::ecs::{ChildOf, Entity, Inactive, Value, World, component_from};
 use glam::{Affine3A, Quat, Vec3};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
 use scene_types::{Camera, Hidden, Material, Mesh, MeshInstance, Transform, Vertex};
 use skeleton_types::{
-    Bone, Clip, ClipLayer, ClipPlayer, Influence, Influences, Moves, Rest, Skeleton, SkeletonBone,
-    Skin, Track, Values,
+    Binding, Bone, Clip, ClipLayer, ClipPlayer, Influence, Influences, Moves, Rest, Skeleton,
+    SkeletonBone, Skin, Track, Values,
 };
 use std::path::Path;
 use std::time::Duration;
@@ -398,6 +398,43 @@ fn a_player_that_waits_keeps_its_bones_under_another_one() {
     assert_eq!(place(&studio), before);
 }
 
+/// Without a player to hold them, bones are where they were before it.
+#[test]
+fn bones_go_back_to_rest_without_their_player() {
+    let leave: [fn(&mut World, Entity); 2] = [
+        |world, model| drop(world.remove::<ClipPlayer>(model)),
+        |world, model| assert!(world.set_enabled::<ClipPlayer>(model, false)),
+    ];
+    for leave in leave {
+        let mut studio = studio(render_testing::any());
+        let model = studio.engine.world().get::<ChildOf>(studio.bone).unwrap().0;
+        let player = ClipPlayer {
+            clip: "slide".to_owned(),
+            fade: 0.0,
+            ..ClipPlayer::default()
+        };
+        let world = studio.engine.world_mut();
+        world.insert(model, player).unwrap();
+        studio.update(0.5);
+        let place = |studio: &Studio| {
+            let place = studio.engine.world().get::<Transform>(studio.bone);
+            place.unwrap().translation
+        };
+        let shown = place(&studio);
+        assert_ne!(shown, Vec3::ZERO);
+
+        studio.engine.world_mut().insert(model, Inactive).unwrap();
+        studio.update(0.5);
+        studio.engine.world_mut().remove::<Inactive>(model);
+        assert_eq!(place(&studio), shown, "what is put aside does not move");
+
+        leave(studio.engine.world_mut(), model);
+        studio.update(0.5);
+        assert_eq!(place(&studio), Vec3::ZERO);
+        assert!(!studio.engine.world().has::<Rest>(studio.bone));
+    }
+}
+
 /// Holds a bone 3 meters above its parent.
 ///
 /// # Arguments
@@ -413,4 +450,13 @@ fn raise(bone: &str) -> Clip {
         seconds: 1.0,
         tracks: vec![track],
     }
+}
+
+/// The bones of a file saved before they had all their fields.
+#[test]
+fn a_binding_with_missing_fields_is_read() {
+    let saved: Value = r#"{ "bones": [{ "name": "hip" }] }"#.parse().unwrap();
+    let binding = component_from::<Binding>(saved).unwrap();
+    assert_eq!(binding.bones[0].name, "hip");
+    assert_eq!(binding.bones[0].from_mesh, Affine3A::IDENTITY);
 }

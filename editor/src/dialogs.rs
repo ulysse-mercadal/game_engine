@@ -10,7 +10,7 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{
     Button, ButtonKind, Entry, Icon, Theme, check_box, error_details, icon_button, line_text,
-    semibold, size, text, tr, tr_with,
+    semibold, size, text, text_being_written, tr, tr_with,
 };
 use engine::PluginState;
 use serde_json::json;
@@ -90,7 +90,10 @@ impl Editor {
                     Some(name) => Answer::SaveAs(name, next.clone()),
                     None => Answer::Close,
                 }),
-            Dialog::Unsaved(next) => unsaved_ui(ui, self.scene_name(), next),
+            Dialog::Unsaved(next) => {
+                let is_replaced = self.file.is_replaced(next);
+                unsaved_ui(ui, self.scene_name(), next, is_replaced)
+            }
         }
     }
 
@@ -187,18 +190,32 @@ impl Editor {
     fn shortcut_rows(&mut self, ui: &Ui) -> Vec<(String, String)> {
         let rows = self.menu_shortcuts().into_iter();
         let rows = rows.map(|(shortcut, label)| (label, shortcut_text(ui, &shortcut)));
+        let [next, previous, add, closer] = match ui.ctx().os().is_mac() {
+            true => [
+                "Cmd + Page Down",
+                "Cmd + Page Up",
+                "Cmd or Shift + click",
+                "wheel, pinch, or Cmd + two fingers",
+            ],
+            false => [
+                "Ctrl + Page Down",
+                "Ctrl + Page Up",
+                "Ctrl or Shift + click",
+                "wheel, pinch, or Ctrl + two fingers",
+            ],
+        };
         let mouse = [
-            ("Next workspace", "Ctrl + Page Down"),
-            ("Previous workspace", "Ctrl + Page Up"),
+            ("Next workspace", next),
+            ("Previous workspace", previous),
             ("Rename the object, in the hierarchy", "F2"),
-            ("Add to the selection", "Ctrl or Shift + click"),
+            ("Add to the selection", add),
             ("Select, move, rotate, resize", "Q W E R"),
             ("Change how the scene is drawn, in the 3D view", "Z"),
             ("Go to the object, in the 3D view", "F"),
             ("Turn around", "right or middle button"),
             ("Turn with a trackpad, on macOS and Wayland", "two fingers"),
             ("Pan the view", "the same with Shift"),
-            ("Go closer", "wheel, pinch, or Ctrl + two fingers"),
+            ("Go closer", closer),
             ("Change a number more precisely", "Shift while dragging"),
         ];
         let mouse = mouse.map(|(name, value)| (tr(name).to_owned(), tr(value).to_owned()));
@@ -324,10 +341,16 @@ fn save_ui(
     file: &SceneFile,
 ) -> Option<Option<String>> {
     title(ui, tr("Save the scene as"));
-    if let Some(new) = text(ui, tr("Name of the scene"), &**name, name_problem) {
-        *name = new;
+    let field = tr("Name of the scene");
+    let left = text_being_written(ui, field);
+    let accepted = text(ui, field, &**name, name_problem);
+    let draft = text_being_written(ui, field).or(left);
+    let written = accepted.clone().or(draft);
+    let written = written.unwrap_or_else(|| name.clone());
+    if let Some(accepted) = accepted {
+        *name = accepted;
     }
-    let replaces = file.would_replace(name);
+    let replaces = file.would_replace(&written);
     if replaces {
         ui.add_space(8.0);
         let warning = tr("A scene already has this name: it will be replaced.");
@@ -337,7 +360,7 @@ fn save_ui(
         ui.add_space(8.0);
         error_details(ui, error, WIDTH);
     }
-    let is_valid = name_problem(name).is_none();
+    let is_valid = name_problem(&written).is_none();
     buttons(ui, |ui| {
         let save = match replaces {
             true => Button::new(tr("Replace")).kind(ButtonKind::Risky),
@@ -346,7 +369,7 @@ fn save_ui(
         let save = ui.add_enabled_ui(is_valid, |ui| save.show(ui)).inner;
         let cancel = Button::new(tr("Cancel")).show(ui);
         match (save.clicked(), cancel.clicked()) {
-            (true, _) => Some(Some(name.clone())),
+            (true, _) => Some(Some(written)),
             (_, true) => Some(None),
             _ => None,
         }
@@ -360,12 +383,25 @@ fn save_ui(
 /// * `ui` - Where to draw it.
 /// * `scene` - Its name.
 /// * `next` - What comes after the answer.
-fn unsaved_ui(ui: &mut Ui, scene: &str, next: &Next) -> Option<Answer> {
+/// * `is_replaced` - Whether someone else wrote its file meanwhile.
+fn unsaved_ui(ui: &mut Ui, scene: &str, next: &Next, is_replaced: bool) -> Option<Answer> {
     title(ui, &tr_with("Save “{scene}”?", &[("scene", &scene)]));
+    if is_replaced {
+        let warning = tr(
+            "Its file was replaced meanwhile, by another program or an import. Save your changes \
+             under another name to keep both.",
+        );
+        ui.colored_label(Theme::of(ui).error, warning);
+        ui.add_space(8.0);
+    }
     let help = tr("Changes that are not saved will be lost.");
     ui.label(RichText::new(help).color(Theme::of(ui).secondary));
     buttons(ui, |ui| {
-        let save = Button::new(tr("Save")).kind(ButtonKind::Main).show(ui);
+        let save = match is_replaced {
+            true => tr("Save as…"),
+            false => tr("Save"),
+        };
+        let save = Button::new(save).kind(ButtonKind::Main).show(ui);
         let cancel = Button::new(tr("Cancel")).show(ui);
         let give_up = Button::new(tr("Do not save")).kind(ButtonKind::Risky);
         let give_up = give_up.show(ui);

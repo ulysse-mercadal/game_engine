@@ -1,5 +1,4 @@
 use crate::hand::Hand;
-use crate::pivot::Placed;
 use crate::transform::TransformSculpture;
 use crate::whole::read;
 use crate::whole_view::WholeChange;
@@ -81,7 +80,7 @@ impl Hand<'_, '_> {
             drawn.paint(&painter, lit == Some((drawn.kind, drawn.handle)));
         }
         if !is_taken {
-            self.point(ui);
+            self.point(ui, true);
         }
         is_taken || lit.is_some()
     }
@@ -188,16 +187,16 @@ impl Hand<'_, '_> {
         Some(moving.transform.places(places, &moving.free))
     }
 
-    /// Lets the pivot that the user placed follow what they did.
+    /// Lets the pivot that the user placed follow what they did, once the surface is the new mesh.
     ///
     /// # Arguments
     ///
     /// * `moved` - What they did.
     pub fn take_pivot_along(&mut self, moved: &Transforming) {
-        if let Some(Placed { place, object }) = &mut self.settings.pivot.placed
-            && *object == self.target.object
-        {
-            *place = moved.transform.change.transform_point3(*place);
+        let placed = self.settings.pivot.placed.as_mut();
+        let placed = placed.filter(|placed| placed.object == self.target.object);
+        if let Some((placed, clay)) = placed.zip(self.sculptor.clay()) {
+            placed.go_along([&self.target.mesh, clay.mesh()], moved.transform.change);
         }
     }
 }

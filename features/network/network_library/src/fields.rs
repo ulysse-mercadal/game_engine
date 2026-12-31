@@ -1,6 +1,6 @@
 //! Fields that hold something else than a number.
 
-use crate::numbers::{check_bits, number, read_single, steps_of, write_single};
+use crate::numbers::{MOST_BITS, check_bits, number, read_single, steps_of, write_single};
 use engine_api::LogicRegistrar;
 use engine_api::ecs::Value;
 use network_types::{
@@ -121,7 +121,12 @@ struct Rotation;
 const BITS: FieldOption = FieldOption {
     id: "bits",
     default: 10.0,
+    step: Some(1.0),
+    smallest: LEAST_BITS,
+    largest: MOST_BITS,
 };
+/// With only one, no part could be 0, and every rotation would be a half turn.
+const LEAST_BITS: f64 = 2.0;
 
 impl FieldKind for Rotation {
     fn id(&self) -> &'static str {
@@ -133,7 +138,13 @@ impl FieldKind for Rotation {
     }
 
     fn check(&self, field: &Field) -> Result<(), NetworkError> {
-        check_bits(field, &BITS)
+        check_bits(field, &BITS)?;
+        match field.option(&BITS) < LEAST_BITS {
+            true => Err(NetworkError::new(
+                "`bits` of a rotation must be from 2 to 32",
+            )),
+            false => Ok(()),
+        }
     }
 
     /// Writes which part is the largest, then the three others, from which it can be
@@ -273,6 +284,11 @@ mod tests {
         let wrong = [("bits", 0.0), ("bits", 33.0), ("bits", 1.5), ("min", 500.0)];
         for option in wrong {
             assert!(exchange("fixed", &[option], Value::from(1.0)).is_err());
+        }
+        let still = Value::from(vec![0.0, 0.0, 0.0, 1.0]);
+        for bits in [0.0, 1.0, 33.0] {
+            let read = exchange("rotation", &[("bits", bits)], still.clone());
+            assert!(read.is_err(), "{bits} → {read:?}");
         }
     }
 

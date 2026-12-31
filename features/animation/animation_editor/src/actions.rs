@@ -61,11 +61,13 @@ impl Action for InsertKeys {
             false => self.properties,
         };
         let skipped = wanted.iter().filter(|it| it.check(ctx.world).is_err());
-        let skipped: Vec<_> = skipped.map(|it| json!([it.object, it.component])).collect();
+        let skipped: Vec<_> = skipped
+            .map(|it| json!([it.object, it.component, it.property]))
+            .collect();
         if !skipped.is_empty() {
             ctx.answer = json!({ "skipped": skipped });
         }
-        let shown = ctx.session.get_or_default::<Session>().frame;
+        let shown = ctx.session.get_or_default::<Session>().key_frame();
         let edit = keying::insert(ctx.world, self.frame.unwrap_or(shown), &wanted);
         edit.run(ctx, tr("Insert keys"));
         Ok(())
@@ -73,7 +75,7 @@ impl Action for InsertKeys {
 }
 
 /// Plays the animation of the scene in the view, stops it, or shows one of its frames. The scene
-/// does not change.
+/// does not change. Opens the workspace of the animation, except to stop it.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "animation.play")]
 pub struct PlayAnimation {
@@ -95,6 +97,11 @@ impl Action for PlayAnimation {
         }
         if is_playing != session.is_playing {
             session.toggle_play();
+        }
+        session.is_play_asked = is_playing;
+        let is_shown = is_playing || self.frame.is_some();
+        if is_shown && ctx.workspace.id != WORKSPACE {
+            ctx.commands.open_workspace(WORKSPACE);
         }
         Ok(())
     }

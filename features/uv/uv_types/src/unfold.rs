@@ -1,3 +1,4 @@
+use crate::islands::is_same_place;
 use crate::{
     Chart, Packing, Pins, conformal, even, islands_of_seams, names, pack_map, project_smart,
 };
@@ -27,7 +28,8 @@ pub struct Unfolding {
 
 /// Lays faces flat, cut along the seams, and arranges them in the image. Closed surfaces without
 /// a seam are cut where they turn, or stay as they are if they have pins. Islands with pins stay
-/// where these are. A single one does not tell the size, so the island keeps the one it had.
+/// where these are. A single one does not tell the size, so the island keeps the one it had. So do pins at the
+/// same place, such as a point on a seam: only one of them stays.
 ///
 /// # Arguments
 ///
@@ -72,7 +74,8 @@ pub fn unfold(mesh: &mut EditMesh, map: &str, faces: &[u32], unfolding: &Unfoldi
         .copy_from_slice(&uvs);
 }
 
-/// The points of a chart that the user pinned, with their places.
+/// The points of a chart that the user pinned, with their places. There is only one if they are all at the
+/// same place: the whole chart would shrink there to keep the others.
 ///
 /// # Arguments
 ///
@@ -85,9 +88,16 @@ fn pins_of(chart: &Chart, uvs: &[Vec2], pinned: Option<&[bool]>) -> Pins {
     };
     let corners = chart.corners.iter();
     let corners = corners.filter(|(corner, _)| pinned[*corner as usize]);
-    corners
+    let mut pins: Pins = corners
         .map(|(corner, point)| (*point, uvs[*corner as usize]))
-        .collect()
+        .collect();
+    let first = pins.first_key_value().map(|(point, uv)| (*point, *uv));
+    if let Some((point, uv)) = first
+        && pins.values().all(|other| is_same_place(uv, *other))
+    {
+        pins = Pins::from([(point, uv)]);
+    }
+    pins
 }
 
 /// Turns and resizes an island around its pin, for it to be as close as possible to what it was.

@@ -5,12 +5,11 @@ use crate::motion::{End, Motion};
 use crate::targets::{Sight, Targets, with_children};
 use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Entity;
+use engine_api::{Batch, SetComponent};
 use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{Cursor, HeldAxis, Pivot, StartMotion};
 use modeling_types::Gesture;
-use scene_editor_types::{
-    ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, ToolContext, place_objects,
-};
+use scene_editor_types::{ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, ToolContext};
 use scene_types::{GlobalTransform, Transform};
 use std::collections::HashMap;
 
@@ -128,18 +127,6 @@ impl ObjectDrag {
         self
     }
 
-    /// Puts the objects back where they were.
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx` - What the tool can read and change.
-    pub fn give_up(&self, ctx: &mut ToolContext) {
-        let old = self.objects.iter().map(|it| (it.entity, it.transform));
-        if let Some(places) = place_objects(ctx.world, old) {
-            ctx.commands.preview(places);
-        }
-    }
-
     /// Where an object goes with a gesture. Objects that grow also go away from the center.
     ///
     /// # Arguments
@@ -160,7 +147,8 @@ impl ObjectDrag {
 
     /// Follows the mouse. `None` once it ended.
     ///
-    /// Sizes are always along the axes of the object.
+    /// Until then, the objects are only shown where they go: the editor puts them back by itself. Sizes are always
+    /// along the axes of the object.
     ///
     /// # Arguments
     ///
@@ -190,12 +178,12 @@ impl ObjectDrag {
         let new = new.map(|it| (it.entity, self.after(it, &gesture)));
         let new: Vec<(Entity, Transform)> = new.collect();
         let Some(end) = end else {
-            if let Some(places) = place_objects(ctx.world, new) {
-                ctx.commands.preview(places);
-            }
+            let new = new.iter().filter(|(_, place)| place.affine().is_finite());
+            let places = new.map(|(entity, place)| SetComponent::new(*entity, place));
+            ctx.commands.hold(Batch::of(places));
+            self.motion.keep_inside(ui, ctx.view.rect);
             return Some(self);
         };
-        self.give_up(ctx);
         let is_valid = new.iter().all(|(_, place)| place.affine().is_finite());
         if end == End::Accept && is_valid {
             let places = new.into_iter();
@@ -229,7 +217,7 @@ impl ObjectDrag {
             world: ctx.world,
             projection: ctx.projection,
             sees_through: false,
-            pointer: self.motion.pointer(),
+            pointer: self.motion.pointer_in_view(),
         };
         targets.stop(gesture, &magnet, sight)
     }

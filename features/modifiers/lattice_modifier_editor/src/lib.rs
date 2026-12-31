@@ -1,6 +1,7 @@
 //! Shows the settings of the modifier "Soft cage".
 
 mod add;
+mod lesson;
 
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
@@ -28,6 +29,7 @@ impl EditorPlugin for LatticeEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
         registrar.provide::<OperationLooks>(Box::new(make_cage()));
         add::register(registrar);
@@ -42,7 +44,7 @@ fn look() -> ComponentLook {
         ("Straight", "Straight lines"),
     ]);
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Cage)
+    ComponentLook::new(COMPONENT, Icon::ModifierLattice)
         .named("Soft cage")
         .added_elsewhere()
         .field(FieldLook::new("cage", "Cage"))

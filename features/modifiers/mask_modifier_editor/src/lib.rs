@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Mask".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -23,6 +25,7 @@ impl EditorPlugin for MaskEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::GENERATE,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -30,7 +33,7 @@ impl EditorPlugin for MaskEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let threshold = FieldLook::new("threshold", "Threshold");
-    ComponentLook::new(COMPONENT, Icon::Hidden)
+    ComponentLook::new(COMPONENT, Icon::ModifierMask)
         .named("Mask")
         .added_elsewhere()
         .field(group_field())

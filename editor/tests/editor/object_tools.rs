@@ -7,7 +7,7 @@ use editor_api::egui::{Key, Modifiers, pos2};
 use engine_api::Assets;
 use engine_api::ecs::{ChildOf, Entity};
 use glam::{Affine3A, Quat, Vec3};
-use modeling_types::modifiers_of;
+use modeling_types::{ModifiedMeshes, modifiers_of};
 use scene_types::{GlobalTransform, Transform};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -401,7 +401,6 @@ fn the_keys_of_objects_open_their_menus() {
     window.run_steps(2);
     assert!(!window.state().world().is_alive(one));
     click(window, "Objet");
-    click(window, "Autres outils");
     click(window, "Séparer en objets");
     click(window, "Par parties détachées");
     window.run_steps(2);
@@ -580,4 +579,80 @@ fn a_modifier_that_fails_does_nothing_once_converted() {
     );
     assert!(modifiers_of(session.window.state().world(), one).is_empty());
     assert_eq!(mesh(&session, one).count(Domain::Face), 24);
+}
+
+/// Adds a cube with a copy that has the same mesh. The copy comes last.
+///
+/// # Arguments
+///
+/// * `session` - The editor.
+fn twins(session: &mut Session) -> [Entity; 2] {
+    let one = add_cube(session, "One", json!({}));
+    let copy = json!({ "objects": all([one]) });
+    run(session, &[("scene.duplicate", copy)]);
+    let other = objects(session).into_iter().find(|it| *it != one);
+    [one, other.unwrap()]
+}
+
+#[test]
+fn the_last_object_of_a_shared_mesh_gets_its_origin_on_the_cursor() {
+    let mut session = Session::new();
+    let [one, copy] = twins(&mut session);
+    let moved = json!({ "objects": all([copy]), "by": [9.0, 0.0, 0.0] });
+    let cursor = json!({ "to": "Point", "point": [4.0, 5.0, 6.0] });
+    let origin = json!({ "objects": all([one, copy]), "to": "Cursor" });
+    run(
+        &mut session,
+        &[
+            ("scene.move", moved),
+            ("modeling.place_cursor", cursor),
+            ("mesh.set_origin", origin),
+        ],
+    );
+    let place = place(&session, copy).translation.into();
+    assert_same(&[place], &[Vec3::new(4.0, 5.0, 6.0)]);
+}
+
+#[test]
+fn a_mesh_in_a_single_piece_stays_shared() {
+    let mut session = Session::new();
+    let both = twins(&mut session);
+    for by in ["LooseParts", "Material"] {
+        let parts = json!({ "objects": all([both[0]]), "by": by });
+        run(&mut session, &[("mesh.separate", parts)]);
+        assert_eq!(objects(&session).len(), 2);
+        let world = session.window.state().world();
+        let path = |object| world.get::<EditableMesh>(object).unwrap().path.clone();
+        assert_eq!(path(both[0]), path(both[1]), "{by}");
+    }
+}
+
+/// The sharp edges leave the shared mesh, so each object needs the modifier that finds them.
+#[test]
+fn every_object_of_a_shared_mesh_is_smoothed_by_angle() {
+    const MODIFIER: &str = "modifier.smooth_by_angle";
+    let mut session = Session::new();
+    let both = twins(&mut session);
+    let with_modifier = |session: &Session| {
+        let world = session.window.state().world();
+        both.map(|object| {
+            let modifiers = modifiers_of(world, object).into_iter();
+            let kinds = modifiers.filter(|it| world.save_component(*it, MODIFIER).is_some());
+            kinds.count()
+        })
+    };
+    let shade = json!({
+        "objects": all([both[0]]), "shading": "SmoothByAngle", "follows_shape": true,
+    });
+    run(&mut session, &[("mesh.shade_objects", shade)]);
+    assert_eq!(with_modifier(&session), [1, 1]);
+    finish_tasks(&mut session.window);
+    let world = session.window.state().world();
+    let drawn = world.resource::<ModifiedMeshes>().unwrap().0[&both[1]].clone();
+    let sharp = drawn.mesh.values::<bool>(Domain::Edge, names::SHARP);
+    assert_eq!(sharp.unwrap(), [true; 12]);
+
+    let shade = json!({ "objects": all(both), "shading": "Flat" });
+    run(&mut session, &[("mesh.shade_objects", shade)]);
+    assert_eq!(with_modifier(&session), [0, 0]);
 }

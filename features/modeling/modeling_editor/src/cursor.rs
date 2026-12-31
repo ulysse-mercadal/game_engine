@@ -37,7 +37,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
             is_together,
             ..SnapObjects::default()
         };
-        let line = MenuAction::new(label, &menus::ALIGN, action);
+        let line = MenuAction::new(label, &menus::ALIGN_OBJECTS, action).at(10);
         registrar.provide::<MenuActions>(Box::new(line.only_on(WorkOn::Objects)));
     }
     let places = [
@@ -51,8 +51,14 @@ pub fn register(registrar: &mut EditorRegistrar) {
             to,
             ..PlaceCursor::default()
         };
-        let line = MenuAction::new(label, &menus::CURSOR, action);
-        registrar.provide::<MenuActions>(Box::new(line.icon(Icon::Gizmo)));
+        let menus = [
+            (&menus::CURSOR, WorkOn::Mesh),
+            (&menus::CURSOR_OF_OBJECTS, WorkOn::Objects),
+        ];
+        for (menu, work_on) in menus {
+            let line = MenuAction::new(label, menu, action.clone()).icon(Icon::Gizmo);
+            registrar.provide::<MenuActions>(Box::new(line.only_on(work_on)));
+        }
     }
 }
 

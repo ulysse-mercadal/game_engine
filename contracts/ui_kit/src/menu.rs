@@ -3,8 +3,8 @@ use crate::{CHEVRON, Icon, SMALL, Theme, size};
 use egui::containers::menu::{MenuConfig, SubMenu, menu_style};
 use egui::{
     Align, Align2, FontId, Frame, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind,
-    Pos2, Rect, Response, Role, ScrollArea, Sense, SetOpenCommand, Stroke, Ui, UiKind, UiStackInfo,
-    Vec2, WidgetInfo, pos2, vec2,
+    Pos2, Rect, RectAlign, Response, Role, ScrollArea, Sense, SetOpenCommand, Stroke, Ui, UiKind,
+    UiStackInfo, Vec2, WidgetInfo, pos2, vec2,
 };
 
 /// Opens a menu below a button when it is clicked.
@@ -100,6 +100,27 @@ pub fn window_below(button: &Response, content: impl FnOnce(&mut Ui)) {
 pub fn window_at_pointer(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut Ui)) {
     let anchor = PopupAnchor::PointerFixed;
     let popup = Popup::new(id, ui.ctx().clone(), anchor, ui.layer_id());
+    let opening = opens.then_some(SetOpenCommand::Bool(true));
+    show_window(popup.open_memory(opening), content);
+}
+
+/// Opens the same window as [`window_below`] in the middle of the window of the editor. To call at each frame.
+/// Something else can open it with [`Popup::open_id`].
+///
+/// # Arguments
+///
+/// * `ui` - What the window is for.
+/// * `id` - The id of the window.
+/// * `opens` - Whether to open it now.
+/// * `content` - What is in the window.
+pub fn window_in_center(ui: &Ui, id: Id, opens: bool, content: impl FnOnce(&mut Ui)) {
+    const MIDDLE: RectAlign = RectAlign {
+        parent: Align2::CENTER_CENTER,
+        child: Align2::CENTER_CENTER,
+    };
+    let center = ui.ctx().content_rect().center();
+    let popup = Popup::new(id, ui.ctx().clone(), center, ui.layer_id());
+    let popup = popup.align(MIDDLE).align_alternatives(&[]);
     let opening = opens.then_some(SetOpenCommand::Bool(true));
     show_window(popup.open_memory(opening), content);
 }

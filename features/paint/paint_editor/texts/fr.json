@@ -49,6 +49,7 @@
   "The stroke is too long for this brush": "Le trait est trop long pour ce pinceau",
   "The texture is not read.": "La texture n’est pas lue.",
   "The texture is too large": "La texture est trop grande",
+  "There are only {count} parts there, from 0": "Il n’y a que {count} parties à cet endroit, à partir de 0",
   "There is a texture already": "Il y a déjà une texture",
   "There is no texture. Create it with `paint.create_texture`.": "Il n’y a pas de texture. Créez-la avec `paint.create_texture`.",
   "There is nothing to paint.": "Il n’y a rien à peindre.",

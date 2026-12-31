@@ -312,6 +312,7 @@ dependencies = [
  "engine_api",
  "glam",
  "modeling_editor_types",
+ "serde_json",
  "skeleton_editor_types",
  "skeleton_types",
 ]
@@ -1970,8 +1971,10 @@ dependencies = [
  "sculpt_brushes_editor",
  "sculpt_commands_editor",
  "sculpt_editor",
+ "sculpt_editor_types",
  "sculpt_filters_editor",
  "sculpt_guards_editor",
+ "sculpt_types",
  "sculpt_view",
  "serde",
  "serde_json",
@@ -3867,6 +3870,7 @@ dependencies = [
  "engine_api",
  "glam",
  "mesh_detail_types",
+ "mesh_levels_types",
  "mesh_quads_types",
  "mesh_testing",
  "mesh_tools_types",
@@ -4395,6 +4399,7 @@ name = "notes_editor"
 version = "0.1.0"
 dependencies = [
  "bevy_reflect",
+ "edit_mesh_types",
  "editor_api",
  "engine_api",
  "glam",
@@ -7129,6 +7134,7 @@ version = "0.1.0"
 dependencies = [
  "editor_api",
  "engine_api",
+ "glam",
  "modeling_editor_types",
 ]
 

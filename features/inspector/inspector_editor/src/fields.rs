@@ -52,6 +52,8 @@ pub enum Change {
     Angle(Angle),
     /// It is a list, and only this changed.
     List(ListChange),
+    /// It is an option that some objects did not have. The others keep what they have.
+    Filled,
     /// It is a structure, and only the fields with these names changed.
     Fields(Vec<String>),
 }

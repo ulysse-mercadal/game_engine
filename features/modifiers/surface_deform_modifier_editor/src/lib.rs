@@ -1,6 +1,7 @@
 //! Shows the settings of the modifier "Follow a surface".
 
 mod bound;
+mod lesson;
 
 use bound::BoundSurface;
 use editor_api::ui_kit::{Icon, Language};
@@ -29,6 +30,7 @@ impl EditorPlugin for SurfaceDeformEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
         registrar.provide::<ModifierBindings>(Box::new(ModifierBinding::of::<BoundSurface>()));
     }
@@ -37,7 +39,7 @@ impl EditorPlugin for SurfaceDeformEditor {
 /// How the settings are shown.
 fn look() -> ComponentLook {
     let strength = FieldLook::new("strength", "Strength").limits(0.0, 1.0);
-    ComponentLook::new(COMPONENT, Icon::Clone)
+    ComponentLook::new(COMPONENT, Icon::ModifierSurfaceDeform)
         .named("Follow a surface")
         .added_elsewhere()
         .field(FieldLook::new("object", "Object"))

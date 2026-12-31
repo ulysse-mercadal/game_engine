@@ -2,7 +2,7 @@
 
 use super::canvas::{Canvas, word};
 use super::library::message_argument;
-use super::value::{field, name_field, small_button};
+use super::value::{checked_field, empty_problem, name_field, small_button};
 use editor_api::egui::{Response, Sense, Ui, vec2};
 use editor_api::ui_kit::{
     Button, ButtonKind, Icon, Number, SMALL, Theme, caption, check_box, number, size, small_choice,
@@ -104,7 +104,9 @@ impl Canvas<'_> {
     /// * `message` - The message, which gets the changes.
     fn message_title(&mut self, ui: &mut Ui, message: &mut Message) {
         word(ui, tr("message"));
-        if let Some(name) = field(ui, tr("Name of the message"), &message.name) {
+        let current = &message.name;
+        let check = |name: &str| self.name_problem(current, name);
+        if let Some(name) = checked_field(ui, tr("Name of the message"), current, check) {
             message.name = name;
         }
         word(ui, tr("sent by"));
@@ -119,6 +121,24 @@ impl Canvas<'_> {
             message.sender = Sender::ALL[chosen];
         }
         caption(ui, &self.size(message));
+    }
+
+    /// What is wrong with the new name of a message. Blocks cannot show one that Lua writes with a
+    /// `\`, and games refuse two messages with the same name.
+    ///
+    /// # Arguments
+    ///
+    /// * `current` - Its name in the script.
+    /// * `name` - Its new name.
+    fn name_problem(&self, current: &str, name: &str) -> Option<&'static str> {
+        if text_literal(name).contains('\\') {
+            return Some(tr("Everything but \" and \\"));
+        }
+        let mut declared = self.script.declared_names().iter();
+        if name != current && declared.any(|it| it == name) {
+            return Some(tr("Another message has this name"));
+        }
+        empty_problem(name)
     }
 
     /// Whether a message must arrive, and in order. The user can only choose for a
@@ -180,15 +200,18 @@ impl Canvas<'_> {
             word(ui, label);
             let value = content.option(option);
             let options = Number {
-                decimals: 2,
+                decimals: if option.step.is_some() { 0 } else { 2 },
                 speed: 0.1,
+                step: option.step,
+                range: option.smallest..=option.largest,
                 ..Number::default()
             };
             let edited = ui.allocate_ui(vec2(64.0, size::FIELD), |ui| {
                 number(ui, option.id, value, &options)
             });
-            if let Some(edited) = edited.inner {
-                content.options.insert(option.id.to_owned(), edited.value);
+            if let Some(edited) = edited.inner.filter(|it| it.value.is_finite()) {
+                let value = on_step(edited.value, option.step);
+                content.options.insert(option.id.to_owned(), value);
                 self.result.gesture = edited.gesture;
             }
         }
@@ -232,7 +255,8 @@ impl Canvas<'_> {
         }
     }
 
-    /// The change of a declaration. Those who use the message follow its new name.
+    /// The change of a declaration. Those who use the message follow its new name, unless
+    /// another declaration has the old one.
     ///
     /// # Arguments
     ///
@@ -241,7 +265,9 @@ impl Canvas<'_> {
     /// * `span` - Where it is in the text.
     fn change_message(&self, old: &Message, new: &Message, span: &Range<usize>) -> Edit {
         let mut parts = vec![(span.clone(), message_text(new))];
-        if old.name != new.name {
+        let declared = self.script.declared_names().iter();
+        let is_alone = declared.filter(|it| **it == old.name).count() == 1;
+        if old.name != new.name && is_alone {
             let uses = self
                 .script
                 .uses_of_message(&old.name, |call| message_argument(call, self.library));
@@ -250,6 +276,16 @@ impl Canvas<'_> {
         }
         Edit::Several(parts)
     }
+}
+
+/// The closest multiple of a step to a number that the user wrote.
+///
+/// # Arguments
+///
+/// * `value` - The number.
+/// * `step` - The step. `None` to keep the number.
+fn on_step(value: f64, step: Option<f64>) -> f64 {
+    step.map_or(value, |step| (value / step).round() * step)
 }
 
 /// A sign that explains when the mouse is over it.

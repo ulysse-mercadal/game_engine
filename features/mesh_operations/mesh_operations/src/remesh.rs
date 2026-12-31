@@ -6,6 +6,7 @@ use crate::symmetry::Symmetrize;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
+use mesh_levels_types::{base_of, with_level_count};
 use mesh_quads_types::{QuadSettings, squared};
 use mesh_tools_types::{
     CrossedLines, MeshRays, Selection, flatten, hide_faces, in_parallel, triangulate_faces,
@@ -43,6 +44,21 @@ impl Default for RemeshVoxels {
 
 impl Operation for RemeshVoxels {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        without_details(mesh, |base| self.remade(base))
+    }
+}
+
+impl RemeshVoxels {
+    /// The new mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The old one, without details.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the mesh has no face or no volume, or if the size is too small for it.
+    fn remade(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         if mesh.count(Domain::Face) == 0 {
             return Err(OperationError::new("the mesh has no face"));
         }
@@ -103,6 +119,21 @@ impl Default for RemeshQuads {
 
 impl Operation for RemeshQuads {
     fn apply(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
+        without_details(mesh, |base| self.remade(base))
+    }
+}
+
+impl RemeshQuads {
+    /// The new mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The old one, without details.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the mesh has no surface, or if nothing is on the side of a mirror that stays.
+    fn remade(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
         let axes = [(self.x, Axis::X), (self.y, Axis::Y), (self.z, Axis::Z)];
         let mirrors = axes.into_iter().filter(|(is_used, _)| *is_used);
         let mirrors = mirrors.map(|(_, axis)| Symmetrize {
@@ -129,6 +160,29 @@ impl Operation for RemeshQuads {
         made.values_mut::<bool>(Domain::Face, names::SMOOTH)
             .fill(self.is_smooth);
         Ok(agreeing_with_faces(hidden_with_faces(made)))
+    }
+}
+
+/// Makes a mesh again from its base, which has what is painted on its details. The new one has as many levels, all flat.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `remade` - Makes the new mesh from the base.
+///
+/// # Errors
+///
+/// Fails if `remade` does.
+fn without_details(
+    mesh: &EditMesh,
+    remade: impl Fn(&EditMesh) -> Result<EditMesh, OperationError>,
+) -> Result<EditMesh, OperationError> {
+    match mesh.relief() {
+        Some(relief) => {
+            let made = remade(&base_of(mesh))?;
+            Ok(with_level_count(&made, relief.level_count()))
+        }
+        None => remade(mesh),
     }
 }
 

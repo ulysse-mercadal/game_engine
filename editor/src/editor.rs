@@ -283,8 +283,15 @@ impl Editor {
         let tools = inside.with_max_y(inside.top() + size::TOOLBAR);
         self.toolbar(ui, tools);
         self.receive_files(ui.ctx());
-        let (mut commands, party_requests) =
-            self.show_panels(ui, inside.with_min_y(tools.bottom() + size::GAP));
+        let mut panels = inside.with_min_y(tools.bottom() + size::GAP);
+        let footer = window.with_min_y(window.bottom() - size::FOOTER);
+        if self.has_footer() {
+            panels.max.y = footer.top();
+        }
+        let (mut commands, party_requests) = self.show_panels(ui, panels);
+        if self.has_footer() {
+            self.footer(ui, footer);
+        }
         self.draw_views(ui.ctx());
         self.draw_thumbnails(ui.ctx());
         self.show_dialog(ui);
@@ -655,6 +662,9 @@ impl Editor {
             self.stats.card_memory = views.card_memory();
             if views.is_waiting() {
                 ctx.request_repaint();
+            }
+            if let Some(left) = views.next_try() {
+                ctx.request_repaint_after(left);
             }
         }
     }

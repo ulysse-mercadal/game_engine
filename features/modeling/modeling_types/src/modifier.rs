@@ -2,7 +2,7 @@ use crate::FileContent;
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditMesh;
 use engine_api::LogicRegistrar;
-use engine_api::ecs::{Changed, Component, Entity, Moment, World};
+use engine_api::ecs::{Changed, Component, Entity, Moment, Value, World, component_from};
 use glam::{Affine3A, Vec3};
 use scene_types::GlobalTransform;
 use std::any::Any;
@@ -435,6 +435,17 @@ pub trait ModifierKind: Send + Sync {
     /// * `entity` - The one that may have it.
     fn settings(&self, world: &World, entity: Entity) -> Option<Box<dyn ModifierSettings>>;
 
+    /// The modifier with these settings, without any entity that has it.
+    ///
+    /// # Arguments
+    ///
+    /// * `settings` - The settings. Those that are missing are the usual ones.
+    ///
+    /// # Errors
+    ///
+    /// Fails if they are not settings of this modifier.
+    fn read(&self, settings: Value) -> Result<Box<dyn ModifierSettings>, String>;
+
     /// Whether the settings of some entity changed since then.
     ///
     /// # Arguments
@@ -585,6 +596,10 @@ impl<T: Modifier> ModifierKind for Kind<T> {
             return None;
         }
         Some(Box::new(world.get::<T>(entity)?.clone()))
+    }
+
+    fn read(&self, settings: Value) -> Result<Box<dyn ModifierSettings>, String> {
+        Ok(Box::new(component_from::<T>(settings)?))
     }
 
     fn changed(&self, world: &World, since: Moment) -> bool {

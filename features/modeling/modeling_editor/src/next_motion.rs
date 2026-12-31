@@ -4,7 +4,8 @@ use crate::edit_mode::start;
 use crate::handle::following_mouse;
 use crate::keys::is_pressed;
 use crate::object_drag::Kind;
-use crate::object_mode::{OBJECT_ENTRIES, ObjectAction, run_on_objects};
+use crate::object_entries::{OBJECT_ENTRIES, ObjectAction};
+use crate::object_mode::run_on_objects;
 use crate::operations::choices;
 use crate::state::Modeling;
 use editor_api::egui::Ui;
@@ -27,10 +28,8 @@ pub struct NextMotion {
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
 pub fn read_keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
-    if let Some(next) = next_of_objects(ui, state)
-        && let Some(drag) = state.object_drag.take()
-    {
-        drag.give_up(ctx);
+    if let Some(next) = next_of_objects(ui, state) {
+        state.object_drag = None;
         state.next_motion = Some(next);
     }
     if let Some(next) = next_of_mesh(ui, ctx, state)

@@ -11,9 +11,9 @@ use editor_api::ui_kit::{
 use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
 use engine_api::ecs::{ChildOf, Entity, SceneNumber};
 use scene_editor_types::{
-    ActivateObjects, AddObject, Align as AlignObjects, Axis, DeleteObjects, DuplicateObjects,
-    MakeGroup, MoveObjects, RenameObject, ShowObjects, ancestors, is_any_active, is_any_visible,
-    is_hidden, parent_of,
+    ActivateObjects, AddObject, Align as AlignObjects, AskedName, Axis, DeleteObjects,
+    DuplicateObjects, MakeGroup, MoveObjects, RenameObject, ShowObjects, ancestors, is_any_active,
+    is_any_visible, is_hidden, parent_of,
 };
 use scene_types::{Hidden, Name};
 use std::collections::HashSet;
@@ -26,6 +26,8 @@ pub struct Hierarchy {
     renamed: Option<Entity>,
     /// The last selected entity that was brought into view.
     shown: Option<Entity>,
+    /// The number of the last frame that drew the panel.
+    last_frame: Option<u64>,
 }
 
 /// How deep the tree is open at first.
@@ -41,7 +43,8 @@ impl Panel for Hierarchy {
     }
 
     /// If the row that is renamed is hidden, its field is closed, or it would open by
-    /// surprise later.
+    /// surprise later. A name that was asked for while the panel was not drawn is forgotten for the
+    /// same reason.
     fn ui(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
         self.top(ui, ctx);
         let selected = ctx.selection.main();
@@ -70,7 +73,11 @@ impl Panel for Hierarchy {
             self.renamed = None;
         }
         let wants_rename = ui.ui_contains_pointer() && is_shortcut_pressed(ui, Key::F2);
-        if let Some(entity) = selected.filter(|_| wants_rename) {
+        let asked = ctx.session.get_or_default::<AskedName>().0.take();
+        let frame = ui.ctx().cumulative_frame_nr();
+        let last_frame = self.last_frame.replace(frame);
+        let asked = asked.filter(|_| last_frame.is_some_and(|last| frame.abs_diff(last) <= 1));
+        if let Some(entity) = asked.or(selected.filter(|_| wants_rename)) {
             open_parents(ui, ctx.world, entity);
             self.renamed = Some(entity);
         }

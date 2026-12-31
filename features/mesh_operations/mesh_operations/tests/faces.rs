@@ -209,6 +209,8 @@ fn a_subdivision_is_taken_back() {
     assert_eq!(places(&back), places(&cube()));
     assert_ball(&back);
     let levels = |levels| Unsubdivide { levels };
+    let same = levels(0).apply(&finer).unwrap();
+    assert_eq!(counts(&same), counts(&finer));
     let back = levels(1).apply(&all(grid(4))).unwrap();
     assert_eq!(places(&back).len(), 9);
     assert_eq!(uvs(&back).len(), 16);
@@ -845,5 +847,22 @@ fn an_element_is_moved_or_removed_whatever_is_selected() {
         hidden.values_mut::<bool>(domain, names::HIDDEN)[0] = true;
         assert!(remove(what, 0).apply(&hidden).is_err());
         assert!(remove(what, 1).apply(&hidden).is_ok());
+    }
+}
+
+#[test]
+fn a_full_turn_in_few_steps_has_no_copy_over_the_first_one() {
+    let points = [[2.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 1.0, 0.0]];
+    let mesh = all(mesh(&points, &[&[0, 1, 2]], &[]));
+    for steps in [2, 1] {
+        let turn = Spin {
+            steps,
+            copies: true,
+            angle: TAU,
+            ..Spin::default()
+        };
+        let turned = turn.apply(&mesh).unwrap();
+        assert_eq!(counts(&turned), [3, 3, 1].map(|it| it * steps as usize));
+        assert_eq!(Selection::of(&turned).elements(Domain::Face).count(), 1);
     }
 }

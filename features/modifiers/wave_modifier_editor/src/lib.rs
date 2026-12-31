@@ -1,5 +1,7 @@
 //! Shows the settings of the modifier "Wave".
 
+mod lesson;
+
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, export_editor_plugin};
 use engine_api::Manifest;
@@ -23,6 +25,7 @@ impl EditorPlugin for WaveEditor {
         registrar.provide::<ModifierLooks>(Box::new(ModifierLook {
             component: COMPONENT,
             group: ModifierLook::DEFORM,
+            lesson: Some(lesson::LESSON),
         }));
     }
 }
@@ -33,7 +36,7 @@ fn look() -> ComponentLook {
     let seconds = |name, label| FieldLook::new(name, label).unit("s").decimals(2);
     let shapes = &[("Rings", "Rings"), ("X", "X"), ("Z", "Z")];
     let ends = seconds("ends_at", "End").starts_at(5.0).absent("Never");
-    ComponentLook::new(COMPONENT, Icon::Animation)
+    ComponentLook::new(COMPONENT, Icon::ModifierWave)
         .named("Wave")
         .added_elsewhere()
         .field(FieldLook::new("shape", "Shape").variants(shapes))

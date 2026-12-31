@@ -8,9 +8,9 @@ use render_api::wgpu::{
     TextureFormat,
 };
 use render_api::{
-    CreateContext, Format, FrameStats, NodeDesc, NodeKind, Output, OutputPort, PassContext,
-    Pipeline, PrepareContext, RenderError, RenderNode, RenderNodes, ShaderSource, Size,
-    TextureDesc, TextureWrite,
+    CreateContext, Format, FrameStats, InputKind, InputPort, NodeDesc, NodeKind, Output,
+    OutputPort, PassContext, Pipeline, PrepareContext, RenderError, RenderNode, RenderNodes,
+    ShaderSource, Size, TextureDesc, TextureKind, TextureWrite, Value,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -72,6 +72,11 @@ impl RenderNode for Node {
             write: TextureWrite::Attachment,
         };
         NodeDesc {
+            inputs: vec![InputPort {
+                name: "source".into(),
+                kind: InputKind::Texture(TextureKind::Float),
+                optional: true,
+            }],
             outputs: vec![OutputPort {
                 name: "color".into(),
                 content: Output::Texture(color),
@@ -228,6 +233,43 @@ fn a_node_that_fails_while_drawing_is_not_called_again() {
         assert_eq!(first_pixel(gpu, &renderer), [255; 4]);
         assert!(renderer.render(&world, [2, 2]).is_err());
         assert_eq!(recorded.load(Relaxed), 5);
+    }
+}
+
+/// The switch was turned while the node still worked.
+#[test]
+fn a_switch_goes_back_if_its_node_cannot_draw_anymore() {
+    let gpu = render_testing::any();
+    let text = json!({
+        "version": 1,
+        "parameters": { "effect": false },
+        "nodes": {
+            "effect": { "kind": "faulty", "when": "effect" },
+            "end": { "kind": "good", "inputs": { "source": "effect.color" } }
+        },
+        "output": "end.color"
+    });
+    let pipeline = Pipeline::from_text(&text.to_string()).expect("a valid file");
+    for fault in [
+        Fault::PanicInPrepare,
+        Fault::PanicInRecord,
+        Fault::InvalidCommands,
+    ] {
+        let mut renderer = new_renderer(gpu);
+        let (good, _) = new_world(Fault::None, 0);
+        let load = |renderer: &mut Renderer, world: &World| {
+            renderer.load(pipeline.clone(), world, &NoShader, SIZE)
+        };
+        load(&mut renderer, &good).unwrap();
+        let on = [("effect", Value::Bool(true))];
+        renderer.set_parameters(&good, on).unwrap();
+        let (broken, _) = new_world(fault, 0);
+        load(&mut renderer, &broken).unwrap();
+        renderer.render(&broken, SIZE).unwrap();
+        assert_eq!(first_pixel(gpu, &renderer), [255; 4]);
+        load(&mut renderer, &good).unwrap();
+        renderer.render(&good, SIZE).unwrap();
+        assert_eq!(renderer.stats().passes.len(), 2, "the switch is on again");
     }
 }
 
