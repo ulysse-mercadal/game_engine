@@ -3,7 +3,7 @@
 use edit_mesh_types::EditableMesh;
 use editor_api::ui_kit::tr;
 use editor_api::{ActionContext, ActionError};
-use engine_api::ecs::Entity;
+use engine_api::ecs::{Entity, World};
 use scene_types::MeshInstance;
 use std::collections::HashSet;
 
@@ -33,7 +33,19 @@ pub fn with_mesh(ctx: &ActionContext, given: &[Entity]) -> Result<Vec<Entity>, A
     }
 }
 
-/// The same for an action between the last object and the others.
+/// The objects that have a mesh.
+///
+/// # Arguments
+///
+/// * `world` - Where they are.
+/// * `path` - The one of the mesh.
+pub fn users(world: &World, path: &str) -> Vec<Entity> {
+    let objects = world.query::<(Entity, &EditableMesh)>();
+    let users = objects.iter().filter(|(_, mesh)| mesh.path == path);
+    users.map(|(user, _)| user).collect()
+}
+
+/// The same as [`with_mesh`] for an action between the last object and the others.
 ///
 /// # Arguments
 ///

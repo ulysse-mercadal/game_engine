@@ -2,12 +2,16 @@
 
 use crate::provide;
 use crate::shade::{FOLLOWS, MODIFIER, ShadeObjects, Shading, USUAL_ANGLE, modifier};
+use crate::targets::with_mesh;
+use bevy_reflect::Reflect;
 use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::{Id, Ui};
 use editor_api::ui_kit::{Block, Entry, Icon, Number, Property, number, tr};
-use editor_api::{EditorRegistrar, PanelContext, WorldView};
-use engine_api::Assets;
-use engine_api::ecs::{Entity, Resource};
+use editor_api::{
+    Action, ActionContext, ActionError, ActionLook, EditorRegistrar, PanelContext, WorldView,
+};
+use engine_api::ecs::{Component, Entity, Resource};
+use engine_api::{Assets, ResourceMap};
 use modeling_editor_types::{
     LastOperation, MODELING, MenuAction, MenuHead, MenuHeads, OperationMenu, RightClick, WorkOn,
     menus,
@@ -21,6 +25,7 @@ use std::sync::Arc;
 ///
 /// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
+    registrar.action(ActionLook::<ChooseShading>::new("Shade"));
     for menu in [&menus::OBJECT, &menus::MESH] {
         registrar.provide::<MenuHeads>(Box::new(ShadingChoice(menu)));
     }
@@ -28,9 +33,9 @@ pub fn register(registrar: &mut EditorRegistrar) {
         .into_iter()
         .zip(10..)
         .map(|((label, shading), order)| {
-            let action = ShadeObjects {
+            let action = ChooseShading {
                 shading,
-                ..ShadeObjects::default()
+                ..ChooseShading::default()
             };
             let line = MenuAction::out_of_menus(label, action).only_on(WorkOn::Objects);
             line.at_right_click(RightClick::new(order))
@@ -87,6 +92,8 @@ struct Smoothed {
     object: Entity,
     /// In degrees.
     angle: f32,
+    /// Whether the sharp edges stay in the mesh. It then looks smooth everywhere if there is none.
+    is_fixed: bool,
     /// What the last operation gave then. Once there is another one, its settings take the room.
     after: Option<Arc<EditMesh>>,
 }
@@ -95,9 +102,9 @@ struct Smoothed {
 ///
 /// # Arguments
 ///
-/// * `ctx` - Where it is.
-fn last_result(ctx: &PanelContext) -> Option<Arc<EditMesh>> {
-    let last = ctx.session.get::<LastOperation>();
+/// * `session` - Where it is.
+fn last_result(session: &ResourceMap) -> Option<Arc<EditMesh>> {
+    let last = session.get::<LastOperation>();
     last.map(|last| last.result.clone())
 }
 
@@ -111,44 +118,79 @@ impl MenuHead for ShadingChoice {
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
         let main = ctx.selection.main();
-        let shaded = main.and_then(|main| Some((main, Shaded::of(ctx.world, main)?)));
-        let Some((object, shaded)) = shaded else {
+        let shaded = main.and_then(|main| Shaded::of(ctx.world, main));
+        let Some(shaded) = shaded else {
             return;
         };
         for (label, shading) in CHOICES {
             let entry = Entry::new(tr(label)).checked(shaded.shading == Some(shading));
             if entry.show(ui).clicked() {
-                choose(ctx, object, shaded, shading);
+                ctx.commands.act(&ChooseShading {
+                    shading,
+                    ..ChooseShading::default()
+                });
             }
         }
     }
 }
 
-/// Changes how light goes over the selected objects. The sharp edges follow the shape from the start.
-///
-/// # Arguments
-///
-/// * `ctx` - What makes the change.
-/// * `object` - The last object.
-/// * `shaded` - How light goes over it before.
-/// * `shading` - What the user chose.
-fn choose(ctx: &mut PanelContext, object: Entity, shaded: Shaded, shading: Shading) {
-    let angle = shaded.followed.unwrap_or(USUAL_ANGLE);
-    let after = last_result(ctx);
-    ctx.session.insert(Smoothed {
-        object,
-        angle,
-        after,
-    });
-    if shading == Shading::SmoothByAngle && shaded.shading == Some(shading) {
-        return;
+/// Changes how light goes over the whole mesh of objects, and of the others that have the same mesh. Unlike
+/// `mesh.shade_objects`, it leaves the angle of the objects that are already smoothed by angle, and their sharp
+/// edges follow the shape from the start.
+#[derive(Component, Reflect, Clone, Debug, Default)]
+#[component(id = "mesh.choose_shading")]
+struct ChooseShading {
+    /// Those to change, or the selected ones if there is none.
+    objects: Vec<Entity>,
+    /// How light goes from one face to the next one.
+    shading: Shading,
+}
+
+impl Action for ChooseShading {
+    fn check(&self, ctx: &ActionContext) -> Result<(), ActionError> {
+        ctx.check_stopped()?;
+        with_mesh(ctx, &self.objects).map(drop)
     }
-    ctx.commands.act(&ShadeObjects {
-        shading,
-        angle,
-        follows_shape: ctx.world.component(MODIFIER).is_some(),
-        ..ShadeObjects::default()
-    });
+
+    fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
+        self.check(ctx)?;
+        let changed = with_mesh(ctx, &self.objects)?;
+        let shade = self.shade(ctx);
+        ctx.session.remove::<Smoothed>();
+        if let (Shading::SmoothByAngle, Some(object)) = (self.shading, changed.last()) {
+            let smoothed = Smoothed {
+                object: *object,
+                angle: shade.angle,
+                is_fixed: !shade.follows_shape,
+                after: last_result(ctx.session),
+            };
+            ctx.session.insert(smoothed);
+            let shaded = |object: &Entity| Shaded::of(ctx.world, *object)?.shading;
+            if changed.iter().all(|it| shaded(it) == Some(self.shading)) {
+                return Ok(());
+            }
+        }
+        shade.run(ctx)
+    }
+}
+
+impl ChooseShading {
+    /// What makes the change, with the angle that the last object has.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the action knows.
+    fn shade(&self, ctx: &ActionContext) -> ShadeObjects {
+        let objects = with_mesh(ctx, &self.objects).unwrap_or_default();
+        let shaded = objects.last().and_then(|it| Shaded::of(ctx.world, *it));
+        let angle = shaded.and_then(|shaded| shaded.followed);
+        ShadeObjects {
+            objects: self.objects.clone(),
+            shading: self.shading,
+            angle: angle.unwrap_or(USUAL_ANGLE),
+            follows_shape: ctx.world.component(MODIFIER).is_some(),
+        }
+    }
 }
 
 /// The box over the view with the angle, once the user chose to smooth by angle.
@@ -163,16 +205,19 @@ impl ViewBox for ShadingBox {
         let Some(smoothed) = ctx.session.get::<Smoothed>() else {
             return false;
         };
-        let last = last_result(ctx);
+        let last = last_result(ctx.session);
         let is_last = match (&smoothed.after, &last) {
             (Some(after), Some(last)) => Arc::ptr_eq(after, last),
             (after, last) => after.is_none() && last.is_none(),
         };
         let shaded = Shaded::of(ctx.world, smoothed.object);
         let shading = shaded.and_then(|shaded| shaded.shading);
-        is_last
-            && ctx.selection.main() == Some(smoothed.object)
-            && shading == Some(Shading::SmoothByAngle)
+        let is_by_angle = match shading {
+            Some(Shading::SmoothByAngle) => true,
+            Some(Shading::Smooth) => smoothed.is_fixed,
+            _ => false,
+        };
+        is_last && ctx.selection.main() == Some(smoothed.object) && is_by_angle
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
@@ -225,5 +270,6 @@ fn settings(ui: &mut Ui, ctx: &mut PanelContext, shaded: Shaded, mut smoothed: S
         ctx.commands.act(&action);
     }
     smoothed.angle = action.angle;
+    smoothed.is_fixed = !action.follows_shape;
     ctx.session.insert(smoothed);
 }

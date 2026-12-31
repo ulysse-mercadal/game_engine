@@ -7,12 +7,13 @@ use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
 use engine_api::ecs::{Component, Entity};
-use engine_api::{Assets, CommandError, SetComponent};
+use engine_api::{Assets, CommandError, RemoveComponent, SetComponent};
 use mesh_tools_types::{Kept, Selection, parts, split};
 use modeling_editor_types::{InSteps, MenuAction, OperationMenu, RightClick, Steps, WorkOn, menus};
 use modeling_types::free_paths;
 use scene_types::Name;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use vertex_points_types::VertexPoint;
 
 const KEYS: &[KeyboardShortcut] = &[shortcut(Modifiers::NONE, Key::P)];
 /// For what is selected in a mesh.
@@ -109,28 +110,99 @@ impl Action for Separate {
 /// * `object` - The object.
 /// * `by` - What goes in another one.
 fn separate(steps: &mut Steps, object: Entity, by: SeparateBy) -> Result<(), CommandError> {
-    let stored = steps.own_mesh(object)?;
+    let mesh = steps.mesh(object)?.mesh;
     let pieces = match by {
-        SeparateBy::Selection => by_selection(&stored.mesh)?,
-        SeparateBy::Material => by_material(&stored.mesh),
-        SeparateBy::LooseParts => split(&stored.mesh, &parts(&stored.mesh)),
+        SeparateBy::Selection => by_selection(&mesh)?,
+        SeparateBy::Material => by_material(&mesh),
+        SeparateBy::LooseParts => by_loose_parts(&mesh),
     };
+    let (pieces, vertices): (Vec<_>, Vec<_>) = pieces.into_iter().unzip();
     let mut pieces = pieces.into_iter();
     let Some(first) = pieces.next().filter(|_| pieces.len() > 0) else {
         return Ok(());
     };
-    steps.replace(&stored.path, first)?;
+    let path = steps.own_mesh(object)?.path;
+    steps.replace(&path, first)?;
     let name = steps.world.get::<Name>(object).map(|name| name.0.clone());
     let name = name.unwrap_or_default();
     let assets = steps.world.resource::<Assets>();
     let paths = free_paths(assets.as_deref(), &name, pieces.len());
     drop(assets);
+    let mut objects = vec![object];
     for (piece, path) in pieces.zip(paths) {
         let copy = steps.copy_alone(object)?;
         steps.replace(&path, piece)?;
         steps.run(SetComponent::new(copy, &EditableMesh { path }))?;
+        objects.push(copy);
+    }
+    move_points(steps, &objects, &vertices)
+}
+
+/// Puts each point of a divided mesh in the object that has all of its vertices now, with their new
+/// numbers. A point whose vertices are not together anymore stops following them, and stays where it is.
+///
+/// # Arguments
+///
+/// * `steps` - What makes the changes.
+/// * `objects` - The objects of the pieces. The first one has the points.
+/// * `pieces` - The old numbers of the vertices of each piece, in order.
+fn move_points(
+    steps: &mut Steps,
+    objects: &[Entity],
+    pieces: &[Vec<u32>],
+) -> Result<(), CommandError> {
+    for child in steps.children(objects[0]) {
+        let point = steps.world.get::<VertexPoint>(child);
+        let Some(old) = point.map(|point| point.vertices.clone()) else {
+            continue;
+        };
+        let numbers = |piece: &Vec<u32>| {
+            let numbers = old.iter().map(|vertex| piece.binary_search(vertex).ok());
+            let numbers = numbers.map(|number| Some(number? as u32));
+            numbers.collect::<Option<Vec<_>>>()
+        };
+        let mut found = objects.iter().zip(pieces);
+        let found = found.find_map(|(object, piece)| Some((*object, numbers(piece)?)));
+        let Some((object, vertices)) = found else {
+            steps.run(RemoveComponent::new::<VertexPoint>(child))?;
+            continue;
+        };
+        steps.run(SetComponent::new(child, &VertexPoint { vertices }))?;
+        if object != objects[0] {
+            steps.move_below(child, Some(object))?;
+        }
     }
     Ok(())
+}
+
+/// A piece of a mesh, with the old numbers of its vertices, in order.
+type Piece = (EditMesh, Vec<u32>);
+
+/// The piece with what stays of a mesh, and what it needs.
+///
+/// # Arguments
+///
+/// * `mesh` - The whole mesh.
+/// * `kept` - What stays.
+fn piece(mesh: &EditMesh, kept: Kept) -> Piece {
+    let kept = kept.with_needs(mesh);
+    let vertices = (0..).zip(&kept.vertices).filter(|(_, keeps)| **keeps);
+    (kept.of(mesh), vertices.map(|(vertex, _)| vertex).collect())
+}
+
+/// The parts that no edge links to the others.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn by_loose_parts(mesh: &EditMesh) -> Vec<Piece> {
+    let parts = parts(mesh);
+    let mut vertices = BTreeMap::<u32, Vec<u32>>::new();
+    for (vertex, part) in (0..).zip(&parts) {
+        vertices.entry(*part).or_default().push(vertex);
+    }
+    let pieces = split(mesh, &parts).into_iter();
+    pieces.zip(vertices.into_values()).collect()
 }
 
 /// The mesh without what is selected, then what is selected. What is between both is in both.
@@ -142,7 +214,7 @@ fn separate(steps: &mut Steps, object: Entity, by: SeparateBy) -> Result<(), Com
 /// # Errors
 ///
 /// Fails if nothing is selected, or if everything is.
-fn by_selection(mesh: &EditMesh) -> Result<Vec<EditMesh>, CommandError> {
+fn by_selection(mesh: &EditMesh) -> Result<Vec<Piece>, CommandError> {
     let selection = Selection::of(mesh);
     if selection.is_empty() {
         return Err(CommandError::new("nothing is selected"));
@@ -161,7 +233,7 @@ fn by_selection(mesh: &EditMesh) -> Result<Vec<EditMesh>, CommandError> {
         edges: selection.edges,
         faces: selection.faces,
     };
-    let pieces = [rest, chosen].map(|kept| kept.with_needs(mesh).of(mesh));
+    let pieces = [rest, chosen].map(|kept| piece(mesh, kept));
     Ok(pieces.into())
 }
 
@@ -171,7 +243,7 @@ fn by_selection(mesh: &EditMesh) -> Result<Vec<EditMesh>, CommandError> {
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-fn by_material(mesh: &EditMesh) -> Vec<EditMesh> {
+fn by_material(mesh: &EditMesh) -> Vec<Piece> {
     let faces = 0..mesh.count(Domain::Face) as u32;
     let materials: Vec<_> = faces.map(|face| mesh.face_material(face)).collect();
     let used: BTreeSet<_> = materials.iter().copied().collect();
@@ -191,12 +263,12 @@ fn by_material(mesh: &EditMesh) -> Vec<EditMesh> {
             edges,
             faces,
         };
-        let mut piece = kept.with_needs(mesh).of(mesh);
+        let (mut piece, vertices) = piece(mesh, kept);
         if let Some(name) = mesh.materials().get(*material) {
             piece.set_materials(vec![name.clone()]);
             piece.remove_values(Domain::Face, names::MATERIAL);
         }
-        piece
+        (piece, vertices)
     });
     pieces.collect()
 }

@@ -8,6 +8,7 @@ use engine_api::{CommandError, Spawn};
 use mesh_tools_types::{Nearest, Selection};
 use modeling_editor_types::{InSteps, MenuAction, MenuActions, MeshToChange, Steps, WorkOn, menus};
 use modeling_types::ModifiedMeshes;
+use scene_editor_types::ancestors;
 use scene_types::{Name, Transform};
 use vertex_points_types::VertexPoint;
 
@@ -65,7 +66,8 @@ impl AttachToVertices {
     ///
     /// # Errors
     ///
-    /// Fails if there is not one or three vertices, or no object.
+    /// Fails if there is not one or three vertices, or no object, or if the mesh is below
+    /// one of them.
     fn found(&self, ctx: &ActionContext) -> Result<Found, ActionError> {
         let target = MeshToChange::of(ctx, self.mesh)?;
         let vertices = match self.vertices.is_empty() {
@@ -79,6 +81,9 @@ impl AttachToVertices {
         objects.retain(|object| *object != target.object);
         if objects.is_empty() {
             return Err(ActionError::new(tr("Select the objects to attach too")));
+        }
+        if ancestors(ctx.world, target.object).any(|above| objects.contains(&above)) {
+            return Err(ActionError::new(tr("An object cannot go below itself")));
         }
         let meshes = ctx.world.resource::<ModifiedMeshes>();
         let shown = meshes.and_then(|meshes| Some(meshes.0.get(&target.object)?.mesh.clone()));

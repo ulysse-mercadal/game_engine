@@ -8,6 +8,10 @@ use std::collections::BTreeSet;
 const FOLDER: &str = "meshes";
 /// Bytes of the name of a new file. Disks refuse more than 255, with the number and the extension.
 const LONGEST_NAME: usize = 200;
+/// What Windows keeps for devices, whatever the extension.
+const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+/// The same, with a digit from 1 to 9 after them.
+const NUMBERED_DEVICES: [&str; 2] = ["COM", "LPT"];
 
 engine_api::extension_point! {
     /// What knows the groups of the vertices of meshes that come from a file, such as those that
@@ -173,11 +177,37 @@ fn free(assets: Option<&Assets>, taken: &[String]) -> impl Fn(&str) -> bool {
     let known = assets.map(|assets| assets.names::<StoredMesh>());
     let known = known.into_iter().flatten();
     let known = known.chain(taken.iter().map(String::as_str));
-    let known: BTreeSet<_> = known.map(str::to_lowercase).collect();
+    let known = known.map(str::to_lowercase);
+    let known: BTreeSet<_> = known.chain(on_disk(assets)).collect();
     move |path| {
         let is_on_disk = assets.is_some_and(|it| it.folder.join(path).exists());
         !known.contains(&path.to_lowercase()) && !is_on_disk
     }
+}
+
+/// The paths of the files that are with the meshes, in lowercase.
+///
+/// # Arguments
+///
+/// * `assets` - Those of the world.
+fn on_disk(assets: Option<&Assets>) -> impl Iterator<Item = String> + use<> {
+    let files = assets.and_then(|it| it.folder.join(FOLDER).read_dir().ok());
+    let files = files.into_iter().flatten().flatten();
+    files.map(|file| format!("{FOLDER}/{}", file.file_name().display()).to_lowercase())
+}
+
+/// Whether Windows refuses files with a name, because it is the one of a device.
+///
+/// # Arguments
+///
+/// * `name` - The name, without extension.
+fn is_device(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    let is_numbered = |device: &str| {
+        let number = name.strip_prefix(device);
+        number.is_some_and(|it| matches!(it.as_bytes(), [b'1'..=b'9']))
+    };
+    DEVICES.contains(&name.as_str()) || NUMBERED_DEVICES.into_iter().any(is_numbered)
 }
 
 /// The paths that a mesh can have, the best one first. They leave out what some disks refuse.
@@ -193,9 +223,9 @@ fn paths(name: &str) -> impl Iterator<Item = String> + use<> {
         "" => "mesh".to_owned(),
         name => name.to_owned(),
     };
-    let first = format!("{FOLDER}/{name}.{FILE_EXTENSION}");
+    let first = (!is_device(&name)).then(|| format!("{FOLDER}/{name}.{FILE_EXTENSION}"));
     let others = (2..).map(move |number| format!("{FOLDER}/{name} {number}.{FILE_EXTENSION}"));
-    std::iter::once(first).chain(others)
+    first.into_iter().chain(others)
 }
 
 #[cfg(test)]
@@ -226,5 +256,29 @@ mod tests {
         let path = free_path(Some(&assets), &"é".repeat(300), &[]);
         std::fs::create_dir(folder.path().join(FOLDER)).unwrap();
         std::fs::write(folder.path().join(path), "").unwrap();
+    }
+
+    /// The mesh of another scene is on the disk, but not in memory.
+    #[test]
+    fn a_new_name_is_not_the_one_of_a_file_with_other_capitals() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut assets = Assets::default();
+        assets.folder = folder.path().to_owned();
+        std::fs::create_dir(folder.path().join(FOLDER)).unwrap();
+        std::fs::write(folder.path().join("meshes/Cube.mesh"), "").unwrap();
+        let path = free_path(Some(&assets), "cube", &[]);
+        assert_eq!(path, "meshes/cube 2.mesh");
+        let paths = free_paths(Some(&assets), "cube", 2);
+        assert_eq!(paths, ["meshes/cube 2.mesh", "meshes/cube 3.mesh"]);
+    }
+
+    #[test]
+    fn a_new_name_is_not_the_one_of_a_device() {
+        let first = |name| paths(name).next().unwrap();
+        assert_eq!(first("Con"), "meshes/Con 2.mesh");
+        assert_eq!(first("aux"), "meshes/aux 2.mesh");
+        assert_eq!(first("COM1"), "meshes/COM1 2.mesh");
+        assert_eq!(first("Cone"), "meshes/Cone.mesh");
+        assert_eq!(first("COM10"), "meshes/COM10.mesh");
     }
 }

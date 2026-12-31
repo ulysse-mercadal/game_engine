@@ -1,4 +1,4 @@
-use crate::targets::with_mesh;
+use crate::targets::{users, with_mesh};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
 use edit_mesh_types::{Domain, EditMesh, names};
@@ -11,6 +11,7 @@ use engine_api::{CommandError, DespawnAll, SetComponent};
 use mesh_tools_types::sharp_edges;
 use modeling_editor_types::{InSteps, NewModifier, Steps};
 use serde_json::json;
+use std::collections::HashSet;
 
 /// Adds the tool.
 ///
@@ -101,15 +102,14 @@ impl Action for ShadeObjects {
         let objects = ctx.objects(&self.objects)?;
         let changed = with_mesh(ctx, &self.objects)?;
         let change = move |steps: &mut Steps| {
-            let mut objects = changed.into_iter();
-            objects.try_for_each(|object| {
-                let stored = steps.mesh(object)?;
-                let shaded = self.shaded(&stored.mesh);
-                if !shaded.looks_like(&stored.mesh) {
-                    steps.replace(&stored.path, shaded)?;
+            let mut done = HashSet::new();
+            for object in changed {
+                let path = steps.mesh(object)?.path;
+                if done.insert(path) {
+                    self.shade(steps, object)?;
                 }
-                self.change_modifier(steps, object)
-            })
+            }
+            Ok(())
         };
         ctx.commands.run(tr("Shade"), InSteps { objects, change });
         Ok(())
@@ -117,6 +117,22 @@ impl Action for ShadeObjects {
 }
 
 impl ShadeObjects {
+    /// Changes how light goes over an object, and over the others that have the same mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `steps` - What makes the changes.
+    /// * `object` - The object.
+    fn shade(&self, steps: &mut Steps, object: Entity) -> Result<(), CommandError> {
+        let stored = steps.mesh(object)?;
+        let shaded = self.shaded(&stored.mesh);
+        if !shaded.looks_like(&stored.mesh) {
+            steps.replace(&stored.path, shaded)?;
+        }
+        let mut users = users(steps.world, &stored.path).into_iter();
+        users.try_for_each(|user| self.change_modifier(steps, user))
+    }
+
     /// The mesh with this light.
     ///
     /// # Arguments

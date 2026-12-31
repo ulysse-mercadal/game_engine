@@ -1,11 +1,11 @@
-use crate::targets::with_mesh;
+use crate::targets::{users, with_mesh};
 use crate::{line, provide};
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
-use edit_mesh_types::{Domain, EditMesh, EditableMesh};
+use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar};
-use engine_api::ecs::{Component, Entity, World};
+use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, SetComponent};
 use glam::{Affine3A, DVec3, Vec3};
 use modeling_editor_types::{
@@ -58,7 +58,7 @@ pub enum OriginTo {
 }
 
 /// Changes the point that objects turn and grow around. Their mesh and what is below them stay where
-/// they are in the world.
+/// they are in the world. If several have the same mesh, the origin is for the last one.
 #[derive(Component, Reflect, Clone, Debug, Default)]
 #[component(id = "mesh.set_origin")]
 pub struct SetOrigin {
@@ -82,7 +82,7 @@ impl Action for SetOrigin {
         let bindings = ModifierBinding::all(ctx.extensions);
         let change = move |steps: &mut Steps| {
             let mut done = HashSet::new();
-            for object in changed {
+            for object in changed.into_iter().rev() {
                 let path = steps.mesh(object)?.path;
                 if done.insert(path) {
                     let origin = Origin { to, cursor };
@@ -163,18 +163,6 @@ fn shift(
     };
     place.translation += by(&place);
     steps.run(SetComponent::new(object, &place)).map(drop)
-}
-
-/// The objects that have a mesh.
-///
-/// # Arguments
-///
-/// * `world` - Where they are.
-/// * `path` - The one of the mesh.
-fn users(world: &World, path: &str) -> Vec<Entity> {
-    let objects = world.query::<(Entity, &EditableMesh)>();
-    let users = objects.iter().filter(|(_, mesh)| mesh.path == path);
-    users.map(|(user, _)| user).collect()
 }
 
 /// The middle of the vertices of a mesh.
