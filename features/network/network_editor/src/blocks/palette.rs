@@ -154,7 +154,7 @@ fn groups(script: &Script, library: &Library) -> Vec<(&'static str, Vec<Offer>)>
 /// * `script` - The script.
 /// * `library` - What blocks know about the project.
 fn declarations(script: &Script, library: &Library) -> Vec<Offer> {
-    let is_free = |name: &String| library.message(name).is_none();
+    let is_free = |name: &String| !script.declared_names().contains(name);
     let mut names = (1..).map(|number| format!("message_{number}"));
     let message = Message {
         name: names.find(is_free).unwrap_or_default(),

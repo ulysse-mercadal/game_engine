@@ -11,7 +11,7 @@ use std::ops::Range;
 /// Of a level, in spaces.
 pub const INDENT: usize = 4;
 
-/// Reads the blocks of a script.
+/// Reads the blocks of a script, and every call of it as [`calls`] does.
 ///
 /// # Arguments
 ///
@@ -20,7 +20,7 @@ pub const INDENT: usize = 4;
 /// # Errors
 ///
 /// Fails if it is not valid Lua, and tells the line.
-pub fn parse(text: &str) -> Result<Body, NetworkError> {
+pub fn parse(text: &str) -> Result<(Body, Vec<Call>), NetworkError> {
     let tree = full_moon::parse_fallible(text, full_moon::LuaVersion::lua54());
     if let Some(error) = tree.errors().first() {
         let (start, _) = error.range();
@@ -29,7 +29,8 @@ pub fn parse(text: &str) -> Result<Body, NetworkError> {
         return Err(NetworkError::new(format!("{line}: {message}")));
     }
     let reader = Reader { text };
-    Ok(reader.body(tree.ast().nodes(), 0, None))
+    let body = reader.body(tree.ast().nodes(), 0, None);
+    Ok((body, calls_of(text, tree.ast())))
 }
 
 /// Every call of a script, even those in what blocks show as code. The ones that are not simple,
@@ -40,11 +41,21 @@ pub fn parse(text: &str) -> Result<Body, NetworkError> {
 /// * `text` - Text of the script, which is valid Lua.
 pub fn calls(text: &str) -> Vec<Call> {
     let tree = full_moon::parse_fallible(text, full_moon::LuaVersion::lua54());
+    calls_of(text, tree.ast())
+}
+
+/// The [`calls`] of a script that is already read.
+///
+/// # Arguments
+///
+/// * `text` - Text of the script.
+/// * `tree` - What was read from it.
+fn calls_of(text: &str, tree: &ast::Ast) -> Vec<Call> {
     let mut calls = Calls {
         reader: Reader { text },
         found: Vec::new(),
     };
-    calls.visit_ast(tree.ast());
+    calls.visit_ast(tree);
     calls.found
 }
 

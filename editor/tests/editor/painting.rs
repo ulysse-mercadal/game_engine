@@ -331,6 +331,23 @@ fn the_other_color_can_be_written_then_swapped() {
 }
 
 #[test]
+fn a_swap_accepts_the_other_color_that_is_being_written() {
+    let copy = Copy::new();
+    let (mut window, _) = open_texture(&copy);
+    let other = "Choisir la couleur : Autre couleur";
+    window.get_by_role_and_label(Role::ColorWell, other).click();
+    window.run_steps(3);
+    write(&mut window, "Autre couleur", "#12AB34");
+    let swap = window
+        .get_by_role_and_label(Role::Button, "Échanger")
+        .rect();
+    click_at(&mut window, swap.center());
+    let field = window.get_by_role_and_label(Role::TextInput, "Couleur");
+    assert_eq!(field.value().as_deref(), Some("#12AB34"));
+    no_message(&window);
+}
+
+#[test]
 fn each_axis_of_the_symmetry_has_its_own_button() {
     let copy = Copy::new();
     let (mut window, _) = open_texture(&copy);

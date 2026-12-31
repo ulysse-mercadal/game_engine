@@ -24,6 +24,8 @@ pub(super) struct Maker<'a> {
     /// For each corner, the vertices that replace it, in the order of the face.
     points: Vec<Vec<Point>>,
     arcs: HashMap<[u32; 2], Arc>,
+    /// The last face that got a point inside, since its corners follow each other.
+    flat: Option<(u32, FlatFace)>,
     pub segments: usize,
 }
 
@@ -40,6 +42,7 @@ impl<'a> Maker<'a> {
             kept: Vec::new(),
             points: Vec::new(),
             arcs: HashMap::new(),
+            flat: None,
             segments: plan.bevel.segments.max(1) as usize,
         }
     }
@@ -152,19 +155,29 @@ impl<'a> Maker<'a> {
         points.collect()
     }
 
-    /// What a point in the face of a corner is made from.
+    /// What a point in the face of a corner is made from. Only three corners of the face count, or a face with many of them
+    /// would take ages.
     ///
     /// # Arguments
     ///
     /// * `corner` - The corner.
     /// * `place` - Where the point is.
-    fn mix_inside(&self, corner: u32, place: Vec3) -> Mix {
+    fn mix_inside(&mut self, corner: u32, place: Vec3) -> Mix {
         let mesh = self.plan.mesh;
-        let face = mesh.face(self.plan.topology.corner_face(corner));
-        let points: Vec<_> = face.vertices().map(|it| mesh.position(it)).collect();
-        let flat = FlatFace::new(&points);
-        let weights = flat.weights(flat.flatten(place));
-        Mix::weighted(face.indices().zip(weights))
+        let index = self.plan.topology.corner_face(corner);
+        let face = mesh.face(index);
+        let known = self.flat.take().filter(|(known, _)| *known == index);
+        let (_, flat) = self.flat.insert(known.unwrap_or_else(|| {
+            let points: Vec<_> = face.vertices().map(|it| mesh.position(it)).collect();
+            (index, FlatFace::new(&points))
+        }));
+        match flat.shares(flat.flatten(place)) {
+            Some(shares) => {
+                let first = face.indices().start;
+                Mix::weighted(shares.map(|(corner, share)| (first + corner as u32, share)))
+            }
+            None => Mix::copy(corner),
+        }
     }
 
     fn add_edges(&mut self) {

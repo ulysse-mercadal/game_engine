@@ -30,14 +30,15 @@ impl Editor {
     /// Starts the game from the scene as it is, and stops the games of the party. Does
     /// nothing if there is a game already, or while actions are being run.
     ///
-    /// The systems settle first: as without the editor, the game starts with everything
-    /// that it needs.
+    /// The systems settle first, without the previews: as without the editor, the game starts with
+    /// everything that it needs. They may show previews again, which are hidden too.
     pub(crate) fn start_game(&mut self) {
         self.release();
         if self.game.is_some() || !self.can_change() {
             return;
         }
         self.stop_party();
+        self.hide_previews();
         let failures = self.engine.settle();
         self.report_failures(failures);
         self.hide_previews();

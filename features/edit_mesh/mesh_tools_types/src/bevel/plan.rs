@@ -291,7 +291,56 @@ impl<'a> Plan<'a> {
         new.saturating_add(self.mesh.count(Domain::Face))
     }
 
-    /// Finds how wide it can be before two vertices of a side meet.
+    /// How far a straight corner goes inside of its face, for a scale of 1. Zero for the other corners.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
+    fn sunk(&self, corner: u32) -> Vec3 {
+        let vertex = self.mesh.corner_vertex(corner);
+        let [before, after] = self.sides(corner);
+        match [before, after].map(|edge| self.edges[edge as usize] > 0.0) {
+            [false, false] => Vec3::ZERO,
+            _ if !self.is_straight(corner) => Vec3::ZERO,
+            [true, true] => self.moved_inside(corner),
+            [true, false] => self.aside(after, vertex),
+            [false, true] => self.aside(before, vertex),
+        }
+    }
+
+    /// The scale that brings a straight corner to the side of its face that is in front of it. This side comes closer too if
+    /// it is cut. Infinite for the other corners.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
+    fn room(&self, corner: u32) -> f32 {
+        let sunk = self.sunk(corner);
+        let Some(forward) = sunk.try_normalize() else {
+            return f32::INFINITY;
+        };
+        let face = self.topology.corner_face(corner);
+        let beside = self.mesh.face_normal(face).cross(forward);
+        let at = self.mesh.position(self.mesh.corner_vertex(corner));
+        let own = [self.topology.previous(corner), corner];
+        let others = self.mesh.face(face).indices();
+        let scales = others.filter(|other| !own.contains(other)).map(|other| {
+            let ends = [other, self.topology.next(other)];
+            let ends = ends.map(|end| self.mesh.position(self.mesh.corner_vertex(end)) - at);
+            let [a, b] = ends.map(|end| end.dot(beside));
+            let is_crossed = (a > 0.0) != (b > 0.0);
+            let distance = ends[0].lerp(ends[1], a / (a - b)).dot(forward);
+            if !is_crossed || distance <= 0.0 {
+                return f32::INFINITY;
+            }
+            let slope = ends[0].distance(ends[1]) / (a - b).abs();
+            let width = self.edges[self.mesh.corner_edge(other) as usize];
+            distance / (sunk.length() + width * slope)
+        });
+        scales.fold(f32::INFINITY, f32::min)
+    }
+
+    /// Finds how wide it can be before two vertices of a side meet, or a vertex goes through its face.
     pub fn clamp(&mut self) {
         let mut scale = 1.0_f32;
         for corner in 0..self.mesh.count(Domain::Corner) as u32 {
@@ -300,6 +349,7 @@ impl<'a> Plan<'a> {
             if used > 0.0 {
                 scale = scale.min(self.length(edge) / used);
             }
+            scale = scale.min(self.room(corner));
         }
         self.scale = scale;
     }

@@ -15,8 +15,8 @@ use std::sync::Arc;
 /// Attaches the mesh of an object to a skeleton, as both really are, whatever an animation shows
 /// for now. The object gets its own mesh if others share it. Each vertex gets weights for
 /// the bones around it, unless the object is not attached yet and its mesh already has weights for
-/// these bones, such as those that [`DetachFromBones`] leaves. The object goes near the bones in the tree if it was apart, so that they
-/// are found, and stays at the same place.
+/// all these bones, such as those that [`DetachFromBones`] leaves. The object goes near the bones in
+/// the tree if it was apart, so that they are found, and stays at the same place.
 pub struct AttachToBones {
     pub object: Entity,
     /// Any bone of the skeleton.
@@ -145,7 +145,7 @@ impl AttachToBones {
     }
 }
 
-/// Whether some of these bones pull a mesh.
+/// Whether a mesh has a group for each of these bones, and some of them pull it.
 ///
 /// # Arguments
 ///
@@ -153,6 +153,9 @@ impl AttachToBones {
 /// * `bones` - The bones to look for.
 fn has_weights(mesh: &EditMesh, bones: &[BoneShape]) -> bool {
     let weights = mesh.weights();
+    if bones.iter().any(|bone| weights.group(&bone.name).is_none()) {
+        return false;
+    }
     let is_bone = |group: &String| bones.iter().any(|bone| bone.name == *group);
     let groups: Vec<_> = weights.groups().iter().map(is_bone).collect();
     let pulls = |weight: &Weight| weight.value > 0.0 && groups[weight.group as usize];

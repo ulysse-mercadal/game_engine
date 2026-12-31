@@ -86,7 +86,8 @@ pub enum Call {
         /// is none.
         #[serde(default)]
         path: Option<String>,
-        /// Whether to replace another scene that is already there. It cannot come back.
+        /// Whether to replace another scene that is already there, or what another program
+        /// wrote in this one. It cannot come back.
         #[serde(default)]
         replace: bool,
     },

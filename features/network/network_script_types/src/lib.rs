@@ -24,6 +24,8 @@ use std::ops::Range;
 pub struct Script {
     text: String,
     body: Body,
+    /// Names of the messages, even of those that blocks show as code.
+    declared: Vec<String>,
 }
 
 /// Blocks that follow each other: a whole script, or what is inside of a block.
@@ -202,8 +204,13 @@ impl Script {
     /// Fails if it is not valid Lua, and tells the line.
     pub fn parse(text: impl Into<String>) -> Result<Self, NetworkError> {
         let text = text.into();
-        let body = parse::parse(&text)?;
-        Ok(Self { text, body })
+        let (body, calls) = parse::parse(&text)?;
+        let declared = uses::declared(&calls);
+        Ok(Self {
+            text,
+            body,
+            declared,
+        })
     }
 
     /// The text of the script.
@@ -251,7 +258,13 @@ impl Script {
         self.body_at(path)?.blocks.get(path.index)
     }
 
-    /// The messages that are declared.
+    /// The names of the messages that are declared, even of those that blocks show as code. A name
+    /// is there as many times as it is declared.
+    pub fn declared_names(&self) -> &[String] {
+        &self.declared
+    }
+
+    /// The messages that are declared, without those that blocks show as code.
     pub fn messages(&self) -> impl Iterator<Item = &Message> {
         let blocks = self.body.blocks.iter();
         blocks.filter_map(|block| match &block.kind {

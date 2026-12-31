@@ -391,6 +391,153 @@ fn a_bevel_between_two_straight_sides_ends_in_a_point() {
     );
 }
 
+/// The corners of the first face, once some edges are cut with a width of 0.5 that can be smaller.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `edges` - The vertices of each of these edges, the lowest first.
+fn clamped_corners(mesh: &EditMesh, edges: &[[u32; 2]]) -> Vec<Vec3> {
+    let settings = Bevel {
+        width: 0.5,
+        ..ROUND
+    };
+    let is_cut = |edge: u32| {
+        let [a, b] = mesh.edges()[edge as usize];
+        edges.contains(&[a.min(b), a.max(b)])
+    };
+    let cut = bevel(mesh, &settings, |edge| f32::from(is_cut(edge)));
+    let corners = cut.face(0).vertices();
+    corners.map(|it| cut.position(it)).collect()
+}
+
+/// The first face is thin, and only the middle of its side is cut.
+#[test]
+fn a_wide_bevel_stops_at_the_other_side_of_a_thin_face() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [3.0, 0.0, 0.0],
+        [3.0, 0.1, 0.0],
+        [0.0, 0.1, 0.0],
+        [0.0, -1.0, 0.0],
+        [1.0, -1.0, 0.0],
+        [2.0, -1.0, 0.0],
+        [3.0, -1.0, 0.0],
+    ];
+    let faces: [&[u32]; 4] = [
+        &[0, 1, 2, 3, 4, 5],
+        &[0, 6, 7, 1],
+        &[1, 7, 8, 2],
+        &[2, 8, 9, 3],
+    ];
+    let corners = clamped_corners(&mesh(&points, &faces, &[]), &[[1, 2]]);
+    let highest = corners.iter().map(|it| it.y).fold(0.0, f32::max);
+    assert!((highest - 0.1).abs() < 1e-4, "{corners:?}");
+}
+
+/// The other side of the first face comes close to the vertex between both edges that are cut.
+#[test]
+fn a_wide_bevel_stops_at_a_corner_in_front_of_a_straight_side() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [2.0, 1.0, 0.0],
+        [1.0, 0.1, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, -1.0, 0.0],
+        [1.0, -1.0, 0.0],
+        [2.0, -1.0, 0.0],
+    ];
+    let faces: [&[u32]; 3] = [&[0, 1, 2, 3, 4, 5], &[0, 6, 7, 1], &[1, 7, 8, 2]];
+    let corners = clamped_corners(&mesh(&points, &faces, &[]), &[[0, 1], [1, 2]]);
+    let in_middle = corners.iter().filter(|it| (it.x - 1.0).abs() < 1e-4);
+    let highest = in_middle.map(|it| it.y).fold(0.0, f32::max);
+    assert!((highest - 0.1).abs() < 1e-4, "{corners:?}");
+}
+
+/// Both sides of the first face come to each other, so each one has half of the space.
+#[test]
+fn a_wide_bevel_shares_a_thin_face_between_its_sides() {
+    let points = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [2.0, 0.0, 0.0],
+        [3.0, 0.0, 0.0],
+        [3.0, 0.1, 0.0],
+        [2.0, 0.1, 0.0],
+        [1.0, 0.1, 0.0],
+        [0.0, 0.1, 0.0],
+        [1.0, -1.0, 0.0],
+        [2.0, -1.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [2.0, 1.0, 0.0],
+    ];
+    let faces: [&[u32]; 3] = [&[0, 1, 2, 3, 4, 5, 6, 7], &[1, 8, 9, 2], &[5, 11, 10, 6]];
+    let corners = clamped_corners(&mesh(&points, &faces, &[]), &[[1, 2], [5, 6]]);
+    let in_middle = corners.iter().filter(|it| (0.5..2.5).contains(&it.x));
+    let heights: Vec<_> = in_middle.map(|it| it.y).collect();
+    let is_shared = heights.iter().all(|it| (it - 0.05).abs() < 1e-4);
+    assert!(heights.len() == 4 && is_shared, "{corners:?}");
+}
+
+/// A face with many sides, that has a square on the other side of each one. Its texture is as large as
+/// it is.
+///
+/// # Arguments
+///
+/// * `count` - The number of sides.
+/// * `radius` - Gives how far each corner is from the center.
+fn round_face(count: u32, radius: impl Fn(u32) -> f32) -> EditMesh {
+    let around = |height: f32| {
+        let radius = &radius;
+        (0..count).map(move |index| {
+            let angle = index as f32 / count as f32 * std::f32::consts::TAU;
+            (Vec2::from_angle(angle) * radius(index)).extend(height)
+        })
+    };
+    let sides = (0..count).map(|index| {
+        let next = (index + 1) % count;
+        vec![next, index, index + count, next + count]
+    });
+    let faces: Vec<_> = std::iter::once((0..count).collect()).chain(sides).collect();
+    let places = around(0.0).chain(around(-1.0)).collect();
+    let mut mesh = EditMesh::new(places, &faces, &[]).unwrap();
+    let places = mesh.corner_vertices().into_iter();
+    let places: Vec<_> = places.map(|it| mesh.position(it).truncate()).collect();
+    mesh.set_values(Domain::Corner, names::UV, places).unwrap();
+    mesh
+}
+
+/// Its corners are almost flat, and those of a face that goes in and out are not.
+#[test]
+fn a_bevel_around_a_dense_circle_is_quick() {
+    /// How many times longer it can take than around a face without flat corners.
+    const LONGER: u32 = 12;
+    const COUNT: u32 = 3000;
+    let settings = Bevel {
+        is_clamped: false,
+        ..ROUND
+    };
+    let timed = |mesh: &EditMesh| {
+        let start = std::time::Instant::now();
+        let is_around = |edge: u32| mesh.edges()[edge as usize].iter().all(|end| *end < COUNT);
+        let cut = bevel(mesh, &settings, |edge| f32::from(is_around(edge)));
+        (cut, start.elapsed())
+    };
+    let (_, short) = timed(&round_face(COUNT, |index| 1.0 + (index % 2) as f32 * 0.1));
+    let (cut, long) = timed(&round_face(COUNT, |_| 1.0));
+    for corner in cut.face(0).indices() {
+        let place = cut.position(cut.corner_vertex(corner)).truncate();
+        let uv: Vec2 = cut.value(Domain::Corner, names::UV, corner);
+        assert!((place.length() - 0.75).abs() < 1e-3, "{place}");
+        assert!(uv.distance(place) < 1e-3, "{uv} at {place}");
+    }
+    assert!(long < short * LONGER, "{long:?} instead of {short:?}");
+}
+
 #[test]
 fn a_vertex_does_not_slide_along_an_edge_without_length() {
     let points = [

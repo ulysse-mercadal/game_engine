@@ -28,6 +28,9 @@ impl Extractor for ExtractMeshes {
         let assets = ctx.world.resource::<Assets>();
         let assets = assets.ok_or_else(|| RenderError::new("the world has no assets"))?;
         let old = ctx.inputs.remove::<SceneMeshes>();
+        if old.is_none() {
+            forget_versions(ctx);
+        }
         let old = old.map(|old| (old.instances, old.uploads));
         let (buffer, uploads) = old.unzip();
         let sending = std::mem::take(ctx.sending);
@@ -106,6 +109,17 @@ impl Extractor for ExtractMeshes {
         ctx.inputs.insert(objects);
         Ok(())
     }
+}
+
+/// Forgets which better versions of the assets were made. They are given once, so they must be made again when what was
+/// sent is gone.
+///
+/// # Arguments
+///
+/// * `ctx` - What is kept from one frame to the next.
+fn forget_versions(ctx: &mut ExtractContext) {
+    ctx.inputs.remove::<Lightener>();
+    ctx.inputs.remove::<Compressor>();
 }
 
 /// Finds which instances to draw, and returns how many there are.

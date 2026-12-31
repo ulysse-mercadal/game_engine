@@ -15,6 +15,7 @@ mod footer;
 mod handle;
 mod held_tool;
 mod hint;
+mod in_edit;
 mod keys;
 mod last_operation;
 mod lesson;
@@ -56,7 +57,7 @@ use asset_editor_types::AssetKinds;
 use editor_api::ui_kit::{Icon, Language};
 use editor_api::{
     ComponentLook, EditorPlugin, EditorRegistrar, FieldKind, FieldLook, FooterParts, Place,
-    SavedFiles, ToolbarParts, Workspace, export_editor_plugin,
+    Previewers, SavedFiles, ToolbarParts, Workspace, export_editor_plugin,
 };
 use engine_api::Manifest;
 use files::{MeshKind, SavedMeshes};
@@ -135,6 +136,7 @@ impl EditorPlugin for ModelingEditor {
         registrar.provide::<ViewBoxes>(Box::new(analysis::AnalysisBox));
         registrar.provide::<ViewBoxes>(Box::new(lesson::LessonBox(lessons)));
         registrar.provide::<SavedFiles>(Box::new(SavedMeshes));
+        registrar.provide::<Previewers>(Box::new(in_edit::WholeMesh));
         registrar.provide::<AssetKinds>(Box::new(MeshKind));
         registrar.provide::<ViewMarks>(Box::new(wires::WireMarks));
         registrar.provide::<ViewOverlays>(Box::new(cage()));

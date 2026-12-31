@@ -52,6 +52,8 @@ pub struct Renderer {
     is_waiting: bool,
     /// The last update of the scene failed.
     has_failed: bool,
+    /// See [`is_refused_for_scene`](Self::is_refused_for_scene).
+    is_refused_for_scene: bool,
     /// Number of frames drawn.
     frame: u64,
     image: Option<Image>,
@@ -98,6 +100,7 @@ impl Renderer {
             sending_limit: None,
             is_waiting: false,
             has_failed: false,
+            is_refused_for_scene: false,
             capabilities: Capabilities::new(adapter, &device),
             adapter: adapter.clone(),
             device,
@@ -122,6 +125,12 @@ impl Renderer {
     /// Whether the last image lacks a part of the scene, which comes with the next ones.
     pub fn is_waiting(&self) -> bool {
         self.is_waiting
+    }
+
+    /// Whether the last pipeline to load was refused while it read the scene or drew it. It may
+    /// then work once the scene changes.
+    pub fn is_refused_for_scene(&self) -> bool {
+        self.is_refused_for_scene
     }
 
     /// What the last frame cost, empty if it could not be drawn.
@@ -153,6 +162,7 @@ impl Renderer {
         shaders: &dyn ShaderSource,
         size: [u32; 2],
     ) -> Result<(), Vec<GraphError>> {
+        self.is_refused_for_scene = false;
         let nothing = Extensions::default();
         let extensions = world.resource::<Extensions>();
         let extensions = extensions.as_deref().unwrap_or(&nothing);
@@ -220,9 +230,10 @@ impl Renderer {
             outdated: false,
             failure: None,
         };
-        self.extract(&loaded, world)?;
-        self.record(&loaded, None)?;
-        Ok(loaded)
+        let drawn = self.extract(&loaded, world);
+        let drawn = drawn.and_then(|_| self.record(&loaded, None));
+        self.is_refused_for_scene = drawn.is_err();
+        drawn.map(|_| loaded)
     }
 
     /// Changes parameters of the pipeline from the next frame. If it cannot work with

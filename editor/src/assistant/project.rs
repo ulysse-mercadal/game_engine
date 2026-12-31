@@ -87,7 +87,8 @@ impl Editor {
     ///
     /// * `path` - Where to save it, from the folder of the project. `None` for its own
     ///   file.
-    /// * `replace` - Whether it can replace another scene.
+    /// * `replace` - Whether it can replace another scene, or what another program wrote in
+    ///   this one.
     pub(super) fn save_for_ai(
         &mut self,
         path: Option<&str>,
@@ -106,11 +107,11 @@ impl Editor {
         if path.extension().is_none_or(|it| it != EXTENSION) {
             return Err(format!("the name of a scene ends with `.{EXTENSION}`"));
         }
-        let is_other = self.file.path.as_ref() != Some(&path);
-        if is_other && !replace && self.file.folder.join(&path).exists() {
+        let is_ours = self.file.path.as_ref() == Some(&path) && self.file.is_as_known();
+        if !is_ours && !replace && self.file.folder.join(&path).exists() {
             return Err(
-                "another scene is there: choose another name, or set `replace` for it \
-                        to be lost"
+                "another scene is there, or another program changed this one: choose \
+                        another name, or set `replace` in save_scene for it to be lost"
                     .to_owned(),
             );
         }

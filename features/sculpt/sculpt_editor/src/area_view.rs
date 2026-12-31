@@ -96,7 +96,7 @@ impl Hand<'_, '_> {
         let Some(pointer) = self.ctx.view.hover_pos() else {
             return;
         };
-        let pointer = Some(pointer).filter(|_| is_ready);
+        let pointer = is_ready.then_some(pointer);
         let cursor = pointer.and_then(|place| self.cursor(place, &BrushSize::default()));
         if let Some(cursor) = cursor {
             self.sculptor.point(cursor.face);

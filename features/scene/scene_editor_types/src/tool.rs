@@ -3,7 +3,7 @@ use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton, Pos2, Re
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, Selection, WorldView};
 use engine_api::ecs::{Entity, Resource};
-use engine_api::{Extensions, ResourceMap};
+use engine_api::{Command, Extensions, ResourceMap};
 use glam::Vec3;
 
 engine_api::extension_point! {
@@ -95,6 +95,18 @@ pub trait ViewTool: Send + Sync {
     /// * `ui` - The view.
     /// * `ctx` - What the tool can read and change.
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool;
+
+    /// The commands that take back what the tool left on the screen with [`Commands::preview`]. Asked
+    /// at each frame where the view has another tool, or none: there is nothing to give once it is
+    /// done.
+    ///
+    /// # Arguments
+    ///
+    /// * `world` - The scene.
+    fn leave(&self, world: WorldView) -> Vec<Box<dyn Command>> {
+        _ = world;
+        Vec::new()
+    }
 }
 
 /// The keys that show what is selected, over the view. A tool can take the first one.

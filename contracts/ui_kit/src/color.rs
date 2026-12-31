@@ -54,9 +54,9 @@ pub struct ColorPair<'a> {
 pub enum PairChange {
     /// Another color, for the one that has this index.
     Color(usize, Edited<[u8; 3]>),
-    /// The colors change places. The first one becomes this one before, if the user was still
-    /// writing its code when they clicked.
-    Swap(Option<[u8; 3]>),
+    /// The colors change places. They are in their new order, with the code that the user was still
+    /// writing when they clicked.
+    Swap([[u8; 3]; 2]),
 }
 
 impl ColorPair<'_> {
@@ -86,7 +86,9 @@ impl ColorPair<'_> {
         let button = Rect::from_center_size(center, Vec2::splat(size::GUTTER));
         let id = ui.scope_id().with(("swap", name));
         if side_button(ui, id, button, Icon::Swap, self.swap, self.swap) {
-            return Some(PairChange::Swap(written.or(taken)));
+            let value = written.or(taken).unwrap_or(value);
+            let other = second.map_or(other, |it| it.value);
+            return Some(PairChange::Swap([other, value]));
         }
         let changed = written.or(taken).map(|value| Edited {
             value,
@@ -296,10 +298,7 @@ mod tests {
             };
             match pair.show(ui) {
                 Some(PairChange::Color(index, edited)) => self.values[index] = edited.value,
-                Some(PairChange::Swap(written)) => {
-                    self.values[0] = written.unwrap_or(self.values[0]);
-                    self.values.reverse();
-                }
+                Some(PairChange::Swap(colors)) => self.values = colors,
                 None => {}
             }
         }
