@@ -58,7 +58,7 @@ pub const POLYGON: Lesson = Lesson {
     keys: &[
         KeyHelp {
             keys: &[KeyPart::Key(Key::Enter)],
-            effect: "Closes the shape",
+            effect: "Ends the line",
         },
         KeyHelp {
             keys: &[KeyPart::Key(Key::Escape)],
@@ -76,3 +76,16 @@ pub const ERASER: Lesson = Lesson {
     purpose: "Erases what the mouse goes over",
     ..NOTE
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only a click on the first corner closes it.
+    #[test]
+    fn enter_ends_the_line_of_a_polygon_note() {
+        let is_enter = |help: &&KeyHelp| help.keys == [KeyPart::Key(Key::Enter)];
+        let help = POLYGON.keys.iter().find(is_enter).unwrap();
+        assert_eq!(help.effect, "Ends the line");
+    }
+}

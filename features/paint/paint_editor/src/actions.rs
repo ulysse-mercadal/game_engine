@@ -30,6 +30,8 @@ const LARGEST_VIEW: f64 = 8192.0;
 /// How many pixels a stroke can go over, counted again for each mark of the brush. More would stop the
 /// window for too long.
 const MOST_WORK: f64 = 1e9;
+/// How many marks a stroke can leave, however small they are.
+const MOST_MARKS: f64 = 1e6;
 
 /// Adds all of them.
 ///
@@ -270,26 +272,32 @@ impl PaintStroke {
     /// # Arguments
     ///
     /// * `held` - The brush.
-    /// * `radius` - The one of the brush.
+    /// * `settings` - What the action uses.
     /// * `image` - The size of the image, in pixels.
-    fn check_length(&self, held: &Held, radius: f32, image: UVec2) -> Result<(), ActionError> {
+    fn check_length(
+        &self,
+        held: &Held,
+        settings: &PaintSettings,
+        image: UVec2,
+    ) -> Result<(), ActionError> {
+        let axes = settings.symmetry.iter().filter(|is_on| **is_on).count() as u32;
+        let sides = self.eye.map_or(1, |_| 1_u32 << axes);
+        let radius = settings.radius;
         let [width, height] = image.to_array().map(f64::from);
         let step = f64::from((radius * 2.0 * held.values.spacing).max(1.0));
         let radius = f64::from(radius);
         let legs = self.points.windows(2);
         let length: f64 = legs.map(|ends| f64::from(ends[0].distance(ends[1]))).sum();
-        let work = match held.kind.reach {
+        let (marks, mark) = match held.kind.reach {
             Reach::Circle => {
                 let mark = (4.0 * radius * radius).min(width * height).max(1.0);
-                (length / step + self.points.len() as f64) * mark
+                (length / step + self.points.len() as f64, mark)
             }
-            Reach::Area => self.points.len() as f64 * width * height,
+            Reach::Area => (self.points.len() as f64, width * height),
         };
-        match work <= MOST_WORK {
+        match marks <= MOST_MARKS && marks * mark * f64::from(sides) <= MOST_WORK {
             true => Ok(()),
-            false => Err(ActionError::new(tr(
-                "The stroke is too long for this brush",
-            ))),
+            false => Err(too_long()),
         }
     }
 
@@ -313,13 +321,14 @@ impl PaintStroke {
         let missing = || ActionError::new(tr("The texture is not read."));
         let image = target.image.clone().map_err(|_| missing())?;
         let size = size_of(ctx.world, &image).ok_or_else(missing)?;
-        self.check_length(held, settings.radius, size)?;
+        self.check_length(held, settings, size)?;
         let seams = self.eye.map(|_| {
             let surfaces = &mut painting.surfaces;
             surfaces.seams(ctx.world, target, settings.margin)
         });
         let stroke = new_stroke(ctx.world, &image, seams.unwrap_or_default());
-        let mut stroke = stroke.ok_or_else(missing)?;
+        let stroke = stroke.ok_or_else(missing)?;
+        let mut stroke = stroke.with_most_work(MOST_WORK as u64);
         let source = self.source.zip(self.points.first());
         let source = source.map(|(source, start)| source - *start);
         let brush = brush_of(settings, held, target, false, source);
@@ -348,12 +357,20 @@ impl PaintStroke {
                 Reach::Area => stroke.fill(*point, settings.tolerance, &brush, &canvases),
             }
         }
+        if stroke.is_too_long() {
+            return Err(too_long());
+        }
         let patches = stroke.finish().after;
         match patches.is_empty() {
             true => Err(ActionError::new(tr("The brush touches nothing there"))),
             false => Ok(ReplacePixels::new(image, patches)),
         }
     }
+}
+
+/// Why a stroke that would stop the window is refused.
+fn too_long() -> ActionError {
+    ActionError::new(tr("The stroke is too long for this brush"))
 }
 
 /// What the user chose to paint with, for a part of a material.
@@ -371,8 +388,17 @@ fn settings_of(
     ctx.check_stopped()?;
     let settings = ctx.session.get::<PaintSettings>().cloned();
     let mut settings = settings.unwrap_or_default();
-    let known = slots(ctx.extensions).into_iter().map(|slot| slot.id);
-    choose(&mut settings.slot, slot, known)?;
+    let all = slots(ctx.extensions);
+    choose(&mut settings.slot, slot, all.iter().map(|slot| slot.id))?;
+    let chosen = all.iter().find(|slot| slot.id == settings.slot);
+    let count = chosen.or(all.first()).map_or(0, |slot| slot.parts.len());
+    if part.is_some_and(|part| part >= count) {
+        let text = tr_with(
+            "There are only {count} parts there, from 0",
+            &[("count", &count)],
+        );
+        return Err(ActionError::new(text));
+    }
     settings.part = part.unwrap_or(match slot {
         Some(_) => 0,
         None => settings.part,

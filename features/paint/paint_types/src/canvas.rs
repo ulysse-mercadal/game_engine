@@ -36,13 +36,14 @@ pub struct Touched {
 
 /// Something on the screen that shows an image.
 pub trait Canvas {
-    /// Finds the pixels under a brush. The same one may come several times.
+    /// Finds the pixels under a brush. The same one may come several times. Returns how many
+    /// things it went through to find them, which tells how long it took.
     ///
     /// # Arguments
     ///
     /// * `dab` - Where the brush is, and its size.
     /// * `found` - Gets each pixel.
-    fn touch(&self, dab: &Dab, found: &mut dyn FnMut(Touched));
+    fn touch(&self, dab: &Dab, found: &mut dyn FnMut(Touched)) -> u64;
 
     /// The point of the image at a place of the screen, in pixels from its top left. `None` if
     /// the image is not there.
