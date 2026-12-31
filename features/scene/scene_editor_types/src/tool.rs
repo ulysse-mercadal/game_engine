@@ -97,8 +97,8 @@ pub trait ViewTool: Send + Sync {
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool;
 
     /// The commands that take back what the tool left on the screen with [`Commands::preview`]. Asked
-    /// at each frame where the view has another tool, or none: there is nothing to give once it is
-    /// done.
+    /// at each frame where the view has another tool, or none, or is not drawn: there is nothing to
+    /// give once it is done.
     ///
     /// # Arguments
     ///

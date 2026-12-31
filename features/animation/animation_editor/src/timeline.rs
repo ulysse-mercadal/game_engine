@@ -2,7 +2,7 @@
 
 use crate::session::Session;
 use animation_types::{Playhead, ShowFrame, Timeline};
-use editor_api::egui::Ui;
+use editor_api::egui::{Context, Ui};
 use editor_api::ui_kit::tr;
 use editor_api::{GameState, PanelContext, WorldView};
 use engine_api::ecs::{Entity, World};
@@ -88,6 +88,21 @@ pub fn update(ui: &Ui, ctx: &mut PanelContext, session: &mut Session) -> bool {
         ctx.commands.preview(ShowFrame(Some(session.frame)));
     }
     true
+}
+
+/// Stops the animation once no panel shows it, except what an action just started. Called after the
+/// panels are drawn.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `ctx` - What a panel can read and change.
+pub fn stop_unseen(window: &Context, ctx: &mut PanelContext) {
+    let session = ctx.session.get_or_default::<Session>();
+    let is_seen = session.pass == window.cumulative_pass_nr();
+    if !is_seen && !session.is_play_asked {
+        session.stop();
+    }
 }
 
 /// The frame to show some seconds later. It starts again after the last one.

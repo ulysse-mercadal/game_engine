@@ -6,8 +6,8 @@ use crate::picking::{all_drawn, hit, pick};
 use crate::tools::{self, Item};
 use crate::view_bar::FRAME_ALL;
 use editor_api::egui::{
-    Align2, Area, Frame, Image, Key, Order, PointerButton, Pos2, Rect, Response, ScrollArea, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, vec2,
+    Align2, Area, Context, Frame, Image, Key, Order, PointerButton, Pos2, Rect, Response,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Icon, Theme, size};
 use editor_api::{
@@ -76,6 +76,11 @@ impl Panel for SceneView {
 
     fn is_full(&self) -> bool {
         true
+    }
+
+    /// No tool is held where the view is not drawn. Other panels may show the scene there.
+    fn follow(&mut self, _: &Context, ctx: &mut PanelContext) {
+        tools::leave_others(None, ctx);
     }
 
     /// The view does not move while the game has the focus, since the mouse is for it,

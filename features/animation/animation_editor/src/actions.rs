@@ -88,10 +88,6 @@ pub struct PlayAnimation {
 impl Action for PlayAnimation {
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let session = ctx.session.get_or_default::<Session>();
-        let is_left = ctx.workspace.id != WORKSPACE;
-        if is_left && !session.is_play_asked {
-            session.stop();
-        }
         let is_playing = self.is_playing.unwrap_or(match self.frame {
             Some(_) => false,
             None => !session.is_playing,
@@ -104,7 +100,7 @@ impl Action for PlayAnimation {
         }
         session.is_play_asked = is_playing;
         let is_shown = is_playing || self.frame.is_some();
-        if is_shown && is_left {
+        if is_shown && ctx.workspace.id != WORKSPACE {
             ctx.commands.open_workspace(WORKSPACE);
         }
         Ok(())

@@ -27,7 +27,9 @@ pub struct AttachToBones {
 /// weights stay.
 pub struct KeepPose(pub Entity);
 
-/// Lets the mesh of an object be as it was made. Its weights stay for the next time.
+/// Lets the mesh of an object be as it was made. Its weights stay for the next time. The mesh of a
+/// file gets an empty group for each bone that did not pull it, which tells them from the bones that
+/// are added later.
 pub struct DetachFromBones(pub Entity);
 
 impl Command for AttachToBones {
@@ -223,12 +225,49 @@ impl Command for DetachFromBones {
         if world.has::<Binding>(self.0) {
             changes.push(Box::new(RemoveComponent::new::<Binding>(self.0)));
         }
+        changes.extend(with_unused_bones(world, self.0));
         Box::new(Batch(changes)).apply(world)
     }
 
     fn targets(&self) -> Vec<Entity> {
         vec![self.0]
     }
+}
+
+/// What gives the mesh of an object a group for each bone of its skeleton. `None` if it has them all,
+/// if it cannot be edited, or if [`AttachToBones`] attached it: a bone without a group is then a new
+/// one.
+///
+/// # Arguments
+///
+/// * `world` - Where the object is.
+/// * `object` - What has the mesh, attached to bones.
+fn with_unused_bones(world: &World, object: Entity) -> Option<Box<dyn Command>> {
+    if world.get::<Skin>(object)?.skeleton.is_empty() {
+        return None;
+    }
+    let (path, mesh) = stored(world, object).ok()?;
+    let known = known_bones(world, object)?;
+    let names = known.iter().map(|bone| bone.name.as_str());
+    let bone = find_around(world, object, names)
+        .into_iter()
+        .flatten()
+        .next()?;
+    let old = mesh.weights();
+    let mut groups = old.groups().to_vec();
+    for bone in whole_skeleton(world, bone) {
+        let name = world.get::<Bone>(bone)?.name.clone();
+        if !groups.contains(&name) {
+            groups.push(name);
+        }
+    }
+    if groups.len() == old.groups().len() {
+        return None;
+    }
+    let weights = old.moved_to(groups, |name| Some(name.to_owned()));
+    let mut mesh = EditMesh::clone(&mesh);
+    mesh.set_weights(weights).ok()?;
+    Some(Box::new(ReplaceMesh::new(path, mesh)))
 }
 
 fn not_attached() -> CommandError {
