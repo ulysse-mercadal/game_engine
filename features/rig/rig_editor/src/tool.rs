@@ -13,6 +13,10 @@ use skeleton_types::Bone;
 
 pub const ID: &str = "rig.bones";
 
+/// How far a bone is when there is nothing in front of the eye to be as far as, for each unit of
+/// the nearest distance that the eye sees: about where the user looks.
+const USUAL_DEPTH: f32 = 100.0;
+
 pub struct BoneTool;
 
 /// The bone that follows the mouse. It is in the session, and it is given up when the view is
@@ -130,7 +134,8 @@ fn follow_mouse(ui: &mut Ui, ctx: &mut ToolContext, new: NewBone) {
     });
 }
 
-/// The point of the world under the mouse, as far from the eye as another one.
+/// The point of the world under the mouse, as far from the eye as another one. It is in the middle
+/// of what the eye sees if the other one is behind it.
 ///
 /// # Arguments
 ///
@@ -141,7 +146,12 @@ fn follow_mouse(ui: &mut Ui, ctx: &mut ToolContext, new: NewBone) {
 fn place_at(projection: &Projection, pointer: Pos2, other: Vec3, step: Option<f32>) -> Vec3 {
     let ray = projection.ray(pointer);
     let depth = -projection.eye().to_eye().transform_point3(other).z;
-    let place = ray.origin + ray.direction * depth.max(ray.start);
+    let has_perspective = projection.eye_place().is_some();
+    let depth = match has_perspective && depth <= ray.start {
+        true => ray.start * USUAL_DEPTH,
+        false => depth.max(ray.start),
+    };
+    let place = ray.origin + ray.direction * depth;
     step.map_or(place, |step| (place / step).round() * step)
 }
 
@@ -166,5 +176,31 @@ fn draw(ui: &Ui, ctx: &ToolContext, new: &NewBone, place: Vec3) {
     }
     if let Some(point) = ctx.projection.point(place) {
         painter.circle_filled(point, RADIUS, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_api::egui::{Rect, pos2};
+    use editor_api::{Lens, Viewpoint};
+    use glam::{Affine3A, Quat};
+    use std::f32::consts::PI;
+
+    /// The first bone of a skeleton has nothing else to be as far as.
+    #[test]
+    fn a_bone_is_not_against_the_eye_when_the_origin_is_behind() {
+        let eye = Vec3::Z * 10.0;
+        let viewpoint = Viewpoint {
+            place: Affine3A::from_rotation_translation(Quat::from_rotation_y(PI), eye),
+            lens: Lens::Perspective { field_of_view: 1.0 },
+            near: 0.06,
+        };
+        let area = Rect::from_min_max(Pos2::ZERO, pos2(800.0, 600.0));
+        let projection = Projection::new(&viewpoint, area);
+        let place = place_at(&projection, area.center(), Vec3::ZERO, None);
+        assert!(place.distance(eye) > 1.0, "{place}");
+        let ahead = place_at(&projection, area.center(), Vec3::Z * 14.0, None);
+        assert!(ahead.abs_diff_eq(Vec3::Z * 14.0, 1e-3), "{ahead}");
     }
 }

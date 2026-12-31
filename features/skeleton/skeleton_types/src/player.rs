@@ -251,6 +251,10 @@ impl ClipLayer {
     /// * `delta` - How long until the next frame, in seconds.
     /// * `length` - Gives the one of a clip in seconds, or `None` if there is no such clip.
     fn advance(&mut self, delta: f32, length: impl Fn(&str) -> Option<f32>) -> Option<ClipSample> {
+        if self.clip.is_empty() && !self.playing.is_empty() {
+            self.playing.clear();
+            self.seconds = 0.0;
+        }
         let length = length(&self.clip)?;
         if self.playing != self.clip {
             if !self.playing.is_empty() || self.seconds == 0.0 {
@@ -484,6 +488,24 @@ mod tests {
         });
         player.advance(5.0, length);
         assert_eq!(player.advance(0.5, length)[1].moment, 2.0);
+        player.layers[0].clip = "punch".to_owned();
+        assert_eq!(player.advance(0.5, length)[1].moment, 0.0);
+        assert_eq!(player.advance(0.5, length)[1].moment, 0.5);
+    }
+
+    /// A punch that the game takes away can be thrown again.
+    #[test]
+    fn the_same_clip_of_a_layer_starts_again_after_none() {
+        let mut player = walk();
+        player.layers.push(ClipLayer {
+            clip: "punch".to_owned(),
+            repeats: false,
+            ..ClipLayer::default()
+        });
+        player.advance(5.0, length);
+        assert_eq!(player.advance(0.5, length)[1].moment, 2.0);
+        player.layers[0].clip.clear();
+        assert_eq!(player.advance(0.5, length).len(), 1);
         player.layers[0].clip = "punch".to_owned();
         assert_eq!(player.advance(0.5, length)[1].moment, 0.0);
         assert_eq!(player.advance(0.5, length)[1].moment, 0.5);

@@ -183,7 +183,8 @@ impl Form {
     }
 
     /// The color and the strength are one value for the engine. Something that did not glow starts
-    /// to when a color is chosen.
+    /// to when a color is chosen, and black does not make it forget its strength while the user
+    /// still holds the mouse.
     ///
     /// # Arguments
     ///
@@ -191,6 +192,7 @@ impl Form {
     /// * `side` - Draws the image after it.
     pub fn emission(&mut self, ui: &mut Ui, side: Side) {
         let (tint, strength) = glow(&self.material);
+        let kept = kept_strength(ui, strength);
         let label = tr("Color");
         let edited = Property::new(label)
             .show(ui, |ui| {
@@ -198,9 +200,8 @@ impl Form {
             })
             .0;
         if let Some(edited) = edited {
-            let strength = if strength > 0.0 { strength } else { 1.0 };
             self.take(edited, |material, value| {
-                material.emission = emission_of(to_linear(value), strength);
+                material.emission = emission_of(to_linear(value), kept);
             });
         }
         let label = tr("Glow");
@@ -303,6 +304,30 @@ fn glow(material: &Material) -> (Vec3, f32) {
         true => (material.emission / strength, strength),
         false => (Vec3::ONE, 0.0),
     }
+}
+
+/// How strong a new color is: as the material, or as it was earlier in the same gesture if it is
+/// black now. 1 for a material that did not glow.
+///
+/// # Arguments
+///
+/// * `ui` - Remembers it while the mouse is held. The last change comes with its release.
+/// * `strength` - The one of the material, 0 if it is black.
+fn kept_strength(ui: &Ui, strength: f32) -> f32 {
+    let id = ui.scope_id().with("glow");
+    let is_held = ui.input(|input| input.pointer.any_down() || input.pointer.any_released());
+    let last = ui.data(|data| data.get_temp::<f32>(id));
+    let last = last.filter(|_| is_held).unwrap_or(1.0);
+    let kept = if strength > 0.0 { strength } else { last };
+    ui.data_mut(|data| match is_held {
+        true => {
+            data.insert_temp(id, kept);
+        }
+        false => {
+            data.remove::<f32>(id);
+        }
+    });
+    kept
 }
 
 /// What a material sends for a color, as strong as before however dark the color is. If it became

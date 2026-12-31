@@ -344,6 +344,29 @@ fn groups_that_are_not_bones_hold_nothing() {
     assert!(is_close(fixture.bounds(), moved_box()));
 }
 
+/// Attaching it once more, without detaching it first, computes them again.
+#[test]
+fn painted_weights_stay_for_the_next_time() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    let mut mesh = fixture.stored();
+    let groups = ["low", "high"].map(str::to_owned).to_vec();
+    let pulls = [(0, 0.25), (1, 0.75)].map(|(group, value)| Weight { group, value });
+    let vertices = vec![pulls.to_vec(); mesh.positions().len()];
+    let painted = Weights::new(groups, vertices).unwrap();
+    mesh.set_weights(painted.clone()).unwrap();
+    let path = fixture.path();
+    fixture.run(ReplaceMesh::new(path, mesh)).unwrap();
+    fixture.run(DetachFromBones(fixture.post)).unwrap();
+    fixture.attach();
+    assert_eq!(fixture.stored().weights(), &painted);
+    assert!(fixture.world().has::<Binding>(fixture.post));
+    fixture.move_low();
+    assert!(is_close(fixture.bounds(), moved_box()));
+    fixture.attach();
+    assert_ne!(fixture.stored().weights(), &painted);
+}
+
 #[test]
 fn an_object_that_shares_its_mesh_gets_its_own() {
     let mut fixture = Fixture::new();
