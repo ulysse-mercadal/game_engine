@@ -358,3 +358,69 @@ fn a_moved_key_replaces_the_one_that_it_lands_on() {
         .collect();
     assert_eq!(points, [(5.0, 0.0), (10.0, 10.0)]);
 }
+
+/// Goes straight along X at 10 frames per second, one meter for each frame, without repeating.
+/// Returns where the object is after each tenth of a second.
+///
+/// # Arguments
+///
+/// * `speeds` - The speed of the playback before each tenth of a second.
+fn places_at<const N: usize>(speeds: [f32; N]) -> [f32; N] {
+    let mut engine = engine();
+    let mut curve = slide();
+    curve.keys[0].interpolation = LINEAR.to_owned();
+    let entity = spawn(&mut engine, vec![curve]);
+    let playback = Playback {
+        repeats: false,
+        ..Playback::default()
+    };
+    let world = engine.world_mut();
+    world.insert(entity, playback).unwrap();
+    let timeline = Timeline {
+        start: 0,
+        end: 9,
+        frames_per_second: 10.0,
+    };
+    world.spawn(timeline).unwrap();
+    speeds.map(|speed| {
+        let playback = engine.world_mut().get_mut::<Playback>(entity);
+        playback.unwrap().speed = speed;
+        update(&mut engine, 0.1);
+        place(&engine, entity).translation.x
+    })
+}
+
+#[test]
+fn a_playback_turns_around_where_it_is() {
+    let turned = places_at([1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0, -1.0, 1.0, 1.0]);
+    assert_near(turned, [0.0, 1.0, 2.0, 3.0, 2.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+}
+
+/// It does not wait for the time that went by after the end.
+#[test]
+fn a_playback_leaves_its_end_at_once() {
+    let ended = places_at([4.0, 4.0, 4.0, 4.0, 4.0, -4.0, -4.0]);
+    assert_near(ended, [0.0, 4.0, 8.0, 9.0, 9.0, 9.0, 5.0]);
+}
+
+#[test]
+fn a_playback_that_goes_backwards_starts_from_the_end() {
+    let backwards = places_at([-4.0, -4.0, -4.0, -4.0, -4.0, 4.0, 4.0]);
+    assert_near(backwards, [9.0, 5.0, 1.0, 0.0, 0.0, 0.0, 4.0]);
+}
+
+/// The other handle does not follow, so the one that is moved cannot stay in line with it.
+#[test]
+fn a_moved_handle_stays_where_the_user_puts_it() {
+    for other in [HandleKind::Free, HandleKind::Vector] {
+        let mut curve = slide();
+        curve.insert(5.0, 1.0);
+        curve.keys[1].right.kind = other;
+        curve.update();
+        let offset = Vec2::new(-2.0, 5.0);
+        curve.keys[1].move_handle(false, offset);
+        curve.update();
+        assert_eq!(curve.keys[1].left.offset, offset, "{other:?}");
+        assert_eq!(curve.keys[1].right.kind, other);
+    }
+}

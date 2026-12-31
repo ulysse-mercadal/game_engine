@@ -247,7 +247,7 @@ fn property_menu(ui: &mut Ui, ctx: &mut PanelContext, session: &mut Session) {
     if let Some(wanted) = wanted {
         ctx.commands.act(&InsertKeys {
             properties: vec![wanted],
-            frame: Some(session.frame),
+            frame: Some(session.key_frame()),
             ..InsertKeys::default()
         });
     }

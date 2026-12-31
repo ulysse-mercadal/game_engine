@@ -141,6 +141,7 @@
   "The settings of `{kind}` are: {all}": "Les réglages de `{kind}` sont : {all}",
   "There are no keys to add": "Il n'y a aucune clé à ajouter",
   "There is no modifier `{kind}`": "Il n'y a pas de modificateur `{kind}`",
+  "There is no number {channel} in `{property}` of `{component}`": "Il n'y a pas de nombre {channel} dans `{property}` de `{component}`",
   "These curves are locked": "Ces courbes sont verrouillées",
   "This curve does not exist": "Cette courbe n'existe pas",
   "This object is not animated": "Cet objet n'est pas animé",

@@ -54,6 +54,17 @@ pub struct Playback {
     /// Since the first frame, at normal speed. It is not saved: a game starts from 0.
     #[reflect(ignore)]
     pub seconds: f32,
+    /// Its first frame was shown. It is not saved either.
+    #[reflect(ignore)]
+    pub is_started: bool,
+}
+
+impl Playback {
+    /// Whether its first frame is the last one of the timeline: it goes backwards, does not repeat,
+    /// and was not shown yet.
+    pub fn starts_from_the_end(&self) -> bool {
+        !self.is_started && !self.repeats && self.speed < 0.0 && self.seconds == 0.0
+    }
 }
 
 impl Default for Playback {
@@ -63,6 +74,7 @@ impl Default for Playback {
             repeats: true,
             speed: 1.0,
             seconds: 0.0,
+            is_started: false,
         }
     }
 }
@@ -93,6 +105,11 @@ impl Timeline {
         (i64::from(self.end) - i64::from(self.start) + 1).max(1) as f32
     }
 
+    /// When the last frame starts, in seconds after the first one, at normal speed.
+    pub fn last_moment(&self) -> f32 {
+        (self.length() - 1.0) / self.frames_per_second
+    }
+
     /// The frame that the curves of an entity are at. If they play backwards without
     /// repeating, they start from the end.
     ///
@@ -104,7 +121,8 @@ impl Timeline {
         let last = self.length() - 1.0;
         let since_start = match playback.repeats {
             true => frames.rem_euclid(self.length()),
-            false if playback.speed < 0.0 => (last + frames).clamp(0.0, last),
+            false if playback.starts_from_the_end() => last,
+            false if playback.seconds >= self.last_moment() => last,
             false => frames.clamp(0.0, last),
         };
         self.start as f32 + since_start
