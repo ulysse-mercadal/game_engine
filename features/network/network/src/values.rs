@@ -58,8 +58,8 @@ pub fn to_lua(lua: &Lua, value: &Value) -> mlua::Result<LuaValue> {
 /// # Errors
 ///
 /// Fails if it is a function or another thing that only Lua has, a number that is not
-/// finite, a text that is too large, or a table that is too large, too deep, or has a
-/// key that cannot be a text.
+/// finite, a text that is too large, or a table that is too large, too deep, has a
+/// key that cannot be a text, or is a list with names or holes.
 pub fn from_lua(value: &LuaValue) -> Result<Value, NetworkError> {
     let mut budget = Budget {
         values: MOST_VALUES,
@@ -119,7 +119,13 @@ fn read(value: &LuaValue, depth: usize, budget: &mut Budget) -> Result<Value, Ne
         LuaValue::Table(table) if table.raw_len() > 0 => {
             let items = table.sequence_values::<LuaValue>();
             let items = items.map(|item| read(&item.map_err(problem)?, depth + 1, budget));
-            Value::Array(items.collect::<Result<_, _>>()?)
+            let items = items.collect::<Result<Vec<_>, _>>()?;
+            let mut pairs = table.pairs::<LuaValue, LuaValue>();
+            if pairs.nth(items.len()).is_some() {
+                let text = "a table mixes a list and names, or its list has a hole";
+                return Err(NetworkError::new(text));
+            }
+            Value::Array(items)
         }
         LuaValue::Table(table) => {
             let fields = table.pairs::<String, LuaValue>().map(|field| {
@@ -161,4 +167,42 @@ pub fn problem(error: mlua::Error) -> NetworkError {
     };
     let text = text.split("\nstack traceback:").next().unwrap_or_default();
     NetworkError::new(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads what a piece of Lua gives.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` - The piece of Lua.
+    fn value_of(text: &str) -> Result<Value, String> {
+        let lua = Lua::new();
+        let value = lua.load(text).eval::<LuaValue>().unwrap();
+        from_lua(&value).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn a_table_is_a_list_or_has_names() {
+        let list = Value::from(vec![1, 2]);
+        assert_eq!(value_of("return { 1, 2 }"), Ok(list.clone()));
+        let named = Value::Object([("a".to_owned(), list)].into_iter().collect());
+        assert_eq!(value_of("return { a = { 1, 2 } }"), Ok(named));
+        assert_eq!(value_of("return {}"), Ok(Value::Object(Default::default())));
+    }
+
+    #[test]
+    fn nothing_in_a_table_is_lost() {
+        for text in [
+            "return { 1, 2, name = 'a' }",
+            "return { 1, nil, 3 }",
+            "return { nil, 2 }",
+            "local t = { 1 } t[3] = 3 return t",
+        ] {
+            let value = value_of(text);
+            assert!(value.is_err(), "{text} → {value:?}");
+        }
+    }
 }

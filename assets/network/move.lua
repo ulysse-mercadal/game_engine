@@ -31,7 +31,10 @@ on_tick("client", function()
 end)
 
 on_receive("move", function(values, player)
-    wishes[player] = values
+    wishes[player] = {
+        x = math.max(-1, math.min(1, values.x)),
+        z = math.max(-1, math.min(1, values.z)),
+    }
 end)
 
 on_leave(function(player)
