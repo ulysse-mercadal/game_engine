@@ -55,7 +55,7 @@ impl Wanted {
         }
     }
 
-    /// Refuses a property whose object is gone, or does not have its component.
+    /// Refuses a property whose object is gone, or does not have it.
     ///
     /// # Arguments
     ///
@@ -63,9 +63,9 @@ impl Wanted {
     ///
     /// # Errors
     ///
-    /// Fails if the object is not there anymore, or without this component.
+    /// Fails if the object is not there anymore, or without this property.
     pub fn check(&self, world: WorldView) -> Result<(), ActionError> {
-        check_property(world, self.object, &self.target(0))
+        check_property(world, self.object, &self.target(self.channel.unwrap_or(0)))
     }
 
     /// The curve of a channel of the property.

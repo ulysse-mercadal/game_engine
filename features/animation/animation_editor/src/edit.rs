@@ -156,7 +156,9 @@ impl Edit {
             let has_playback = world.components_of(*entity).contains(&Playback::ID);
             if !curves.0.is_empty() {
                 commands.push(Box::new(SetComponent::new(*entity, curves)));
-                if !has_playback {
+                let was_animated = world.get::<Curves>(*entity);
+                let was_animated = was_animated.is_some_and(|curves| !curves.0.is_empty());
+                if !was_animated && !has_playback {
                     let playback = Playback::default();
                     commands.push(Box::new(SetComponent::new(*entity, &playback)));
                 }

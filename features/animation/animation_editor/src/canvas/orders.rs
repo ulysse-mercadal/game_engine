@@ -134,7 +134,7 @@ impl Canvas {
         if !properties.is_empty() {
             ctx.commands.act(&InsertKeys {
                 properties,
-                frame: Some(session.frame),
+                frame: Some(session.key_frame()),
                 ..InsertKeys::default()
             });
         }
@@ -190,7 +190,7 @@ impl Canvas {
 /// * `session` - What the panels remember.
 fn paste_keys(ctx: &mut PanelContext, session: &Session) {
     let goals = ctx.selection.entities();
-    let curves = paste(ctx.world, &session.copied, goals, session.frame);
+    let curves = paste(ctx.world, &session.copied, goals, session.key_frame());
     if !curves.is_empty() {
         ctx.commands.act(&SetKeys { curves });
     }

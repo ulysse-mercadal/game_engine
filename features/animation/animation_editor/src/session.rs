@@ -11,6 +11,8 @@ pub struct Session {
     /// The moment to show.
     pub frame: f32,
     pub is_playing: bool,
+    /// An action just started it, maybe before any panel is drawn.
+    pub is_play_asked: bool,
     /// The last time that a panel was drawn, counted by egui.
     pub pass: u64,
     /// The selected keys. See [`Session::select`].
@@ -84,6 +86,7 @@ impl Default for Session {
         Self {
             frame: 1.0,
             is_playing: false,
+            is_play_asked: false,
             pass: 0,
             keys: KeySet::default(),
             is_fresh: false,
@@ -270,7 +273,7 @@ impl KeySet {
     /// # Arguments
     ///
     /// * `change` - Gives the new positions of the keys of a curve.
-    fn map(&mut self, change: impl Fn(Entity, &Target, &BTreeSet<usize>) -> BTreeSet<usize>) {
+    pub fn map(&mut self, change: impl Fn(Entity, &Target, &BTreeSet<usize>) -> BTreeSet<usize>) {
         for (entity, targets) in &mut self.0 {
             for (target, keys) in targets {
                 *keys = change(*entity, target, keys);
@@ -323,6 +326,15 @@ impl Session {
     /// count.
     pub fn is_moving(&self) -> bool {
         self.moved.is_some_and(|pass| pass + 1 >= self.pass)
+    }
+
+    /// The frame where new keys go: the whole one that the user reads while it plays, or else
+    /// exactly the current one.
+    pub fn key_frame(&self) -> f32 {
+        match self.is_playing {
+            true => self.frame.floor(),
+            false => self.frame,
+        }
     }
 
     /// Stops the animation where it is.

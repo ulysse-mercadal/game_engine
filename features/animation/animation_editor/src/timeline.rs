@@ -57,7 +57,7 @@ impl Command for Quiet {
 /// first one of each frame does the work. Returns whether it is this one.
 ///
 /// A game has its own time, and nobody looks at the animation while no panel is drawn:
-/// both stop it.
+/// both stop it, except what an action just started.
 ///
 /// # Arguments
 ///
@@ -70,7 +70,9 @@ pub fn update(ui: &Ui, ctx: &mut PanelContext, session: &mut Session) -> bool {
     if last == pass {
         return false;
     }
-    if ctx.game != GameState::Stopped || last + 1 != pass {
+    let is_play_asked = std::mem::take(&mut session.is_play_asked);
+    let was_hidden = last + 1 != pass && !is_play_asked;
+    if ctx.game != GameState::Stopped || was_hidden {
         session.stop();
     }
     if ctx.game != GameState::Stopped {

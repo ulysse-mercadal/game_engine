@@ -64,4 +64,47 @@ impl Angles {
         }
         is_changed
     }
+
+    /// Forgets the entities that are not there anymore.
+    ///
+    /// # Arguments
+    ///
+    /// * `is_there` - Whether an entity still exists.
+    pub fn retain(&mut self, is_there: impl Fn(Entity) -> bool) {
+        self.0.retain(|(entity, ..), _| is_there(*entity));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use animation_types::{Curve, Curves, Playback, Target};
+    use engine::Engine;
+    use engine_api::ecs::Component;
+    use scene_types::Transform;
+    use std::time::Duration;
+
+    #[test]
+    fn the_angles_of_what_is_gone_are_forgotten() {
+        let mut engine = Engine::default();
+        let plugin = (crate::ENGINE_PLUGIN.create)();
+        engine.install(vec![plugin]).expect("the plugin starts");
+        let mut curve = Curve::new(Target {
+            component: Transform::ID.to_owned(),
+            property: "rotation".to_owned(),
+            channel: 1,
+        });
+        curve.insert(1.0, 0.5);
+        let animated = || {
+            let curves = Curves(vec![curve.clone()]);
+            (Transform::default(), curves, Playback::default())
+        };
+        for _ in 0..3 {
+            let entity = engine.world_mut().spawn(animated()).unwrap();
+            assert!(engine.update(Duration::from_millis(10)).is_empty());
+            let known = engine.world().resource::<Angles>().unwrap().0.len();
+            assert_eq!(known, 1);
+            engine.world_mut().despawn(entity);
+        }
+    }
 }

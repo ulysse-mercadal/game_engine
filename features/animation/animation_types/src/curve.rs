@@ -86,7 +86,8 @@ impl Key {
     }
 
     /// Moves a handle as the user does. The other one may follow. If it placed itself
-    /// until now, it becomes aligned, or it would undo the change.
+    /// until now, it becomes aligned, or it would undo the change. The moved one becomes free
+    /// instead if the other one does not follow.
     ///
     /// # Arguments
     ///
@@ -97,7 +98,11 @@ impl Key {
             true => (&mut self.right, &mut self.left),
             false => (&mut self.left, &mut self.right),
         };
-        moved.kind = moved.kind.once_moved();
+        let other_stays = matches!(other.kind, HandleKind::Free | HandleKind::Vector);
+        moved.kind = match moved.kind {
+            HandleKind::Auto | HandleKind::AutoClamped if other_stays => HandleKind::Free,
+            kind => kind.once_moved(),
+        };
         moved.offset = match is_right {
             true => offset.with_x(offset.x.max(0.0)),
             false => offset.with_x(offset.x.min(0.0)),
