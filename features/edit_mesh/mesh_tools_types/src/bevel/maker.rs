@@ -1,6 +1,7 @@
 use super::dome::Dome;
 use super::plan::Plan;
 use super::{BevelTarget, Beveled, curve};
+use crate::FlatFace;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix};
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
@@ -107,10 +108,19 @@ impl<'a> Maker<'a> {
         let at = plan.mesh.position(vertex);
         let is_edge_cut = edges.map(|edge| plan.edges[edge as usize] > 0.0);
         let part = |side: usize| {
-            let length = plan.length(edges[side]).max(f32::MIN_POSITIVE);
-            moved[side] * plan.scale / length
+            let length = plan.length(edges[side]);
+            match length > f32::EPSILON {
+                true => moved[side] * plan.scale / length,
+                false => 0.0,
+            }
         };
         let end = |side: usize| plan.mesh.corner_vertex(others[side]);
+        if is_edge_cut == [true, true] && plan.is_straight(corner) {
+            let place = at + plan.moved_inside(corner) * plan.scale;
+            let new = self.builder.vertex(place, Mix::copy(vertex));
+            let mix = self.mix_inside(corner, place);
+            return vec![Point { vertex: new, mix }];
+        }
         if is_edge_cut == [true, true] {
             let parts = [part(0), part(1)];
             let toward = |side: usize| (plan.mesh.position(end(side)) - at) * parts[side];
@@ -126,15 +136,35 @@ impl<'a> Maker<'a> {
         let sides = (0..2).filter(|side| !is_edge_cut[*side]);
         let points = sides.map(|side| {
             let part = part(side);
+            let aside = plan.aside(edges[side], vertex) * plan.scale;
+            let place = at.lerp(plan.mesh.position(end(side)), part) + aside;
             let new = *slid.entry((vertex, edges[side])).or_insert_with(|| {
-                let place = at.lerp(plan.mesh.position(end(side)), part);
                 self.builder
                     .vertex(place, Mix::between(vertex, end(side), part))
             });
-            let mix = Mix::between(corner, others[side], part);
+            let is_inside = is_edge_cut.contains(&true) && plan.is_straight(corner);
+            let mix = match is_inside && aside != Vec3::ZERO {
+                true => self.mix_inside(corner, place),
+                false => Mix::between(corner, others[side], part),
+            };
             Point { vertex: new, mix }
         });
         points.collect()
+    }
+
+    /// What a point in the face of a corner is made from.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner.
+    /// * `place` - Where the point is.
+    fn mix_inside(&self, corner: u32, place: Vec3) -> Mix {
+        let mesh = self.plan.mesh;
+        let face = mesh.face(self.plan.topology.corner_face(corner));
+        let points: Vec<_> = face.vertices().map(|it| mesh.position(it)).collect();
+        let flat = FlatFace::new(&points);
+        let weights = flat.weights(flat.flatten(place));
+        Mix::weighted(face.indices().zip(weights))
     }
 
     fn add_edges(&mut self) {

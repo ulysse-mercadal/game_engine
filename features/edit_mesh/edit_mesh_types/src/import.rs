@@ -8,6 +8,8 @@ use scene_types::{Mesh, Vertex, light_of};
 const SAME_PLACE: f32 = 1e-6;
 /// Normals this close are the same.
 const SAME_NORMAL: f32 = 0.9999;
+/// A normal this close to the one of its face is of a flat face. The small faces of a dense ball are almost flat too.
+const FLAT_NORMAL: f32 = 0.999_999;
 
 impl EditMesh {
     /// The mesh that these triangles draw. Vertices at the same place become one, and
@@ -102,7 +104,7 @@ impl EditMesh {
         let faces = self.faces().enumerate().map(|(face, corners)| {
             let normal = self.face_normal(face as u32);
             let mut corners = corners.indices();
-            !corners.all(|corner| is_same(normals[corner as usize], normal))
+            !corners.all(|corner| normals[corner as usize].dot(normal) > FLAT_NORMAL)
         });
         let smooth: Vec<_> = faces.collect();
         let sharp = (0..self.count(Domain::Edge) as u32).map(|edge| {

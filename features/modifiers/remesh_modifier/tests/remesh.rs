@@ -1,5 +1,5 @@
-use edit_mesh_types::{Domain, EditMesh, Weights};
-use glam::{Affine3A, Quat, Vec3};
+use edit_mesh_types::{Domain, EditMesh, Weights, names};
+use glam::{Affine3A, Quat, Vec3, Vec4};
 use mesh_testing::{assert_closed, ball, counts, cube, grid, volume};
 use modeling_types::{Modifier, ModifierError, Places};
 use remesh_modifier::{Remesh, Shape};
@@ -206,5 +206,21 @@ fn a_face_can_be_a_single_point() {
     }
     for shape in [Shape::Blocks, Shape::Smooth, Shape::Sharp] {
         apply(&with(shape, 1.0), &pinched);
+    }
+}
+
+#[test]
+fn the_colors_of_corners_stay() {
+    let red = Vec4::new(1.0, 0.0, 0.0, 1.0);
+    let mut cube = cube();
+    cube.values_mut::<Vec4>(Domain::Corner, names::COLOR)
+        .fill(red);
+    for shape in [Shape::Blocks, Shape::Smooth, Shape::Sharp] {
+        let made = apply(&with(shape, 0.5), &cube);
+        let paint = made.paint().unwrap();
+        for corner in 0..made.count(Domain::Corner) as u32 {
+            let color = paint.at(corner, made.corner_vertex(corner));
+            assert!(color.distance(red) < 1e-4, "{shape:?} {color}");
+        }
     }
 }

@@ -76,8 +76,9 @@ pub fn split(mesh: &EditMesh, parts: &[u32]) -> Vec<EditMesh> {
             .for_each(|it| found.entry(part_of(it)).or_default().faces.push(index));
     }
     let mut places = vec![0; parts.len()];
+    let first = MeshBuilder::new(mesh);
     let pieces = found.into_values().map(|part| {
-        let mut builder = MeshBuilder::new(mesh);
+        let mut builder = first.another();
         for vertex in part.vertices {
             places[vertex as usize] = builder.copy_vertex(vertex);
         }

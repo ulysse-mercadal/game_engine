@@ -49,8 +49,8 @@ impl Surface {
     ///
     /// # Errors
     ///
-    /// If the mesh has no surface, if one of its edges has faces that do not go on from each other, or if the squares would be
-    /// too small.
+    /// If the mesh has no surface, if one of its edges has faces that do not go on from each other, or if there would be too
+    /// many squares.
     pub fn parts(mesh: &EditMesh, settings: &QuadSettings) -> Result<Vec<Self>, QuadError> {
         let shape = bare(mesh)?;
         let area = area_of(&shape).0;
@@ -65,8 +65,14 @@ impl Surface {
             || shape.clone(),
             |angle| with_sharp_edges(&shape, mesh, angle),
         );
-        let all = split(&shape, &parts(&shape)).into_iter();
-        let all = all.map(|part| Self::new(part, area / count, settings.mirror));
+        let square = area / count;
+        let all = split(&shape, &parts(&shape));
+        let counts = all.iter().filter_map(|part| Some(size_of(part, square)?.0));
+        if counts.sum::<f32>() * TRIANGLES > MOST_TRIANGLES as f32 {
+            return Err(QuadError::new("there are too many faces"));
+        }
+        let all = all.into_iter();
+        let all = all.map(|part| Self::new(part, square, settings.mirror));
         all.filter_map(Result::transpose).collect()
     }
 
@@ -82,12 +88,9 @@ impl Surface {
     ///
     /// If one of its edges has more than two faces once they are cut.
     fn new(mut shape: EditMesh, square: f32, mirror: [bool; 3]) -> Result<Option<Self>, QuadError> {
-        let (area, openness) = area_of(&shape);
-        if area <= 0.0 {
+        let Some((count, size)) = size_of(&shape, square) else {
             return Ok(None);
-        }
-        let count = (area / square).max(FEWEST + (1.0 - FEWEST) * openness);
-        let size = (area / count).sqrt();
+        };
         if let Some(is_sharp) = shape.values::<bool>(Domain::Edge, names::SHARP) {
             let sharp = shape.edges().iter().zip(is_sharp);
             let sharp = sharp.filter(|(_, is_sharp)| **is_sharp);
@@ -245,6 +248,21 @@ fn area_of(mesh: &EditMesh) -> (f32, f32) {
         (sum + normal, total + normal.length())
     });
     (total / 2.0, sum.length() / total)
+}
+
+/// How many faces the net of a part has, and the side of a square. `None` if the part has no area.
+///
+/// # Arguments
+///
+/// * `part` - The part.
+/// * `square` - The area of a square, if the part is not too small for it.
+fn size_of(part: &EditMesh, square: f32) -> Option<(f32, f32)> {
+    let (area, openness) = area_of(part);
+    if area <= 0.0 {
+        return None;
+    }
+    let count = (area / square).max(FEWEST + (1.0 - FEWEST) * openness);
+    Some((count, (area / count).sqrt()))
 }
 
 /// A vertex of the surface.

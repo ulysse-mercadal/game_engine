@@ -1,10 +1,10 @@
 use edit_mesh_types::{
-    Domain, EditMesh, EditMeshError, MeshBuilder, Mix, NearPoints, ReplaceMesh, StoredMesh,
+    Domain, EditMesh, EditMeshError, MeshBuilder, Mix, NearPoints, Relief, ReplaceMesh, StoredMesh,
     Topology, Values, Weight, Weights, names, newell_normal, triangulate,
 };
 use engine_api::ecs::World;
 use engine_api::{Assets, Command};
-use glam::{Vec2, Vec3, Vec4};
+use glam::{Affine3A, Vec2, Vec3, Vec4};
 use scene_types::{Mesh, Vertex, color_of};
 
 fn cube() -> EditMesh {
@@ -431,4 +431,89 @@ fn the_colors_of_triangles_are_kept() {
     };
     assert_eq!(sorted(&drawn), sorted(&painted));
     assert!(cube().paint().is_none());
+}
+
+#[test]
+fn a_dense_ball_is_smooth() {
+    for count in [32, 256] {
+        let ball = EditMesh::from_triangles(&Mesh::sphere(1.0, count));
+        let smooth = ball.values::<bool>(Domain::Face, names::SMOOTH);
+        assert!(
+            smooth.is_some_and(|smooth| !smooth.contains(&false)),
+            "{count}"
+        );
+        assert!(ball.values::<bool>(Domain::Edge, names::SHARP).is_none());
+    }
+    let flat = cube().values::<bool>(Domain::Face, names::SMOOTH).is_none();
+    assert!(flat);
+}
+
+/// Where the second mesh goes when two are joined.
+fn aside() -> Affine3A {
+    Affine3A::from_translation(Vec3::X * 3.0)
+}
+
+const RED: Vec4 = Vec4::new(1.0, 0.0, 0.0, 1.0);
+const GREEN: Vec4 = Vec4::new(0.0, 1.0, 0.0, 1.0);
+
+/// A cube with a single color.
+///
+/// # Arguments
+///
+/// * `domain` - What has the color.
+/// * `color` - The color.
+fn colored(domain: Domain, color: Vec4) -> EditMesh {
+    let mut cube = cube();
+    cube.values_mut::<Vec4>(domain, names::COLOR).fill(color);
+    cube
+}
+
+#[test]
+fn colors_of_corners_and_of_vertices_are_joined() {
+    let red = colored(Domain::Corner, RED);
+    let green = colored(Domain::Vertex, GREEN);
+    let count = red.count(Domain::Corner) as u32;
+    for (first, second, colors) in [(&red, &green, [RED, GREEN]), (&green, &red, [GREEN, RED])] {
+        let joined = first.joined(second, aside());
+        let paint = joined.paint().unwrap();
+        for corner in 0..joined.count(Domain::Corner) as u32 {
+            let color = paint.at(corner, joined.corner_vertex(corner));
+            assert_eq!(color, colors[(corner / count) as usize], "{corner}");
+        }
+    }
+}
+
+/// The mask of the first mesh goes from 0 to 1 along the first side of each square.
+#[test]
+fn what_is_painted_stays_when_the_other_mesh_has_more_levels() {
+    let [mut few, mut many] = [cube(), cube()];
+    let corners = few.count(Domain::Corner);
+    let mut relief = Relief::flat(corners, 1);
+    let mask = [0.0f32, 1.0, 0.0, 1.0].repeat(corners);
+    relief.paint(Domain::Vertex, names::MASK, Some(mask));
+    let groups: Vec<_> = (1..=corners as i32).collect();
+    relief.paint(Domain::Face, names::GROUP, Some(groups.clone()));
+    few.set_relief(Some(relief)).unwrap();
+    many.set_relief(Some(Relief::flat(corners, 2))).unwrap();
+    let painted = [0.0f32, 0.5, 1.0].repeat(3 * corners);
+    let nothing = vec![0.0f32; 9 * corners];
+    let cells: Vec<_> = groups.iter().flat_map(|group| [*group; 4]).collect();
+    for is_first in [true, false] {
+        let (joined, wanted) = match is_first {
+            true => (
+                few.joined(&many, aside()),
+                [&painted[..], &nothing].concat(),
+            ),
+            false => (
+                many.joined(&few, aside()),
+                [&nothing[..], &painted].concat(),
+            ),
+        };
+        let relief = joined.relief().unwrap();
+        let mask = relief.painted::<f32>(Domain::Vertex, names::MASK);
+        assert_eq!(mask, Some(&wanted[..]));
+        let groups = relief.painted::<i32>(Domain::Face, names::GROUP).unwrap();
+        let start = if is_first { 0 } else { 4 * corners };
+        assert_eq!(groups[start..start + 4 * corners], cells);
+    }
 }

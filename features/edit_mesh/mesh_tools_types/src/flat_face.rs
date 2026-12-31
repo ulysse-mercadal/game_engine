@@ -1,4 +1,4 @@
-use edit_mesh_types::newell_normal;
+use edit_mesh_types::{newell_normal, triangulate};
 use glam::{Vec2, Vec3};
 
 /// A face as it is seen from its front.
@@ -89,7 +89,7 @@ impl FlatFace {
     }
 
     /// How much each corner counts at a point inside of the face, so that values that change evenly
-    /// over the face are right there.
+    /// over the face are right there. None of them is below zero.
     ///
     /// # Arguments
     ///
@@ -104,9 +104,39 @@ impl FlatFace {
         let halves: Vec<_> = (0..count).map(half).collect();
         let weights = (0..count).map(|index| {
             let sum = halves[(index + count - 1) % count] + halves[index];
-            (sum / away(index).length()).clamp(0.0, 1e6)
+            (sum / away(index).length()).min(1e6)
         });
-        weights.collect()
+        let weights: Vec<_> = weights.collect();
+        if weights.iter().all(|weight| *weight >= 0.0) {
+            return weights;
+        }
+        self.weights_in_triangle(point)
+            .unwrap_or_else(|| weights.into_iter().map(|weight| weight.max(0.0)).collect())
+    }
+
+    /// How much each corner counts at a point, for the values to change evenly over the triangle that has the point. Only
+    /// the corners of this triangle count. `None` if the face has no area.
+    ///
+    /// # Arguments
+    ///
+    /// * `point` - Where it is seen. Outside of the face, the closest triangle counts.
+    fn weights_in_triangle(&self, point: Vec2) -> Option<Vec<f32>> {
+        let points: Vec<_> = self.points.iter().map(|it| it.extend(0.0)).collect();
+        let triangles = triangulate(&points).into_iter();
+        let shares = triangles.filter_map(|corners| {
+            let [a, b, c] = corners.map(|corner| self.points[corner]);
+            let area = side(a, b, c);
+            let shares = [side(b, c, point), side(c, a, point), side(a, b, point)];
+            (area != 0.0).then(|| (corners, shares.map(|share| share / area)))
+        });
+        let lowest = |shares: &[f32; 3]| shares.iter().copied().fold(f32::INFINITY, f32::min);
+        let best = shares.max_by(|(_, one), (_, other)| lowest(one).total_cmp(&lowest(other)));
+        let (corners, shares) = best?;
+        let mut weights = vec![0.0; self.points.len()];
+        for (corner, share) in corners.into_iter().zip(shares) {
+            weights[corner] = share.max(0.0);
+        }
+        Some(weights)
     }
 
     /// The ends of each side.
