@@ -7,7 +7,7 @@ use network_types::{
     NetworkStatus, Peer, Transport, TransportEvent, Transports, WantedPlayer,
 };
 use scene_types::{DrawnMeshes, MeshInstance, Transform};
-use std::net::TcpListener;
+use std::net::{TcpListener, UdpSocket};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -466,20 +466,29 @@ fn a_new_script_can_choose_another_transport() {
 }
 
 /// A party that plays over UDP, and another program that listens over TCP at the address of
-/// the server. The system chooses the port over TCP, because Windows keeps many ports for
-/// itself there, even if they are free over UDP. The other way around happens too: the ports
+/// the server. Windows keeps many ports for itself, not the same ones over both, and often
+/// hundreds in a row. So the system chooses the port over TCP, then over UDP, in turn. The ports
 /// that do not work stay taken, for the system to give another one.
 fn party_and_listener() -> (Party, TcpListener) {
     let mut taken = Vec::new();
-    for _ in 0..100 {
-        let listener = TcpListener::bind(ANY_PORT).unwrap();
+    for attempt in 0..100 {
+        let chosen = (attempt % 2 == 1).then(|| UdpSocket::bind(ANY_PORT).unwrap());
+        let wanted = chosen
+            .as_ref()
+            .map(|it| it.local_addr().unwrap().to_string());
+        let listener = TcpListener::bind(wanted.as_deref().unwrap_or(ANY_PORT));
+        let Ok(listener) = listener else {
+            taken.push((chosen, None));
+            continue;
+        };
+        drop(chosen);
         let address = listener.local_addr().unwrap().to_string();
         let mut party = Party::at(&address, EXAMPLE);
         if status(&party.games[0]).state == LinkState::Listening {
             party.join();
             return (party, listener);
         }
-        taken.push(listener);
+        taken.push((None, Some(listener)));
     }
     panic!("no port is free over both");
 }
