@@ -142,6 +142,9 @@ impl ViewTool for ModelingTool {
         let edited = state.edited(ctx.world, ctx.selection.main());
         analysis::follow(ui, ctx, edited.as_ref());
         show_as_edited(ctx, edited.map(|edited| edited.path));
+        if let Some(drag) = &state.drag {
+            drag.show(ctx);
+        }
         ctx.session.insert(state);
         is_taken
     }
@@ -160,17 +163,16 @@ fn shield(ui: &Ui) {
     });
 }
 
-/// Tells the engine which mesh is edited, to not draw what the user hid.
+/// Tells the engine which mesh is edited, to not draw what the user hid. It is forgotten once the tool is not
+/// used anymore, such as in another workspace or during a game.
 ///
 /// # Arguments
 ///
 /// * `ctx` - What the tool can read and change.
 /// * `path` - The file of the mesh. `None` if the user changes none.
 fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
-    let new = MeshInEdit(path);
-    let known = ctx.world.resource::<MeshInEdit>();
-    if known.is_some_and(|known| *known != new) {
-        ctx.commands.preview(new);
+    if path.is_some() && ctx.world.resource::<MeshInEdit>().is_some() {
+        ctx.commands.hold(MeshInEdit(path));
     }
 }
 
@@ -283,7 +285,7 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     let again = again.filter(|drag| is_pressed(ui, drag.again()));
     let again = again.and_then(|drag| first_possible(ctx, drag.next()));
     if let Some((drag, choice)) = again.and_then(|choice| Some((state.drag.take()?, choice))) {
-        let edited = drag.give_up(ctx);
+        let edited = drag.give_up();
         start(ui, ctx, state, &edited, choice);
     } else if let Some(drag) = state.drag.take() {
         let (motion, label) = (drag.motion(), drag.label());

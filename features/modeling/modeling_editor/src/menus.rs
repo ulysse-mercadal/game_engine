@@ -100,7 +100,7 @@ impl Line {
     }
 
     /// The menu that has it. `None` for one that only has a shortcut.
-    fn menu(&self) -> Option<&'static OperationMenu> {
+    pub fn menu(&self) -> Option<&'static OperationMenu> {
         match self {
             Self::Operation(choice) => choice.entry.menu,
             Self::Action(action) => action.menu,
@@ -274,7 +274,7 @@ fn items(ui: &mut Ui, lines: &[Line], mut items: Vec<(i32, Item)>) -> Option<Lin
 ///
 /// * `ui` - The menu.
 /// * `line` - The line.
-pub fn line_entry<'a>(ui: &Ui, line: &Line) -> Entry<'a> {
+fn line_entry<'a>(ui: &Ui, line: &Line) -> Entry<'a> {
     let entry = Entry::new(tr(line.label())).shortcut(keys::name(ui, line.shortcuts()));
     match line.icon() {
         Some(icon) => entry.icon(icon),

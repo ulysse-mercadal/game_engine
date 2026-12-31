@@ -3,7 +3,7 @@
 use crate::add_mesh::Adding;
 use crate::held_tool::{Tool, take};
 use crate::keys::{self, is_pressed};
-use crate::menus::{Line, line_entry};
+use crate::menus::Line;
 use editor_api::egui::{Id, Key, KeyboardShortcut, Modifiers, Popup, Shape, Ui};
 use editor_api::ui_kit::{Entry, Theme, search, size, tr, window_in_center};
 use engine_api::ecs::{Entity, Resource};
@@ -26,8 +26,11 @@ struct Search {
 
 /// Something that the user can find.
 enum Found {
-    /// A line of a menu.
-    Line(Line),
+    /// A line of a menu, with this menu if another one has a line with the same name.
+    Line {
+        line: Line,
+        menu: Option<&'static str>,
+    },
     /// A mesh to add.
     Shape(Line),
     Tool(Tool),
@@ -84,7 +87,7 @@ pub fn show_search(
     });
     ctx.session.insert(state);
     match chosen? {
-        Found::Line(line) => return Some(line),
+        Found::Line { line, .. } => return Some(line),
         Found::Shape(line) => {
             let request = adding.add(line);
             request.into_iter().for_each(|it| ctx.commands.request(it));
@@ -108,17 +111,40 @@ pub fn show_search(
 /// * `shapes` - The meshes to add.
 /// * `tools` - The tools.
 fn everything(lines: &[Line], shapes: Vec<Line>, tools: Vec<Tool>) -> Vec<Found> {
-    let mut all: Vec<_> = lines.iter().cloned().map(Found::Line).collect();
-    all.extend(shapes.into_iter().map(Found::Shape));
-    all.extend(tools.into_iter().map(Found::Tool));
-    let mut labels: Vec<&str> = Vec::new();
-    all.retain(|found| {
-        let label = tr(found.label());
-        let is_new = !labels.contains(&label);
-        labels.push(label);
-        is_new
+    let is_done = |tool: &Tool| {
+        let mut labels = lines.iter().map(|line| tr(line.label()));
+        labels.any(|label| label == tr(tool.look.label))
+    };
+    let tools = tools.into_iter().filter(|tool| !is_done(tool));
+    let lines = lines_to_find(lines).into_iter();
+    let all = lines.chain(shapes.into_iter().map(Found::Shape));
+    all.chain(tools.map(Found::Tool)).collect()
+}
+
+/// The lines of the menus. One that is in no menu is only there for its keys: it is left out if another line has its
+/// name.
+///
+/// # Arguments
+///
+/// * `lines` - The lines.
+fn lines_to_find(lines: &[Line]) -> Vec<Found> {
+    let has_same_name = |a: &Line, b: &Line| tr(a.label()) == tr(b.label());
+    let is_kept = |(index, line): &(usize, &Line)| {
+        let mut others = lines.iter().enumerate();
+        let is_better = |it: &Line, place: usize| it.menu().is_some() || place < *index;
+        line.menu().is_some()
+            || !others.any(|(place, it)| has_same_name(it, line) && is_better(it, place))
+    };
+    let kept = lines.iter().enumerate().filter(is_kept);
+    let kept: Vec<_> = kept.map(|(_, line)| line).collect();
+    let found = kept.iter().map(|line| {
+        let same = kept.iter().filter(|it| has_same_name(it, line)).count();
+        Found::Line {
+            line: (*line).clone(),
+            menu: line.menu().filter(|_| same > 1).map(|menu| menu.label),
+        }
     });
-    all
+    found.collect()
 }
 
 impl Search {
@@ -160,7 +186,8 @@ impl Search {
         let mut chosen = accepts.then_some(self.line);
         for (index, found) in found.iter().enumerate() {
             let below = ui.painter().add(Shape::Noop);
-            let entry = found.entry(ui).show(ui);
+            let name = found.name();
+            let entry = found.entry(ui, &name).show(ui);
             if index == self.line {
                 let radius = size::MENU_ENTRY / 2.0;
                 let mark = Shape::rect_filled(entry.rect, radius, Theme::of(ui).hover);
@@ -183,8 +210,19 @@ impl Found {
     /// What the user reads, in English.
     fn label(&self) -> &'static str {
         match self {
-            Self::Line(line) | Self::Shape(line) => line.label(),
+            Self::Line { line, .. } | Self::Shape(line) => line.label(),
             Self::Tool(tool) => tool.look.label,
+        }
+    }
+
+    /// What is written in the list, in the language of the user.
+    fn name(&self) -> String {
+        let label = tr(self.label());
+        match self {
+            Self::Line {
+                menu: Some(menu), ..
+            } => format!("{label} ({})", tr(menu)),
+            _ => label.to_owned(),
         }
     }
 
@@ -193,14 +231,16 @@ impl Found {
     /// # Arguments
     ///
     /// * `ui` - The list.
-    fn entry<'a>(&self, ui: &Ui) -> Entry<'a> {
-        match self {
-            Self::Line(line) | Self::Shape(line) => line_entry(ui, line),
-            Self::Tool(tool) => {
-                let keys = keys::name(ui, &tool.look.shortcuts);
-                let entry = Entry::new(tr(tool.look.label)).shortcut(keys);
-                entry.icon(tool.look.icon)
-            }
+    /// * `name` - Its [name](Self::name).
+    fn entry<'a>(&self, ui: &Ui, name: &'a str) -> Entry<'a> {
+        let (shortcuts, icon) = match self {
+            Self::Line { line, .. } | Self::Shape(line) => (line.shortcuts(), line.icon()),
+            Self::Tool(tool) => (&tool.look.shortcuts[..], Some(tool.look.icon)),
+        };
+        let entry = Entry::new(name).shortcut(keys::name(ui, shortcuts));
+        match icon {
+            Some(icon) => entry.icon(icon),
+            None => entry,
         }
     }
 }

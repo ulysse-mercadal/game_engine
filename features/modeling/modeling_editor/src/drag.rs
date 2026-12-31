@@ -228,7 +228,7 @@ impl Drag {
                 let has_handles = self.choice.entry.handle.is_some();
                 let is_click = has_handles && self.motion.is_click() && !is_stopped(ui);
                 let pressed = self.motion.start();
-                let before = self.give_up(ctx);
+                let before = self.give_up();
                 match is_click {
                     true => Followed::Clicked(before, pressed),
                     false => Followed::Ended,
@@ -306,7 +306,7 @@ impl Drag {
             world: ctx.world,
             projection: ctx.projection,
             sees_through,
-            pointer: self.motion.pointer(),
+            pointer: self.motion.pointer_in_view(),
         };
         targets.stop(gesture, &magnet, sight)
     }
@@ -353,7 +353,7 @@ impl Drag {
             Some(_) => {
                 self.update(ctx, self.motion.still_gesture(ctx.projection), is_new);
             }
-            None => self.show(ctx, self.edited.mesh.clone()),
+            None => self.shown = self.edited.mesh.clone(),
         }
         end
     }
@@ -382,34 +382,24 @@ impl Drag {
             Ok(result) => {
                 self.error = None;
                 if let Some(result) = result {
-                    self.show(ctx, result);
+                    self.shown = result;
                 }
             }
             Err(error) => self.error = Some(error),
         }
     }
 
-    /// Shows a mesh in place of the one of the file, for now.
+    /// Shows the result in place of the mesh of the file, until the next frame. The editor takes it back by
+    /// itself once the operation ends, and before anything else uses the mesh.
     ///
     /// # Arguments
     ///
     /// * `ctx` - What the tool can read and change.
-    /// * `mesh` - The mesh.
-    fn show(&mut self, ctx: &mut ToolContext, mesh: Arc<EditMesh>) {
-        if !Arc::ptr_eq(&mesh, &self.shown) {
+    pub fn show(&self, ctx: &mut ToolContext) {
+        if !Arc::ptr_eq(&self.shown, &self.edited.mesh) {
             ctx.commands
-                .preview(replace(&self.edited.path, mesh.clone()));
-            self.shown = mesh;
+                .hold(replace(&self.edited.path, self.shown.clone()));
         }
-    }
-
-    /// Shows the mesh as it was before the operation.
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx` - What the tool can read and change.
-    fn take_back(&mut self, ctx: &mut ToolContext) {
-        self.show(ctx, self.edited.mesh.clone());
     }
 
     /// Does what the user sees, from the mesh as it was.
@@ -417,16 +407,14 @@ impl Drag {
     /// # Arguments
     ///
     /// * `ctx` - Where the user works.
-    fn accept(mut self, ctx: &mut ToolContext) {
-        let result = self.shown.clone();
-        self.take_back(ctx);
+    fn accept(self, ctx: &mut ToolContext) {
         let kept = ctx.session.get_or_default::<KeptSettings>();
         kept.keep(&self.settings, &self.choice.look.kept);
         ctx.session.insert(ReadyOperation {
             action: self.action(),
             mesh: self.edited.mesh.clone(),
             base: self.edited.mesh.clone(),
-            result: Ok(result),
+            result: Ok(self.shown.clone()),
         });
         self.act(ctx);
     }
@@ -483,9 +471,8 @@ impl Drag {
         if self.makes_copy() {
             self.update(ctx, self.motion.no_gesture(ctx.projection), false);
         }
-        match self.makes_copy() && self.error.is_none() {
-            true => self.accept(ctx),
-            false => self.take_back(ctx),
+        if self.makes_copy() && self.error.is_none() {
+            self.accept(ctx);
         }
     }
 
@@ -502,13 +489,8 @@ impl Drag {
         (&self.edited.mesh, self.choice.entry.again)
     }
 
-    /// Puts the mesh back as it was, and returns it.
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx` - What the tool can read and change.
-    pub fn give_up(mut self, ctx: &mut ToolContext) -> Edited {
-        self.take_back(ctx);
+    /// Ends without a change. Returns the mesh as it was.
+    pub fn give_up(self) -> Edited {
         self.edited
     }
 

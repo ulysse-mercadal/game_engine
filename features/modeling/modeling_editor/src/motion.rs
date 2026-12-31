@@ -28,6 +28,8 @@ pub struct Motion {
     start: Pos2,
     /// Where the mouse would be if it really went slower with Shift.
     pointer: Pos2,
+    /// How far the mouse jumped to come back from the other side of the view.
+    jumped: Vec2,
     /// How much it turned around the center.
     angle: f32,
     limit: Option<HeldAxis>,
@@ -57,6 +59,7 @@ impl Motion {
             center,
             start: pointer,
             pointer,
+            jumped: Vec2::ZERO,
             angle: 0.0,
             limit: None,
             is_aiming: false,
@@ -137,10 +140,12 @@ impl Motion {
     ///
     /// * `center` - The point that things turn and grow around from now on.
     pub fn restart(&mut self, center: Vec3) {
-        let (scrolled, wrap) = (self.scrolled, self.wrap);
-        *self = Self::new(center, self.pointer);
-        self.scrolled = scrolled;
-        self.wrap = wrap;
+        *self = Self {
+            jumped: self.jumped,
+            scrolled: self.scrolled,
+            wrap: self.wrap,
+            ..Self::new(center, self.pointer)
+        };
     }
 
     /// Reads what happened since the last frame. Returns how the movement ended, if it
@@ -160,7 +165,9 @@ impl Motion {
         is_local: bool,
     ) -> Option<End> {
         let speed = if input.modifiers.shift { PRECISE } else { 1.0 };
-        let moved = self.wrap.without_jump(input.pointer.delta());
+        let seen = input.pointer.delta();
+        let moved = self.wrap.without_jump(seen);
+        self.jumped += seen - moved;
         self.move_by(moved * speed, projection);
         self.has_moved |= input.pointer.is_decidedly_dragging();
         self.write(&input.events);
@@ -440,6 +447,11 @@ impl Motion {
     /// Where the mouse would be if it really went slower while the user holds Shift.
     pub fn pointer(&self) -> Pos2 {
         self.pointer
+    }
+
+    /// The same in the view: it comes back from the other side as the mouse does.
+    pub fn pointer_in_view(&self) -> Pos2 {
+        self.pointer + self.jumped
     }
 
     /// The number, as it is written.

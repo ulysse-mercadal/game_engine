@@ -28,10 +28,8 @@ pub struct NextMotion {
 /// * `ctx` - What the tool can read and change.
 /// * `state` - What the user is doing.
 pub fn read_keys(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
-    if let Some(next) = next_of_objects(ui, state)
-        && let Some(drag) = state.object_drag.take()
-    {
-        drag.give_up(ctx);
+    if let Some(next) = next_of_objects(ui, state) {
+        state.object_drag = None;
         state.next_motion = Some(next);
     }
     if let Some(next) = next_of_mesh(ui, ctx, state)
