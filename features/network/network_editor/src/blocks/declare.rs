@@ -134,7 +134,8 @@ impl Canvas<'_> {
         if text_literal(name).contains('\\') {
             return Some(tr("Everything but \" and \\"));
         }
-        if name != current && self.library.message(name).is_some() {
+        let mut declared = self.script.declared_names().iter();
+        if name != current && declared.any(|it| it == name) {
             return Some(tr("Another message has this name"));
         }
         empty_problem(name)
@@ -264,8 +265,8 @@ impl Canvas<'_> {
     /// * `span` - Where it is in the text.
     fn change_message(&self, old: &Message, new: &Message, span: &Range<usize>) -> Edit {
         let mut parts = vec![(span.clone(), message_text(new))];
-        let declared = self.library.messages.iter();
-        let is_alone = declared.filter(|it| it.name == old.name).count() == 1;
+        let declared = self.script.declared_names().iter();
+        let is_alone = declared.filter(|it| **it == old.name).count() == 1;
         if old.name != new.name && is_alone {
             let uses = self
                 .script

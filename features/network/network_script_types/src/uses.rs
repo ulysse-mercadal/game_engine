@@ -4,6 +4,23 @@ use crate::{Call, ExpressionKind, Script, parse};
 use network_types::Moment;
 use std::ops::Range;
 
+/// The function that declares a message.
+const DECLARE: &str = "message";
+
+/// The names that calls give to messages, one for each declaration.
+///
+/// # Arguments
+///
+/// * `calls` - All those of a script.
+pub fn declared(calls: &[Call]) -> Vec<String> {
+    let declarations = calls.iter().filter(|call| call.function == DECLARE);
+    let names = declarations.filter_map(|call| match &call.arguments.first()?.kind {
+        ExpressionKind::Text(name) => Some(name.clone()),
+        _ => None,
+    });
+    names.collect()
+}
+
 impl Script {
     /// Where the script names a message, apart from its declaration. What blocks show as code
     /// counts too.

@@ -68,7 +68,7 @@ struct DrawnView {
     loaded: Option<Loaded>,
     /// Why the pipeline could not be loaded.
     refused: Vec<GraphError>,
-    /// When the pipeline was last refused.
+    /// When the pipeline was last refused, if the scene may be why.
     refused_at: Option<Instant>,
     /// The time left before a refused pipeline is tried again. `None` if it just was.
     next_try: Option<Duration>,
@@ -493,8 +493,8 @@ impl DrawnView {
     }
 
     /// Loads the pipelines when they change, and each time a plugin that draws is
-    /// reloaded or files change. If they were refused, another size may be fine, and so may be
-    /// the scene later, so they are tried again from time to time.
+    /// reloaded or files change. If they were refused, another size may be fine. If it was for
+    /// the scene, it may be fine later, so they are tried again from time to time.
     ///
     /// # Arguments
     ///
@@ -529,10 +529,14 @@ impl DrawnView {
             return;
         }
         self.next_try = None;
-        let result = stack(&new.pipelines)
-            .and_then(|pipeline| self.renderer.load(pipeline, world, shaders, size));
+        let mut can_scene_fix = false;
+        let result = stack(&new.pipelines).and_then(|pipeline| {
+            let result = self.renderer.load(pipeline, world, shaders, size);
+            can_scene_fix = self.renderer.is_refused_for_scene();
+            result
+        });
         self.refused = result.err().unwrap_or_default();
-        self.refused_at = (!self.refused.is_empty()).then(Instant::now);
+        self.refused_at = can_scene_fix.then(Instant::now);
         self.loaded = Some(new);
     }
 
@@ -689,6 +693,7 @@ mod tests {
         CreateContext, ExtractContext, Extractor, Format, NodeDesc, NodeKind, Output, OutputPort,
         PassContext, PrepareContext, RenderError, RenderNode, Size, TextureDesc, TextureWrite,
     };
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     use std::thread;
 
     /// What the world must have to be drawn.
@@ -752,6 +757,20 @@ mod tests {
         fn record(&self, _: &mut PassContext) {}
     }
 
+    /// A kind whose nodes can never be created. It counts the tries.
+    struct Broken(Arc<AtomicU32>);
+
+    impl NodeKind for Broken {
+        fn id(&self) -> &str {
+            "broken"
+        }
+
+        fn create(&self, _: &CreateContext) -> Result<Box<dyn RenderNode>, RenderError> {
+            self.0.fetch_add(1, Relaxed);
+            Err(RenderError::new("its shader is wrong"))
+        }
+    }
+
     /// The graphics card as egui wants it.
     fn render_state() -> RenderState {
         let Gpu {
@@ -790,5 +809,26 @@ mod tests {
         world.insert_resource(Sun);
         thread::sleep(RETRY_PERIOD);
         assert_eq!(load(&world), "");
+    }
+
+    #[test]
+    fn a_pipeline_that_no_scene_can_fix_is_not_tried_again() {
+        let tries = Arc::new(AtomicU32::new(0));
+        let mut extensions = Extensions::default();
+        extensions.provide::<RenderNodes>("broken", Box::new(Broken(tries.clone())));
+        let mut world = World::default();
+        world.insert_resource(extensions);
+        let pipeline =
+            r#"{ "version": 1, "nodes": { "a": { "kind": "broken" } }, "output": "a.color" }"#;
+        let pipeline = Arc::new(Pipeline::from_text(pipeline).unwrap());
+        let shaders = ShaderFolder::new("nothing");
+        let mut drawn = DrawnView::of(&render_state());
+        for _ in 0..2 {
+            drawn.load(vec![pipeline.clone()], &world, None, &shaders, [2; 2]);
+            let error = join(&drawn.refused);
+            assert!(error.contains("its shader is wrong"), "{error}");
+            thread::sleep(RETRY_PERIOD);
+        }
+        assert_eq!(tries.load(Relaxed), 1);
     }
 }

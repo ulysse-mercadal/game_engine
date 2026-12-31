@@ -367,6 +367,26 @@ fn painted_weights_stay_for_the_next_time() {
     assert_ne!(fixture.stored().weights(), &painted);
 }
 
+/// The weights that stayed say nothing about it.
+#[test]
+fn a_bone_added_while_the_mesh_is_detached_pulls_it() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    fixture.run(DetachFromBones(fixture.post)).unwrap();
+    let end = Bone {
+        name: "end".to_owned(),
+    };
+    let end = (end, Transform::at(Vec3::Y), ChildOf(fixture.high));
+    fixture.engine.world_mut().spawn(end).unwrap();
+    fixture.update();
+    fixture.attach();
+    let mesh = fixture.stored();
+    let weights = mesh.weights();
+    assert_eq!(weights.groups(), ["low", "high", "end"]);
+    let mut vertices = 0..mesh.positions().len() as u32;
+    assert!(vertices.any(|vertex| weights.value(vertex, 2) > 0.0));
+}
+
 #[test]
 fn an_object_that_shares_its_mesh_gets_its_own() {
     let mut fixture = Fixture::new();

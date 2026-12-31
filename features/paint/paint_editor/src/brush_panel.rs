@@ -343,10 +343,7 @@ fn color_fields(ui: &mut Ui, settings: &mut PaintSettings) {
     };
     match Property::new(label).show(ui, |ui| pair.show(ui)).0 {
         Some(PairChange::Color(index, edited)) => settings.colors[index] = edited.value,
-        Some(PairChange::Swap(written)) => {
-            settings.colors[0] = written.unwrap_or(settings.colors[0]);
-            settings.colors.reverse();
-        }
+        Some(PairChange::Swap(colors)) => settings.colors = colors,
         None => {}
     }
 }

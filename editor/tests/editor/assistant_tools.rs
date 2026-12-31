@@ -7,6 +7,7 @@ use crate::window::*;
 use animation_types::{Curve, Curves, Playback, Playhead};
 use edit_mesh_types::{Domain, EditableMesh, StoredMesh, names};
 use editor_api::egui::accesskit::Role;
+use editor_api::egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
@@ -474,6 +475,46 @@ fn an_animation_that_an_ai_plays_stops_when_nobody_sees_it() {
     let stopped = playhead(&session);
     session.window.run_steps(5);
     assert_eq!(playhead(&session), stopped);
+}
+
+/// Leaving the workspace stopped it, so there is something to start.
+#[test]
+fn an_ai_starts_an_animation_that_the_user_left_while_it_played() {
+    let mut session = Session::new();
+    animate_lamp(&mut session, &[1.0, 100.0]);
+    open_workspace(&mut session.window, "Animation");
+    press(&mut session.window, Modifiers::NONE, Key::Space);
+    open_workspace(&mut session.window, "Scène");
+    session.window.run_steps(3);
+    run(
+        &mut session,
+        json!([{ "action": "animation.play", "settings": {} }]),
+    );
+    session.window.run_steps(5);
+    let playhead = |session: &Session| {
+        let world = session.window.state().world();
+        world.resource::<Playhead>().and_then(|playhead| playhead.0)
+    };
+    let first = playhead(&session);
+    session.window.run_steps(5);
+    assert!(playhead(&session) > first, "it stays at {first:?}");
+}
+
+/// Nothing is drawn between the two.
+#[test]
+fn an_ai_that_plays_an_animation_twice_at_once_stops_it() {
+    let mut session = Session::new();
+    animate_lamp(&mut session, &[1.0, 100.0]);
+    let play = json!({ "action": "animation.play", "settings": {} });
+    run(&mut session, json!([play, play]));
+    session.window.run_steps(3);
+    let playhead = |session: &Session| {
+        let world = session.window.state().world();
+        world.resource::<Playhead>().and_then(|playhead| playhead.0)
+    };
+    let first = playhead(&session);
+    session.window.run_steps(5);
+    assert_eq!(playhead(&session), first);
 }
 
 #[test]

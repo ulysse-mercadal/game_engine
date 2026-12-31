@@ -1,11 +1,13 @@
 //! Files that another program changes while the editor is open.
 
+use crate::assistant::Session;
 use crate::materials::{material_of, select_crate};
 use crate::scenes::Copy;
 use crate::window::*;
 use editor_api::egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
+use serde_json::json;
 use std::path::Path;
 
 /// Goes to another window, does something there, then comes back.
@@ -177,4 +179,21 @@ fn writing_the_name_of_a_scene_that_another_program_changed_warns() {
     assert!(copy.read("start.scene").contains("Moon"));
     find(window.state().world(), "Moon");
     no_message(&window);
+}
+
+/// It has to say that the other version can be lost.
+#[test]
+fn an_ai_does_not_replace_what_another_program_wrote() {
+    let copy = Copy::new();
+    let window = changed_twice(&copy);
+    let scene = copy.0.path().join("scenes/start.scene");
+    let has = |name: &str| std::fs::read_to_string(&scene).unwrap().contains(name);
+    let mut session = Session::of(copy, window);
+    let why = session.refused("save_scene", json!({}));
+    assert!(why.contains("another program"), "{why}");
+    let open = json!({ "path": "scenes/start.scene", "unsaved": "save" });
+    session.refused("open_scene", open);
+    assert!(has("Star"), "it is lost");
+    session.get("save_scene", json!({ "replace": true }));
+    assert!(has("Moon"));
 }

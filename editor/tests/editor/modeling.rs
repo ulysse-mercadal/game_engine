@@ -5,23 +5,24 @@ use crate::choose;
 use crate::scenes::Copy;
 use crate::window::*;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Topology};
-use editor_api::WorldView;
 use editor_api::egui::accesskit::{Role, Toggled};
 use editor_api::egui::util::IdTypeMap;
 use editor_api::egui::{
     Event, Id, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, TouchPhase,
     Vec2, ViewportCommand, pos2, vec2,
 };
+use editor_api::{EditorPlugin, EditorRegistrar, WorldView};
 use egui_kittest::Node;
 use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{ChildOf, Entity};
-use engine_api::{Assets, Command, Task, Tasks};
+use engine_api::{Assets, Command, Manifest, Task, Tasks};
 use glam::{Mat3, Quat, Vec3};
 use image::Rgba;
 use measure_tool_editor::Rulers;
 use mesh_tools_types::{Selection, active};
 use modeling_editor_types::{
-    Cursor, HeldTool, KeptSettings, LastOperation, ModifierLook, ModifierLooks,
+    AddMesh, Cursor, HeldTool, KeptSettings, LastOperation, MenuAction, MenuActions, ModifierLook,
+    ModifierLooks, WorkOn, menus,
 };
 use modeling_types::{
     MeshInEdit, ModifiedMeshes, ReadyFile, ReadyKey, Recipe, StackedModifier, describe,
@@ -29,7 +30,7 @@ use modeling_types::{
 };
 use notes_types::Notes;
 use scene_editor_types::{ToolSettings, ViewMarks};
-use scene_types::{GlobalTransform, Hidden, MeshInstance, Name, Transform};
+use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Mesh, MeshInstance, Name, Transform};
 use serde_json::json;
 use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
@@ -501,20 +502,23 @@ fn the_selection_goes_on_from_the_last_element() {
     no_message(&window);
 }
 
-/// Most keyboards write a plus with Shift.
-#[test]
-fn the_plus_of_a_keyboard_goes_to_the_next_element() {
+/// Selects two faces that touch each other, then goes to the next one and back with Alt.
+///
+/// # Arguments
+///
+/// * `key` - What the system says of the key that writes a plus.
+/// * `modifiers` - What is held with it.
+fn go_to_the_next_with(key: Key, modifiers: Modifiers) {
     let mut window = edit_cube();
     press(&mut window, Modifiers::NONE, Key::Num3);
     click_at(&mut window, CORNER + vec2(-60.0, 40.0));
     click_with(&mut window, CORNER - vec2(0.0, 30.0), Modifiers::COMMAND);
     wait(&mut window);
     assert_eq!(selected(&mut window, Domain::Face), 2);
-    let modifiers = Modifiers::ALT | Modifiers::SHIFT;
     for pressed in [true, false] {
         window.event_modifiers(
             Event::Key {
-                key: Key::Plus,
+                key,
                 physical_key: Some(Key::Equals),
                 pressed,
                 repeat: false,
@@ -529,6 +533,19 @@ fn the_plus_of_a_keyboard_goes_to_the_next_element() {
     press(&mut window, Modifiers::ALT, Key::Minus);
     assert_eq!(selected(&mut window, Domain::Face), 2);
     no_message(&window);
+}
+
+/// Most keyboards write a plus with Shift.
+#[test]
+fn the_plus_of_a_keyboard_goes_to_the_next_element() {
+    go_to_the_next_with(Key::Plus, Modifiers::ALT | Modifiers::SHIFT);
+}
+
+/// On macOS, Option writes another sign, so only the place of the key is known.
+#[test]
+fn the_plus_that_option_replaces_goes_to_the_next_element() {
+    go_to_the_next_with(Key::Equals, Modifiers::ALT | Modifiers::SHIFT);
+    go_to_the_next_with(Key::Equals, Modifiers::ALT);
 }
 
 #[test]
@@ -3719,6 +3736,108 @@ fn everything_with_the_same_name_is_found() {
         places,
         ["Position (Appliquer)", "Position (Remettre à zéro)"]
     );
+}
+
+/// How many corners of triangles are drawn for the selected object.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn drawn_corners(window: &mut Window) -> usize {
+    let object = main_object(window);
+    let world = window.state().world();
+    let assets = world.resource::<Assets>().unwrap();
+    let drawn = world.get::<DrawnMeshes>(object).unwrap();
+    let meshes = drawn.0.iter().map(|it| &it.mesh);
+    let corners = meshes.map(|mesh| assets.get::<Mesh>(mesh).unwrap().indices().len());
+    corners.sum()
+}
+
+/// An undo changes the scene before the tool says again which mesh is edited.
+#[test]
+fn hidden_faces_do_not_come_back_with_an_undo() {
+    const WITHOUT_FRONT: usize = 30;
+    let mut window = select_front();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::H);
+    wait(&mut window);
+    press(&mut window, Modifiers::NONE, Key::A);
+    wait(&mut window);
+    assert_eq!(selected(&mut window, Domain::Face), 5);
+    assert_eq!(drawn_corners(&mut window), WITHOUT_FRONT);
+    let events = &mut window.input_mut().events;
+    events.push(Event::ModifiersChanged(Modifiers::COMMAND));
+    events.push(Event::Key {
+        key: Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    });
+    let frames = (0..5).map(|_| {
+        window.run_steps(1);
+        window.state().world().resource::<Tasks>().unwrap().wait();
+        drawn_corners(&mut window)
+    });
+    let frames: Vec<_> = frames.collect();
+    assert_eq!(selected(&mut window, Domain::Face), 0, "it is undone");
+    assert_eq!(frames, [WITHOUT_FRONT; 5]);
+    no_message(&window);
+}
+
+/// The game has all the faces from its first frame.
+#[test]
+fn a_game_starts_with_the_hidden_faces() {
+    const LONGEST: usize = 10;
+    let mut window = select_front();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::H);
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), 30);
+    let is_in_edit = |window: &Window| {
+        let edited = window.state().world().resource::<MeshInEdit>();
+        edited.unwrap().0.is_some()
+    };
+    window.get_by_role_and_label(Role::Button, "Lancer").click();
+    let mut steps = 0..LONGEST;
+    while is_in_edit(&window) && steps.next().is_some() {
+        window.run_steps(1);
+    }
+    assert!(!is_in_edit(&window));
+    assert_eq!(drawn_corners(&mut window), 36);
+    no_message(&window);
+}
+
+/// What a plugin adds to the menu of the shapes is a shape and a line of the menus at once.
+#[test]
+fn what_a_plugin_adds_to_the_shapes_is_found_once() {
+    let mut window = open_modeling();
+    let editor = window.state_mut();
+    editor.install(Vec::new(), vec![Box::new(Trees)]).unwrap();
+    window.run_steps(2);
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::F3);
+    type_text(&mut window, "tree");
+    window.run_steps(2);
+    let entries = window.get_all_by_role(Role::Button);
+    let names = entries.filter_map(|entry| entry.accesskit_node().label());
+    let names: Vec<_> = names.filter(|label| label.starts_with("Tree")).collect();
+    assert_eq!(names, ["Tree"]);
+    no_message(&window);
+}
+
+/// Adds a line to the menu of the shapes, for objects only.
+struct Trees;
+
+impl EditorPlugin for Trees {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("test.trees", "1.0.0").depends_on("modeling_view")
+    }
+
+    fn register(&self, registrar: &mut EditorRegistrar) {
+        let line = MenuAction::new("Tree", &menus::ADD, AddMesh::default());
+        registrar.provide::<MenuActions>(Box::new(line.only_on(WorkOn::Objects)));
+    }
 }
 
 /// What is hidden to edit a mesh is only hidden there.

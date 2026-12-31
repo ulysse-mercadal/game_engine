@@ -7,6 +7,7 @@ use crate::menus::Line;
 use editor_api::egui::{Id, Key, KeyboardShortcut, Modifiers, Popup, Shape, Ui};
 use editor_api::ui_kit::{Entry, Theme, search, size, tr, window_in_center};
 use engine_api::ecs::{Entity, Resource};
+use modeling_editor_types::menus::ADD;
 use modeling_editor_types::{HeldTool, WorkOn};
 use scene_editor_types::ToolContext;
 
@@ -103,7 +104,8 @@ pub fn show_search(
     None
 }
 
-/// Everything that can be found, without the tools that a line of a menu already does.
+/// Everything that can be found, without the tools that a line of a menu already does. The lines of the menu [`ADD`]
+/// are those of the shapes.
 ///
 /// # Arguments
 ///
@@ -116,7 +118,9 @@ fn everything(lines: &[Line], shapes: Vec<Line>, tools: Vec<Tool>) -> Vec<Found>
         labels.any(|label| label == tr(tool.look.label))
     };
     let tools = tools.into_iter().filter(|tool| !is_done(tool));
+    let is_shape = |it: &Found| matches!(it, Found::Line { line, .. } if line.is_in(&ADD));
     let lines = lines_to_find(lines).into_iter();
+    let lines = lines.filter(|it| !is_shape(it));
     let all = lines.chain(shapes.into_iter().map(Found::Shape));
     all.chain(tools.map(Found::Tool)).collect()
 }

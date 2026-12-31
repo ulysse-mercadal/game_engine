@@ -2,8 +2,8 @@
 
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use editor_api::ui_kit::{Icon, tool_toggle, tr};
-use editor_api::{ActionContext, ToolbarPart, Workspace, is_shortcut_pressed};
-use engine_api::{Extension, Extensions, ResourceMap};
+use editor_api::{ActionContext, PanelContext, ToolbarPart, Workspace, is_shortcut_pressed};
+use engine_api::{Batch, Extension, Extensions, ResourceMap};
 use scene_editor_types::{SELECT, ToolSettings, ToolView, ViewTool, ViewTools};
 
 /// A tool of a plugin.
@@ -130,4 +130,25 @@ pub fn current<'a>(
     let own = tools.find(|tool| tool.call(is_own) == Some(true));
     let mut tools = extensions.get::<ViewTools>();
     own.or_else(|| tools.find(|tool| tool.call(is_chosen) == Some(true)))
+}
+
+/// Takes back what the tools that the user does not hold still show.
+///
+/// # Arguments
+///
+/// * `current` - The one that the user holds. `None` to select.
+/// * `ctx` - What the view can read and change.
+pub fn leave_others(current: Option<&Item>, ctx: &mut PanelContext) {
+    let current = current.and_then(|tool| tool.call(|tool| tool.id()));
+    let tools = ctx.extensions.get::<ViewTools>();
+    let left = tools.filter_map(|tool| {
+        tool.call(|tool| match Some(tool.id()) == current {
+            true => Vec::new(),
+            false => tool.leave(ctx.world),
+        })
+    });
+    let left: Vec<_> = left.flatten().collect();
+    if !left.is_empty() {
+        ctx.commands.preview(Batch(left));
+    }
 }

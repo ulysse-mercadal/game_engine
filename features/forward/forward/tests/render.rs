@@ -8,7 +8,9 @@ use light_render_types::MAX_LIGHTS;
 use light_types::{ACTIVE_LIGHTS, DirectionalLight, LightMask, PointLight};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::wgpu::{DownlevelFlags, Features};
-use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
+use render_api::{
+    FrameStats, Lens, PassTime, Pipeline, RenderError, ShaderSource, Value, Viewpoint,
+};
 use scene_render_types::{Compression, Detail, Occlusion};
 use scene_types::{
     Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, IMAGE_MEMORY, Image, Layer, Material,
@@ -182,6 +184,43 @@ fn load_pipeline(renderer: &mut Renderer, engine: &Engine) {
     loaded.expect("the pipeline works");
 }
 
+/// A shader that fills the image.
+struct WhiteShader;
+
+impl ShaderSource for WhiteShader {
+    fn read(&self, _: &str) -> Result<String, RenderError> {
+        Ok("@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }".to_owned())
+    }
+}
+
+/// Draws an image with a pipeline that reads nothing of the scene, then loads the default one
+/// again.
+///
+/// # Arguments
+///
+/// * `studio` - What draws.
+fn leave_the_scene(studio: &mut Studio) {
+    let pipeline = r#"{
+        "version": 1,
+        "nodes": {
+            "white": {
+                "kind": "shader.fullscreen",
+                "settings": {
+                    "shader": "white",
+                    "outputs": { "color": { "format": "rgba8unorm-srgb" } }
+                }
+            }
+        },
+        "output": "white.color"
+    }"#;
+    let pipeline = Pipeline::from_text(pipeline).expect("the pipeline is valid");
+    let world = studio.engine.world();
+    let loaded = studio.renderer.load(pipeline, world, &WhiteShader, SIZE);
+    loaded.expect("the pipeline works");
+    assert_eq!(studio.center(), [255; 3]);
+    load_pipeline(&mut studio.renderer, &studio.engine);
+}
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -290,6 +329,18 @@ fn small_objects_are_lighter_and_look_the_same() {
         place.unwrap().scale = Vec3::splat(15.0);
         studio.render();
         assert!(studio.renderer.stats().triangles() > light);
+    });
+}
+
+#[test]
+fn small_objects_are_lighter_again_after_a_pipeline_without_meshes() {
+    with_every_api(|studio| {
+        studio.material("white", matte(Vec3::ONE));
+        studio.camera(Vec3::Z * 15.0);
+        studio.object("ball", "white", Transform::default());
+        let light = triangles(studio);
+        leave_the_scene(studio);
+        assert_eq!(triangles(studio), light);
     });
 }
 
@@ -1268,6 +1319,16 @@ fn another_pipeline_does_not_compress_the_images_again() {
             let tasks = studio.engine.world().resource::<Tasks>();
             assert!(tasks.unwrap().is_idle());
         }
+    });
+}
+
+#[test]
+fn images_are_compressed_again_after_a_pipeline_without_meshes() {
+    with_every_api(|studio| {
+        show_picture(studio);
+        let compressed = image_memory(studio);
+        leave_the_scene(studio);
+        assert_eq!(image_memory(studio), compressed);
     });
 }
 

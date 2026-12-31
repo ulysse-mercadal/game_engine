@@ -9,6 +9,7 @@ use crate::edit_mode::{self, click, edit, first_possible, start};
 use crate::handle::start_asked;
 use crate::held_tool::{Tool, use_tools};
 use crate::hint::{show_motion, show_target};
+use crate::in_edit;
 use crate::keys::{self, is_pressed};
 use crate::magnet::stops;
 use crate::mesh_actions::SetMode;
@@ -27,11 +28,11 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::Icon;
 use editor_api::{Commands, WorldView};
-use engine_api::ResourceMap;
 use engine_api::ecs::Entity;
+use engine_api::{Command, ResourceMap};
 use modeling_editor_types::menus::ADD;
 use modeling_editor_types::{MODELING, StartMotion, ToolStep, WorkOn};
-use modeling_types::{EditedMesh, MeshInEdit};
+use modeling_types::EditedMesh;
 use scene_editor_types::{ToolContext, ToolKey, ToolSettings, ToolView, ViewTool};
 use scene_render_types::Highlight;
 
@@ -141,12 +142,19 @@ impl ViewTool for ModelingTool {
         }
         let edited = state.edited(ctx.world, ctx.selection.main());
         analysis::follow(ui, ctx, edited.as_ref());
-        show_as_edited(ctx, edited.map(|edited| edited.path));
+        let path = edited.map(|edited| edited.path);
+        if let Some(change) = in_edit::change(ctx.world, path) {
+            ctx.commands.preview(change);
+        }
         if let Some(drag) = &state.drag {
             drag.show(ctx);
         }
         ctx.session.insert(state);
         is_taken
+    }
+
+    fn leave(&self, world: WorldView) -> Vec<Box<dyn Command>> {
+        in_edit::take_back(world)
     }
 }
 
@@ -161,19 +169,6 @@ fn shield(ui: &Ui) {
     area.fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.allocate_rect(window, Sense::click_and_drag());
     });
-}
-
-/// Tells the engine which mesh is edited, to not draw what the user hid. It is forgotten once the tool is not
-/// used anymore, such as in another workspace or during a game.
-///
-/// # Arguments
-///
-/// * `ctx` - What the tool can read and change.
-/// * `path` - The file of the mesh. `None` if the user changes none.
-fn show_as_edited(ctx: &mut ToolContext, path: Option<String>) {
-    if path.is_some() && ctx.world.resource::<MeshInEdit>().is_some() {
-        ctx.commands.hold(MeshInEdit(path));
-    }
 }
 
 /// Does what the user asks for in this frame. Returns whether the mouse is for the

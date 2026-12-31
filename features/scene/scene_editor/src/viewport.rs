@@ -85,6 +85,7 @@ impl Panel for SceneView {
         let response = ui.allocate_response(space, Sense::click_and_drag());
         let tool = tools::current(ctx.extensions, ctx.session, ctx.workspace);
         let tool = tool.as_ref();
+        tools::leave_others(tool, ctx);
         let is_played = ctx.game == GameState::Running && response.has_focus();
         let is_busy = tool.and_then(|tool| tool.call(|tool| tool.is_busy(ctx.session)));
         let is_held = is_busy == Some(true) && ctx.game == GameState::Stopped;

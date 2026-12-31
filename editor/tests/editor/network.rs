@@ -654,6 +654,36 @@ fn a_message_never_takes_the_name_of_another_one() {
     refuses_name("a");
 }
 
+/// Declares a message that blocks show as code, since a comment is inside.
+///
+/// # Arguments
+///
+/// * `name` - The name of the message.
+fn message_as_code(name: &str) -> String {
+    format!("message(\"{name}\", {{ fields = {{\n    {{ \"x\", \"f32\" }}, -- position\n}} }})\n")
+}
+
+#[test]
+fn a_message_never_takes_the_name_of_one_that_is_shown_as_code() {
+    let copy = Copy::new();
+    let message = "message(\"a\", { fields = {} })\n";
+    let event = "on_join(function(player)\n    send(\"a\", {})\n    send(\"b\", {})\nend)\n";
+    let text = format!("{message}{}{event}", message_as_code("b"));
+    let mut window = open_script(&copy, &text);
+    write_over(&mut window, "a", "b");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    assert_eq!(script(&copy, SCRIPT), text);
+}
+
+#[test]
+fn a_new_message_never_has_the_name_of_one_that_is_shown_as_code() {
+    let copy = Copy::new();
+    let mut window = open_script(&copy, &message_as_code("message_1"));
+    click(&mut window, "message");
+    let changed = script(&copy, SCRIPT);
+    assert!(changed.contains("message(\"message_2\""), "{changed}");
+}
+
 /// Blocks would show the message as code.
 #[test]
 fn a_message_has_no_quote_or_backslash_in_its_name() {
@@ -673,6 +703,20 @@ fn a_message_declared_twice_changes_its_name_alone() {
     let changed = script(&copy, SCRIPT);
     assert!(changed.contains("message(\"b\""), "{changed}");
     assert!(changed.ends_with(&format!("{message}{event}")), "{changed}");
+}
+
+#[test]
+fn a_message_also_declared_in_code_changes_its_name_alone() {
+    let copy = Copy::new();
+    let message = "message(\"a\", { fields = {} })\n";
+    let event = "on_join(function(player)\n    send(\"a\", {})\nend)\n";
+    let rest = format!("{}{event}", message_as_code("a"));
+    let mut window = open_script(&copy, &format!("{message}{rest}"));
+    write_over(&mut window, "a", "b");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let changed = script(&copy, SCRIPT);
+    assert!(changed.contains("message(\"b\""), "{changed}");
+    assert!(changed.ends_with(&rest), "{changed}");
 }
 
 #[test]
