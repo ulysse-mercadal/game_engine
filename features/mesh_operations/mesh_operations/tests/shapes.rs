@@ -1,6 +1,6 @@
 //! Operations that add vertices, edges or faces, or remove them.
 
-use edit_mesh_types::{Domain, EditMesh, names, newell_normal};
+use edit_mesh_types::{Domain, EditMesh, Topology, names, newell_normal};
 use glam::{Mat3, Vec2, Vec3, Vec3Swizzles};
 use mesh_operations::*;
 use mesh_testing::{assert_ball, assert_closed, counts, cube, grid, volume};
@@ -306,6 +306,45 @@ fn edges_and_vertices_are_extruded() {
     assert_eq!(selected(&line), [1, 0, 0]);
 }
 
+/// Checks that the faces on both sides of each edge turn the same way.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn assert_even(mesh: &EditMesh) {
+    let topology = Topology::new(mesh);
+    for edge in 0..mesh.count(Domain::Edge) as u32 {
+        if let [one, other] = topology.edge_corners(edge) {
+            let [one, other] = [one, other].map(|corner| mesh.corner_vertex(*corner));
+            assert_ne!(one, other, "the faces of the edge {edge} turn apart");
+        }
+    }
+}
+
+#[test]
+fn the_faces_behind_a_wire_all_turn_the_same_way() {
+    let circle = AddCircle::default().apply(&EditMesh::default()).unwrap();
+    let crossed = [[0, 2], [1, 2], [1, 3]];
+    let places = (0..4).map(|x| Vec3::X * x as f32).collect();
+    let line = EditMesh::new(places, &[], &crossed).unwrap();
+    for (wire, faces) in [(circle, 32), (line, 3)] {
+        let wire = select_all(wire);
+        let pulled = Extrude {
+            offset: Vec3::Y,
+            ..Extrude::default()
+        };
+        let pulled = pulled.apply(&wire).unwrap();
+        assert_eq!(pulled.count(Domain::Face), faces);
+        assert_even(&pulled);
+        let spin = Spin {
+            center: Vec3::Z * 5.0,
+            axis: Vec3::X,
+            ..Spin::default()
+        };
+        assert_even(&spin.apply(&wire).unwrap());
+    }
+}
+
 #[test]
 fn faces_are_extruded_and_inset_alone() {
     let mesh = select_all(cube());
@@ -603,6 +642,23 @@ fn what_is_selected_is_dissolved() {
     assert!(dissolve(&ring, Elements::Faces).is_err());
 }
 
+/// No edge is left to go around the new face.
+#[test]
+fn a_closed_surface_is_not_dissolved() {
+    for what in [Elements::Vertices, Elements::Edges, Elements::Faces] {
+        let dissolve = Dissolve {
+            what,
+            ..Dissolve::default()
+        };
+        let nothing = dissolve.apply(&select_all(cube()));
+        assert!(
+            nothing.is_err(),
+            "{what:?} {:?}",
+            nothing.map(|it| counts(&it))
+        );
+    }
+}
+
 #[test]
 fn a_dissolved_vertex_leaves_its_line() {
     let positions = (0..4).map(|x| Vec3::X * x as f32).collect();
@@ -659,6 +715,69 @@ fn two_holes_are_bridged() {
     let tunnel = Bridge::default().apply(&select_faces(two, &faces)).unwrap();
     assert_ball(&tunnel);
     close(volume(&tunnel), 4.0 * 7.0);
+}
+
+/// Two squares one above the other, which look up or down. The numbers of the first one come first.
+///
+/// # Arguments
+///
+/// * `squares` - How high each one is, and whether it looks up.
+fn squares_above(squares: [(f32, bool); 2]) -> EditMesh {
+    let sheet = grid(1);
+    let places = squares.map(|(height, _)| {
+        let places = sheet.positions().iter();
+        places
+            .map(|place| *place + Vec3::Y * height)
+            .collect::<Vec<_>>()
+    });
+    let faces = [0, 1].map(|index| {
+        let vertices = sheet.face(0).vertices();
+        let mut face: Vec<_> = vertices.map(|it| it + index as u32 * 4).collect();
+        if !squares[index].1 {
+            face.reverse();
+        }
+        face
+    });
+    EditMesh::new(places.concat(), &faces, &[]).unwrap()
+}
+
+/// Nothing is around the squares to tell where the sides of the tunnel look.
+#[test]
+fn faces_without_neighbors_are_bridged() {
+    let axis = Vec3::new(0.5, 0.0, 0.5);
+    let both = [
+        [(0.0, true), (2.0, true)],
+        [(2.0, true), (0.0, true)],
+        [(0.0, false), (2.0, false)],
+        [(0.0, true), (2.0, false)],
+        [(2.0, false), (0.0, true)],
+    ];
+    for squares in both {
+        let tunnel = Bridge::default().apply(&select_all(squares_above(squares)));
+        let tunnel = tunnel.unwrap();
+        assert_eq!(counts(&tunnel), [8, 12, 4], "{squares:?}");
+        for face in 0..4 {
+            let out = (tunnel.face_center(face) - axis).with_y(0.0);
+            let normal = tunnel.face_normal(face);
+            assert!(normal.dot(out) > 0.4, "{squares:?} {normal} {out}");
+        }
+    }
+    let disk = AddCircle {
+        is_filled: true,
+        ..AddCircle::default()
+    };
+    let disk = disk.apply(&EditMesh::default()).unwrap();
+    let alone = Bridge::default().apply(&select_all(disk));
+    assert!(alone.is_err());
+}
+
+/// The middle vertices of both sheets were only there for the faces that leave.
+#[test]
+fn what_is_inside_of_bridged_faces_leaves() {
+    let low = select_all(grid(2));
+    let two = Duplicate { offset: Vec3::Y }.apply(&low).unwrap();
+    let tunnel = Bridge::default().apply(&select_all(two)).unwrap();
+    assert_eq!(counts(&tunnel), [16, 24, 8]);
 }
 
 /// Two sheets side by side, with the line of the first one that is next to the other.

@@ -282,6 +282,44 @@ fn space_plays_and_the_length_is_saved_in_the_scene() {
     no_message(&window);
 }
 
+/// The user reads whole frames while it plays. The mouse is over the keys, or over the view.
+#[test]
+fn keys_that_are_added_while_it_plays_are_on_whole_frames() {
+    for is_over_keys in [true, false] {
+        let (mut window, lamp) = open_animation();
+        go_to(&mut window, 1.0);
+        let over = match is_over_keys {
+            true => ruler(&window).center(),
+            false => ruler(&window).center_top() - vec2(0.0, 200.0),
+        };
+        window.hover_at(over);
+        press(&mut window, Modifiers::NONE, Key::Space);
+        for _ in 0..3 {
+            press(&mut window, Modifiers::NONE, Key::I);
+        }
+        let keys = frames(&window, lamp, "translation", 0);
+        assert!(!keys.is_empty());
+        assert!(keys.iter().all(|frame| frame.fract() == 0.0), "{keys:?}");
+        no_message(&window);
+    }
+}
+
+/// The object is recorded where it is at the frame that the user reads.
+#[test]
+fn keys_that_are_recorded_while_it_plays_are_on_whole_frames() {
+    let (mut window, lamp) = animated();
+    go_to(&mut window, 20.0);
+    click(&mut window, "Enregistrer les changements en clés");
+    window.hover_at(ruler(&window).center());
+    press(&mut window, Modifiers::NONE, Key::Space);
+    for size in ["2", "3", "4"] {
+        write_number(&mut window, "Échelle X", size);
+    }
+    let keys = frames(&window, lamp, "scale", 0);
+    assert!(keys.len() > 2, "{keys:?}");
+    assert!(keys.iter().all(|frame| frame.fract() == 0.0), "{keys:?}");
+}
+
 /// The first line called "X" is for the position. Every key is in view, so they can all be
 /// moved up.
 #[test]

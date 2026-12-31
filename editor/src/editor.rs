@@ -663,6 +663,9 @@ impl Editor {
             if views.is_waiting() {
                 ctx.request_repaint();
             }
+            if let Some(left) = views.next_try() {
+                ctx.request_repaint_after(left);
+            }
         }
     }
 }

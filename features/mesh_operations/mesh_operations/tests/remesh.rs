@@ -1,5 +1,6 @@
-use edit_mesh_types::{Domain, EditMesh, names};
-use glam::{Vec3, vec3};
+use edit_mesh_types::{Domain, EditMesh, Relief, names};
+use glam::{Vec3, Vec4, vec3};
+use mesh_levels_types::{Levels, base_of, with_level_count};
 use mesh_operations::{RemeshQuads, RemeshVoxels};
 use mesh_testing::{assert_closed, ball, cube, grid, volume};
 use mesh_tools_types::{Selection, keep_faces};
@@ -316,4 +317,33 @@ fn quads_keep_what_is_hidden() {
 fn quads_say_why_they_cannot_be_made() {
     let made = RemeshQuads::default().apply(&EditMesh::default());
     assert_eq!(made.unwrap_err().to_string(), "the mesh has no surface");
+}
+
+/// The mask, the groups and the colors are painted on the details, and the new mesh has as many levels.
+#[test]
+fn what_is_painted_on_details_follows() {
+    let flat = with_level_count(&cube(), 1);
+    let levels = Levels::new(&flat, 1);
+    let mut fine = levels.raised(&flat, 1);
+    fine.values_mut::<f32>(Domain::Vertex, names::MASK)
+        .fill(1.0);
+    fine.values_mut::<i32>(Domain::Face, names::GROUP).fill(4);
+    fine.values_mut::<Vec4>(Domain::Vertex, names::COLOR)
+        .fill(Vec4::ONE);
+    let painted = levels.sculpted(&flat, 1, &fine);
+    let quads = RemeshQuads {
+        count: 100,
+        ..RemeshQuads::default()
+    };
+    let made = [with(0.25).apply(&painted), quads.apply(&painted)];
+    for made in made.map(Result::unwrap) {
+        assert_eq!(made.relief().map(Relief::level_count), Some(1));
+        let base = base_of(&made);
+        let mask = base.values::<f32>(Domain::Vertex, names::MASK).unwrap();
+        assert!(mask.iter().all(|mask| *mask > 0.999), "{:?}", mask[0]);
+        let groups = base.values::<i32>(Domain::Face, names::GROUP).unwrap();
+        assert!(groups.iter().all(|group| *group == 4));
+        let colors = base.values::<Vec4>(Domain::Vertex, names::COLOR).unwrap();
+        assert!(colors.iter().all(|it| it.distance(Vec4::ONE) < 1e-3));
+    }
 }

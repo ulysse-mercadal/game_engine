@@ -97,3 +97,24 @@ fn a_scene_saved_here_is_not_read_again() {
     undo(&mut window);
     find(window.state().world(), "Lamp");
 }
+
+/// The one of the editor is then the only one left.
+#[test]
+fn the_open_scene_removed_by_another_program_can_be_saved() {
+    let copy = Copy::new();
+    let scene = copy.0.path().join("scenes/start.scene");
+    let mut window = copy.open();
+    leave(&mut window, |_| std::fs::remove_file(&scene).unwrap());
+    find(window.state().world(), "Lamp");
+    let messages: Vec<_> = window.state().messages().iter().collect();
+    assert_eq!(messages.len(), 1);
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert!(scene.exists(), "it is not saved");
+    assert!(copy.read("start.scene").contains("Lamp"));
+
+    click(&mut window, "Lancer");
+    leave(&mut window, |_| std::fs::remove_file(&scene).unwrap());
+    click(&mut window, "Arrêter");
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert!(scene.exists(), "it is not saved after a game");
+}

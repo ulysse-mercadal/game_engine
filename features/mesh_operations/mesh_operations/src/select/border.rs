@@ -66,12 +66,68 @@ impl Operation for SelectHoles {
     }
 }
 
+/// The edges of some lines, without those that lead nowhere: one end of such an edge has no other edge, or only ones that lead
+/// nowhere too.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `edges` - Whether each edge is in a line.
+fn without_open_ends(mesh: &EditMesh, topology: &Topology, edges: &[bool]) -> Vec<bool> {
+    let mut left = edges.to_vec();
+    let is_left = |edge: &&u32| edges[**edge as usize];
+    let vertices = 0..mesh.count(Domain::Vertex) as u32;
+    let uses = vertices.map(|vertex| topology.vertex_edges(vertex).iter().filter(is_left).count());
+    let mut uses: Vec<_> = uses.collect();
+    let open = (0..).zip(&uses).filter(|(_, uses)| **uses == 1);
+    let mut open: Vec<u32> = open.map(|(vertex, _)| vertex).collect();
+    while let Some(vertex) = open.pop() {
+        let mut edges = topology.vertex_edges(vertex).iter();
+        let Some(edge) = edges.find(|edge| left[**edge as usize]) else {
+            continue;
+        };
+        left[*edge as usize] = false;
+        for end in mesh.edges()[*edge as usize] {
+            uses[end as usize] -= 1;
+            if uses[end as usize] == 1 {
+                open.push(end);
+            }
+        }
+    }
+    left
+}
+
 /// Selects the faces inside of closed lines of selected edges: the smaller side of each one.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
 #[component(id = "mesh.select_inside")]
 pub struct SelectInside {
     /// Selects the larger side instead.
     pub larger: bool,
+}
+
+impl SelectInside {
+    /// Tells which regions have a better one on the other side of a line. The border of the mesh does not
+    /// make them wanted then.
+    ///
+    /// # Arguments
+    ///
+    /// * `borders` - The regions on the sides of each line.
+    /// * `sizes` - How many faces each region has.
+    fn other_sides(&self, borders: &[Vec<u32>], sizes: &[usize]) -> Vec<bool> {
+        let mut is_other = vec![false; sizes.len()];
+        for sides in borders {
+            let sizes_around = sides.iter().map(|region| sizes[*region as usize]);
+            let best = match self.larger {
+                true => sizes_around.max(),
+                false => sizes_around.min(),
+            };
+            for region in sides {
+                is_other[*region as usize] |= Some(sizes[*region as usize]) != best;
+            }
+        }
+        is_other
+    }
 }
 
 impl Operation for SelectInside {
@@ -81,7 +137,7 @@ impl Operation for SelectInside {
         let faces = mesh.count(Domain::Face);
         let edges = 0..mesh.count(Domain::Edge) as u32;
         let open = edges.filter(|edge| !old.edges[*edge as usize]);
-        let links = open.flat_map(|edge| {
+        let links = open.clone().flat_map(|edge| {
             let first = topology.edge_faces(edge).next();
             let others = topology.edge_faces(edge).skip(1);
             others.filter_map(move |other| Some([first?, other]))
@@ -91,23 +147,33 @@ impl Operation for SelectInside {
         for region in &regions {
             sizes[*region as usize] += 1;
         }
+        let mut is_open = vec![false; faces];
+        for edge in open.filter(|edge| topology.edge_corners(*edge).len() == 1) {
+            let face = topology.edge_faces(edge).next();
+            face.into_iter()
+                .for_each(|face| is_open[regions[face as usize] as usize] = true);
+        }
+        let closed = without_open_ends(mesh, &topology, &old.edges);
         let sides = |edge: u32| {
             let faces = topology.edge_faces(edge);
             let mut sides: Vec<_> = faces.map(|face| regions[face as usize]).collect();
             let count = sides.len();
             sides.sort_unstable();
             sides.dedup();
-            (sides.len() == count && count > 0).then_some(sides)
+            let is_line = count > 1 || (count == 1 && closed[edge as usize]);
+            (sides.len() == count && is_line).then_some(sides)
         };
         let mut borders: Vec<_> = old.elements(Domain::Edge).filter_map(sides).collect();
         borders.sort_unstable();
         borders.dedup();
+        let is_other = self.other_sides(&borders, &sizes);
+        borders.retain(|sides| sides.len() > 1 || !is_other[sides[0] as usize]);
         let mut order: Vec<_> = borders.iter().flatten().copied().collect();
         order.sort_unstable();
         order.dedup();
         match self.larger {
-            true => order.sort_by_key(|region| Reverse(sizes[*region as usize])),
-            false => order.sort_by_key(|region| sizes[*region as usize]),
+            true => order.sort_by_key(|it| (Reverse(sizes[*it as usize]), is_open[*it as usize])),
+            false => order.sort_by_key(|it| (sizes[*it as usize], is_open[*it as usize])),
         }
         let mut around: HashMap<u32, Vec<usize>> = HashMap::new();
         for (index, sides) in borders.iter().enumerate() {

@@ -4,7 +4,7 @@ use super::SIDE;
 use super::disk::{Kept, Look, stamp};
 use editor_api::egui::ColorImage;
 use editor_api::{Drawing, Thumbnail};
-use engine_api::ecs::World;
+use engine_api::ecs::{World, catch_panic};
 use image::RgbaImage;
 use image::imageops::{self, FilterType};
 use std::path::PathBuf;
@@ -44,14 +44,15 @@ pub fn find(thumbnail: &dyn Thumbnail, look: Option<&Look>) -> (Origin, Result<F
     (origin, found)
 }
 
-/// Draws a picture, or tells which scene shows it.
+/// Draws a picture, or tells which scene shows it. A panic is a failure like another one, for
+/// what the picture is made from not to be lost.
 ///
 /// # Arguments
 ///
 /// * `thumbnail` - What draws it.
 /// * `kept` - Where to keep it on the disk. `None` to keep nothing.
 fn draw(thumbnail: &dyn Thumbnail, kept: Option<&Kept>) -> Result<Found, String> {
-    match thumbnail.draw()? {
+    match catch_panic(|| thumbnail.draw())?? {
         Drawing::Scene(fill) => Ok(Found::Scene(fill)),
         Drawing::Picture(image) => {
             let image = fit(&image).ok_or("the picture is empty")?;
@@ -190,5 +191,30 @@ mod tests {
         write("light.wgsl", "ab");
         assert_eq!([drawn("one"), drawn("one")], [3, 3]);
         assert_eq!([drawn("two"), drawn("one")], [4, 4]);
+    }
+    struct Broken(PathBuf);
+
+    impl Thumbnail for Broken {
+        fn files(&self) -> Vec<PathBuf> {
+            vec![self.0.clone()]
+        }
+
+        fn draw(&self) -> Result<Drawing, String> {
+            panic!("it is broken")
+        }
+    }
+
+    /// It is then drawn again once its file changes, and not before.
+    #[test]
+    fn a_picture_whose_code_panics_still_has_its_files() {
+        let place = tempfile::tempdir().unwrap();
+        let file = place.path().join("a.png");
+        std::fs::write(&file, "a").unwrap();
+        let (origin, found) = find(&Broken(file.clone()), None);
+        assert!(found.is_err());
+        let files = [file];
+        assert_eq!(origin.files, files);
+        assert!(origin.stamp.is_some());
+        assert_eq!(origin.stamp, stamp(&files));
     }
 }

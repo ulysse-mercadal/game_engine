@@ -172,7 +172,8 @@ impl Artist {
         self.look = look.map(Arc::new);
     }
 
-    /// The files that are shown and that another program changed.
+    /// The files that are shown and that another program changed. A picture that does not know
+    /// what it is made from is not looked at.
     fn find_changed(&mut self) -> Vec<String> {
         if let Some(changed) = self.check.as_ref().and_then(Task::take) {
             self.check = None;
@@ -182,7 +183,9 @@ impl Artist {
         if self.check.is_none() && !self.last_check.is_some_and(is_recent) {
             self.last_check = Some(Instant::now());
             let shown = self.pictures.iter();
-            let shown = shown.filter(|(_, picture)| picture.last_shown == self.frame);
+            let shown = shown.filter(|(_, picture)| {
+                picture.last_shown == self.frame && !picture.origin.files.is_empty()
+            });
             let shown = shown.map(|(path, Picture { origin, .. })| {
                 (path.clone(), origin.files.clone(), origin.stamp.clone())
             });
@@ -312,5 +315,26 @@ fn draw_scene(world: &World, views: Option<&mut Views>, fill: Fill, origin: Orig
     match drawn {
         Some(readback) => Step::Goes(Work::Drawing(readback, origin)),
         None => Step::Ends(origin, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Such as the one of a plugin that panics before it tells its files.
+    #[test]
+    fn a_picture_without_files_is_not_drawn_again() {
+        let mut artist = Artist::default();
+        let picture = Picture {
+            _texture: None,
+            origin: Origin::default(),
+            last_shown: artist.frame,
+        };
+        artist.pictures.insert("a.png".to_owned(), picture);
+        assert!(artist.find_changed().is_empty());
+        artist.tasks.wait();
+        assert!(artist.check.is_some());
+        assert_eq!(artist.find_changed(), Vec::<String>::new());
     }
 }

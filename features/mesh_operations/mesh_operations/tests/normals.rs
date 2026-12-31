@@ -390,3 +390,21 @@ fn shared_directions_stay_shared() {
         assert!(normal.distance(shared) < 1e-5);
     }
 }
+
+/// The last face of the grid uses the vertices with the largest numbers, and there are more of them than corners.
+#[test]
+fn a_face_can_have_vertices_after_many_others() {
+    let last = |mesh: EditMesh| {
+        let count = mesh.count(Domain::Face) as u32;
+        select(mesh, Domain::Face, |face| face + 1 == count)
+    };
+    let others = select(grid(4), Domain::Face, |face| face != 15);
+    let delete = Delete {
+        what: Removed::OnlyFaces,
+    };
+    let one = last(delete.apply(&others).unwrap());
+    assert_eq!(one.count(Domain::Face), 1);
+    assert_eq!(one.count(Domain::Vertex), 25);
+    let changed = NormalsFromFaces::default().apply(&one).unwrap();
+    assert_seen(&changed, &[Vec3::Y; 4]);
+}

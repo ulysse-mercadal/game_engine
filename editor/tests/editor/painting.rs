@@ -261,6 +261,59 @@ fn the_brush_is_resized_with_the_keyboard() {
     assert_eq!(changed(&before, &pixels(&window, object)), 0);
 }
 
+/// What is undone in the end is the creation of the texture.
+#[test]
+fn the_click_that_ends_the_size_does_not_paint_in_the_other_panel() {
+    let copy = Copy::new();
+    let (mut window, object) = open_texture(&copy);
+    let before = pixels(&window, object);
+    let view = below_tab(&window, "Scène") + vec2(80.0, 0.0);
+    let image = below_tab(&window, "Image");
+    for [from, to] in [[view, image], [image, view]] {
+        window.hover_at(from);
+        window.run_steps(2);
+        press(&mut window, Modifiers::NONE, Key::F);
+        window.hover_at(to);
+        window.run_steps(2);
+        click_at(&mut window, to);
+        let painted = changed(&before, &pixels(&window, object));
+        assert_eq!(painted, 0, "from {from} to {to}");
+    }
+    undo(&mut window);
+    window.get_by_role_and_label(Role::Button, "Créer la texture");
+}
+
+/// A level that is taken is not a color, and a color is not a level.
+#[test]
+fn what_is_taken_under_the_mouse_is_only_for_what_is_painted() {
+    let copy = Copy::new();
+    let (mut window, _) = open_texture(&copy);
+    let value = |window: &Window, role: Role, label: &str| {
+        let field = window.get_by_role_and_label(role, label);
+        field.value().unwrap()
+    };
+    let color = value(&window, Role::TextInput, "Couleur");
+    let view = below_tab(&window, "Scène") + vec2(80.0, 0.0);
+    choose_in(&mut window, "À peindre", "Rugosité");
+    click(&mut window, "Créer la texture");
+    let level = value(&window, Role::SpinButton, "Valeur");
+    window.hover_at(view);
+    window.run_steps(2);
+    press(&mut window, Modifiers::SHIFT, Key::X);
+    window.run_steps(2);
+    let taken = value(&window, Role::SpinButton, "Valeur");
+    assert_ne!(taken, level);
+    choose_in(&mut window, "À peindre", "Couleur");
+    assert_eq!(value(&window, Role::TextInput, "Couleur"), color);
+    window.hover_at(view);
+    window.run_steps(2);
+    press(&mut window, Modifiers::SHIFT, Key::X);
+    window.run_steps(2);
+    assert_ne!(value(&window, Role::TextInput, "Couleur"), color);
+    choose_in(&mut window, "À peindre", "Rugosité");
+    assert_eq!(value(&window, Role::SpinButton, "Valeur"), taken);
+}
+
 #[test]
 fn the_other_color_can_be_written_then_swapped() {
     let copy = Copy::new();

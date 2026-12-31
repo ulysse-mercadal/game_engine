@@ -4,7 +4,7 @@ use crate::assistant::{Session, object_with_mesh, run};
 use crate::scenes::Copy;
 use crate::texture_coordinates::{editor_of, mesh, squares};
 use crate::window::*;
-use animation_types::Curves;
+use animation_types::{Curve, Curves, Playback, Playhead};
 use edit_mesh_types::{Domain, EditableMesh, StoredMesh, names};
 use editor_api::egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
@@ -196,6 +196,41 @@ fn a_stroke_that_would_never_end_is_refused() {
     assert!(why.contains("8192"), "{why}");
 }
 
+/// Each mark is cheap, but there would be two millions of them.
+#[test]
+fn a_stroke_with_too_many_marks_is_refused() {
+    let mut session = Session::new();
+    let object = json!(format!("{:?}", object_with_mesh(&session.window)));
+    let texture = json!({ "object": object, "slot": "material.color", "size": 32 });
+    run(
+        &mut session,
+        json!([{ "action": "paint.create_texture", "settings": texture }]),
+    );
+    let thin = json!({ "object": object, "radius": 0.5, "points": [[0, 0], [2e6, 0]] });
+    let why = fails(&mut session, "paint.stroke", thin);
+    assert!(why.contains("trop long"), "{why}");
+}
+
+/// The image has the roughness, then the metal.
+#[test]
+fn a_part_that_the_image_does_not_have_is_not_painted() {
+    let mut session = Session::new();
+    let object = json!(format!("{:?}", object_with_mesh(&session.window)));
+    let slot = "material.roughness_metallic";
+    let texture = json!({ "object": object, "slot": slot, "size": 32 });
+    run(
+        &mut session,
+        json!([{ "action": "paint.create_texture", "settings": texture }]),
+    );
+    let part = |part: usize| json!({ "object": object, "slot": slot, "part": part, "value": 0.5, "points": [[4, 4]] });
+    let why = fails(&mut session, "paint.stroke", part(2));
+    assert!(why.contains("parties"), "{why}");
+    run(
+        &mut session,
+        json!([{ "action": "paint.stroke", "settings": part(1) }]),
+    );
+}
+
 #[test]
 fn keys_go_on_the_objects_that_can_have_them() {
     let mut session = Session::new();
@@ -298,6 +333,220 @@ fn an_ai_changes_keys_and_curves() {
     run(&mut session, all);
     let world = session.window.state().world();
     assert!(world.get::<Curves>(lamp).is_none());
+}
+
+/// Animates the height of the lamp. Returns the lamp and its curve, for other actions.
+///
+/// # Arguments
+///
+/// * `session` - The AI.
+/// * `frames` - Where the keys are.
+fn animate_lamp(session: &mut Session, frames: &[f32]) -> (Entity, Value) {
+    let lamp = find(session.window.state().world(), "Lamp");
+    let height = json!({ "component": "scene.transform", "property": "translation", "channel": 1 });
+    let curve = json!({ "object": format!("{lamp:?}"), "curve": height });
+    add_keys(session, &curve, frames);
+    (lamp, curve)
+}
+
+/// Adds keys to a curve.
+///
+/// # Arguments
+///
+/// * `session` - The AI.
+/// * `curve` - The curve, for an action.
+/// * `frames` - Where the keys go. Each one has its frame as a value.
+fn add_keys(session: &mut Session, curve: &Value, frames: &[f32]) {
+    let keys = frames.iter().map(|it| json!({ "frame": it, "value": it }));
+    let mut curve = curve.clone();
+    curve["keys"] = keys.collect();
+    let settings = json!({ "curves": [curve] });
+    run(
+        session,
+        json!([{ "action": "animation.set_keys", "settings": settings }]),
+    );
+}
+
+/// The first curve of an object. `None` if it is not animated.
+///
+/// # Arguments
+///
+/// * `session` - The AI.
+/// * `object` - The object.
+fn first_curve(session: &Session, object: Entity) -> Option<Curve> {
+    let world = session.window.state().world();
+    Some(world.get::<Curves>(object)?.0[0].clone())
+}
+
+/// Whether the game plays the animation of an object.
+///
+/// # Arguments
+///
+/// * `session` - The AI.
+/// * `object` - The object.
+fn has_playback(session: &Session, object: Entity) -> bool {
+    let world = session.window.state().world();
+    world.get::<Playback>(object).is_some()
+}
+
+#[test]
+fn only_properties_that_exist_get_keys() {
+    let mut session = Session::new();
+    let lamp = find(session.window.state().world(), "Lamp");
+    let wanted = |property: &str, channel: u32| {
+        json!({
+            "object": format!("{lamp:?}"), "component": "scene.transform", "property": property,
+            "channel": channel,
+        })
+    };
+    for wrong in [wanted("position", 0), wanted("translation", 3)] {
+        let settings = json!({ "properties": [wrong] });
+        let why = fails(&mut session, "animation.insert", settings);
+        assert!(why.contains(wrong["property"].as_str().unwrap()), "{why}");
+    }
+    let settings = json!({ "properties": [wanted("position", 0), wanted("translation", 1)] });
+    let done = run(
+        &mut session,
+        json!([{ "action": "animation.insert", "settings": settings }]),
+    );
+    assert!(
+        done.contains("skipped") && done.contains("position"),
+        "{done}"
+    );
+    let unknown = json!({ "component": "scene.transform", "property": "position", "channel": 0 });
+    let keys = json!([{ "frame": 1.0, "value": 0.0 }]);
+    let curve = json!({ "object": format!("{lamp:?}"), "curve": unknown, "keys": keys });
+    let why = fails(
+        &mut session,
+        "animation.set_keys",
+        json!({ "curves": [curve] }),
+    );
+    assert!(why.contains("position"), "{why}");
+}
+
+/// Nothing shows the animation in the workspace that is open at first.
+#[test]
+fn an_ai_plays_an_animation_from_any_workspace() {
+    let playhead = |session: &Session| {
+        let world = session.window.state().world();
+        world.resource::<Playhead>().and_then(|playhead| playhead.0)
+    };
+    let play = |settings| json!([{ "action": "animation.play", "settings": settings }]);
+    let mut session = Session::new();
+    animate_lamp(&mut session, &[1.0, 100.0]);
+    run(&mut session, play(json!({ "frame": 30.0 })));
+    session.window.run_steps(3);
+    assert_eq!(playhead(&session), Some(30.0));
+
+    let mut session = Session::new();
+    animate_lamp(&mut session, &[1.0, 100.0]);
+    run(&mut session, play(json!({ "is_playing": true })));
+    session.window.run_steps(5);
+    let first = playhead(&session).expect("a frame is shown");
+    session.window.run_steps(5);
+    assert!(playhead(&session).unwrap() > first);
+    run(&mut session, play(json!({ "is_playing": false })));
+    session.window.run_steps(2);
+    let stopped = playhead(&session);
+    session.window.run_steps(5);
+    assert_eq!(playhead(&session), stopped);
+}
+
+/// The user leaves the workspace, which stops the animation as before.
+#[test]
+fn an_animation_that_an_ai_plays_stops_when_nobody_sees_it() {
+    let mut session = Session::new();
+    animate_lamp(&mut session, &[1.0, 100.0]);
+    let play = json!({ "is_playing": true });
+    run(
+        &mut session,
+        json!([{ "action": "animation.play", "settings": play }]),
+    );
+    session.window.run_steps(5);
+    open_workspace(&mut session.window, "Scène");
+    session.window.run_steps(3);
+    open_workspace(&mut session.window, "Animation");
+    session.window.run_steps(3);
+    let playhead = |session: &Session| {
+        let world = session.window.state().world();
+        world.resource::<Playhead>().and_then(|playhead| playhead.0)
+    };
+    let stopped = playhead(&session);
+    session.window.run_steps(5);
+    assert_eq!(playhead(&session), stopped);
+}
+
+#[test]
+fn a_modifier_that_does_not_exist_is_not_added() {
+    let mut session = Session::new();
+    let (lamp, curve) = animate_lamp(&mut session, &[1.0, 10.0]);
+    let settings = json!({ "curves": [curve], "kind": "cycle" });
+    let why = fails(&mut session, "animation.add_curve_modifier", settings);
+    assert!(why.contains("cycle"), "{why}");
+    let curve = first_curve(&session, lamp).expect("it is animated");
+    assert!(curve.modifiers.is_empty());
+}
+
+#[test]
+fn a_playback_that_was_removed_does_not_come_back() {
+    let mut session = Session::new();
+    let (lamp, curve) = animate_lamp(&mut session, &[1.0, 10.0]);
+    assert!(has_playback(&session, lamp));
+    let world = session.window.state_mut().world_mut();
+    world.remove::<Playback>(lamp);
+    let settings = json!({ "curves": [curve], "is_muted": true });
+    run(
+        &mut session,
+        json!([{ "action": "animation.change_curves", "settings": settings }]),
+    );
+    assert!(first_curve(&session, lamp).unwrap().is_muted);
+    assert!(!has_playback(&session, lamp));
+}
+
+#[test]
+fn an_object_without_keys_is_not_animated_anymore() {
+    let mut session = Session::new();
+    let (lamp, _) = animate_lamp(&mut session, &[1.0, 10.0]);
+    run(
+        &mut session,
+        json!([{ "action": "animation.delete_keys", "settings": {} }]),
+    );
+    assert_eq!(first_curve(&session, lamp), None);
+    assert!(!has_playback(&session, lamp));
+    undo(&mut session.window);
+    assert_eq!(first_curve(&session, lamp).unwrap().keys.len(), 2);
+    assert!(has_playback(&session, lamp));
+}
+
+/// No panel follows the undo, since none shows the keys.
+#[test]
+fn a_selected_key_that_is_gone_does_not_move() {
+    let mut session = Session::new();
+    let (lamp, curve) = animate_lamp(&mut session, &[1.0, 10.0]);
+    add_keys(&mut session, &curve, &[20.0]);
+    undo(&mut session.window);
+    assert_eq!(first_curve(&session, lamp).unwrap().keys.len(), 2);
+    let settings = json!({ "is_right": true, "offset": [3.0, 1.0] });
+    let why = fails(&mut session, "animation.move_handle", settings);
+    assert!(why.contains("Aucune clé sélectionnée"), "{why}");
+}
+
+#[test]
+fn the_other_keys_stay_selected_when_a_handle_moves() {
+    let mut session = Session::new();
+    let (lamp, mut curve) = animate_lamp(&mut session, &[1.0, 10.0, 20.0]);
+    curve["keys"] = json!([1]);
+    let pull = json!({ "keys": [curve], "is_right": true, "offset": [3.0, 1.0] });
+    run(
+        &mut session,
+        json!([
+            { "action": "animation.move_handle", "settings": pull },
+            { "action": "animation.change_keys", "settings": { "value": 5.0 } },
+        ]),
+    );
+    let curve = first_curve(&session, lamp).expect("it is animated");
+    let values: Vec<_> = curve.keys.iter().map(|key| key.value).collect();
+    assert_eq!(values, [5.0, 5.0, 5.0]);
 }
 
 #[test]

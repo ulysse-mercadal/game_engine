@@ -975,3 +975,39 @@ fn an_ai_models_a_mesh() {
     let world = session.window.state().world();
     assert!(!world.is_alive(tower));
 }
+
+/// The scene has no change that is not saved, so the one that the user opens would replace it
+/// without asking.
+#[test]
+fn a_scene_does_not_change_behind_a_dialog() {
+    let mut session = Session::new();
+    let count = session.window.state().world().entity_count();
+    session.get("use_menu", json!({ "item": "open_scene" }));
+    let create = json!({ "label": "Non", "changes": [{ "do": "create" }] });
+    let why = session.refused("change_scene", create.clone());
+    assert!(why.contains("dialog"), "{why}");
+    assert_eq!(session.window.state().world().entity_count(), count);
+    press(&mut session.window, Modifiers::NONE, Key::Escape);
+    session.get("change_scene", create);
+}
+
+#[test]
+fn an_ai_saves_the_text_being_written_too() {
+    let mut session = Session::new();
+    session.refused("use_menu", json!({ "item": "save_scene" }));
+    click(&mut session.window, "Lamp");
+    write(&mut session.window, "Nom", "Moon");
+    session.get("use_menu", json!({ "item": "save_scene" }));
+    assert!(session.project.read("start.scene").contains("Moon"));
+    no_problem(&session);
+}
+
+/// Checks that the user reads nothing but who is connected.
+///
+/// # Arguments
+///
+/// * `session` - The AI.
+fn no_problem(session: &Session) {
+    let mut messages = session.window.state().messages().iter();
+    assert!(messages.all(|message| message.source == "AI"));
+}

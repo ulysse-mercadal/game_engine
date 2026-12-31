@@ -211,25 +211,32 @@ impl Editor {
         self.is_changed() && self.game.is_none()
     }
 
-    /// Saves the scene where it is, or asks for a name if it has none.
+    /// Saves the scene where it is, or asks for a name if it has none. Refuses while actions are
+    /// being run.
     ///
     /// # Arguments
     ///
     /// * `ctx` - The window.
     /// * `next` - What to do once it is saved. `None` for nothing.
     pub(crate) fn save_scene(&mut self, ctx: &Context, next: Option<Next>) {
+        if !self.can_change() {
+            return;
+        }
         match self.file.path.clone() {
             Some(path) => self.save_scene_to(ctx, path, next),
             None => self.ask_name(next),
         }
     }
 
-    /// Asks the user for the name of the scene.
+    /// Asks the user for the name of the scene. Refuses while actions are being run.
     ///
     /// # Arguments
     ///
     /// * `next` - What to do once it is saved. `None` for nothing.
     pub(crate) fn ask_name(&mut self, next: Option<Next>) {
+        if !self.can_change() {
+            return;
+        }
         let name = self.scene_name().to_owned();
         self.dialog = Some(Dialog::SaveAs {
             name,
@@ -332,7 +339,8 @@ impl Editor {
         }
     }
 
-    /// Reads again what comes from these files, which someone else wrote.
+    /// Reads again what comes from these files, which someone else wrote. If the one of the open
+    /// scene is gone, the scene stays and can be saved.
     ///
     /// # Arguments
     ///
@@ -344,9 +352,29 @@ impl Editor {
         }
         let scene = self.file.path.clone();
         let is_scene = |path: &PathBuf| files.iter().any(|file| Path::new(file) == path);
-        if let Some(scene) = scene.filter(is_scene) {
-            self.leave_scene(ctx, Next::OpenFile(scene));
+        let Some(scene) = scene.filter(is_scene) else {
+            return;
+        };
+        match self.file.folder.join(&scene).exists() {
+            true => self.leave_scene(ctx, Next::OpenFile(scene)),
+            false => self.keep_removed_scene(&scene),
         }
+    }
+
+    /// Lets the user save the open scene again, whose file is gone.
+    ///
+    /// # Arguments
+    ///
+    /// * `path` - The scene, from the folder of the project.
+    fn keep_removed_scene(&mut self, path: &Path) {
+        let game = self.game.as_mut();
+        let history = game.map_or(&mut self.history, |game| &mut game.history);
+        history.mark_unsaved();
+        let text = tr_with(
+            "The file {file} was removed: save the scene to keep it.",
+            &[("file", &project_files::shown(path))],
+        );
+        self.messages.add(Level::Warning, "scene", text);
     }
 
     /// Leaves the scene. The changes are lost if they are not saved.
@@ -367,8 +395,8 @@ impl Editor {
         }
     }
 
-    /// Asks what to do with the changes when the user closes the window. Its button
-    /// closes it without asking otherwise.
+    /// Asks what to do with the changes when the user closes the window, and gives up the
+    /// actions that are being run. Its button closes it without asking otherwise.
     ///
     /// # Arguments
     ///
@@ -383,8 +411,7 @@ impl Editor {
             self.choose_after_text(ctx, Choice::Quit);
         } else if self.is_changed() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.stop_game();
-            self.dialog = Some(Dialog::Unsaved(Next::Quit));
+            self.leave_scene(ctx, Next::Quit);
         }
     }
 }
