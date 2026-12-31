@@ -16,7 +16,7 @@ use import_types::{ImportError, ImportedModel, Importer, Importers, SourceFile};
 
 use names::Names;
 use std::path::Path;
-use validate::check_header;
+use validate::{check_header, check_references};
 
 #[derive(Default)]
 struct GltfPlugin;
@@ -97,6 +97,7 @@ fn parse(file: &[u8]) -> Result<(Document, Option<Vec<u8>>), ImportError> {
         let message = format!("the file needs `{name}`, which is not supported");
         return Err(ImportError::new(message));
     }
+    check_references(document.as_json())?;
     let document = Document::from_json(document.into_json()).map_err(invalid)?;
     Ok((document, blob))
 }
