@@ -66,7 +66,7 @@ struct Held {
     is_stepping: bool,
 }
 
-/// Lets the user draw a part of the view. Returns it once it is done.
+/// Lets the user draw a part of the view. Returns it once it is done. With Alt, the button is for the view.
 ///
 /// # Arguments
 ///
@@ -102,14 +102,16 @@ pub fn follow(
             Move::Press(place, modifiers) => Some((place, modifiers)),
             Move::To(_) | Move::Release(_) => None,
         };
-        if press.is_some_and(|(place, _)| !is_pressed_on(ui, view, place)) {
+        let is_elsewhere =
+            |(place, held): (Pos2, Modifiers)| held.alt || !is_pressed_on(ui, view, place);
+        if press.is_some_and(is_elsewhere) {
             continue;
         }
         if let Some(gesture) = current {
             if gesture.step(step, held) {
                 return current.take().and_then(Gesture::drawn);
             }
-        } else if let Some((place, modifiers)) = press.filter(|(_, held)| !held.alt) {
+        } else if let Some((place, modifiers)) = press {
             *current = Some(Gesture::new(use_of, place, modifiers, frame));
         }
     }

@@ -9,7 +9,7 @@ use engine_api::{Assets, Task, Tasks};
 use glam::{Affine3A, Mat3, Vec2, Vec3};
 use import_types::ColorMap;
 use sculpt_editor_types::SculptBrushKind;
-use sculpt_types::{Laying, Pattern, Reach, SculptCamera, TextureLook, top_for};
+use sculpt_types::{Laying, Mark, Pattern, Reach, SculptCamera, TextureLook, top_for};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -209,6 +209,15 @@ impl Reading {
             _ => Found::Broken,
         }
     }
+}
+
+/// Whether the image of a brush changes what it does. A face is in a group or not, whatever the image is.
+///
+/// # Arguments
+///
+/// * `kind` - The brush.
+pub fn reads_texture(kind: &SculptBrushKind) -> bool {
+    !matches!(kind.mark, Some(Mark::Group))
 }
 
 /// Whether an image can go where a brush goes. A brush that touches the surface once does not go anywhere yet.

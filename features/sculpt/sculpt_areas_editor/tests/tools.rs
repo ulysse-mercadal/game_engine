@@ -176,3 +176,18 @@ fn an_empty_area_says_so() {
         assert_eq!(result, Err("Nothing is in this area"), "{tool}");
     }
 }
+
+#[test]
+fn a_part_of_the_faces_stays_visible() {
+    let mesh = grid(SIZE);
+    let mut state = State::new(&mesh);
+    let corners = [[-1.0, 1.0], [9.0, 1.0], [9.0, -9.0], [-1.0, -9.0]];
+    let all = || Outline::Loop(corners.map(Vec2::from).to_vec());
+    let refused = Err("Nothing would be visible anymore");
+    assert_eq!(done("area_hide", &mesh, all(), &state), refused);
+    state.hidden = left_faces(&mesh).iter().map(|is_in| !is_in).collect();
+    assert_eq!(done("area_hide", &mesh, left(), &state), refused);
+    state.is_opposite = true;
+    let shown = Ok(SculptEdit::Hidden(vec![false; state.hidden.len()]));
+    assert_eq!(done("area_hide", &mesh, all(), &state), shown);
+}

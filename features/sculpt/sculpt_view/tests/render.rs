@@ -1,15 +1,16 @@
 //! Draws the mask and the groups of a cube with every graphics API of the machine.
 
-use edit_mesh_types::{EditableMesh, ReplaceMesh};
+use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh};
 use engine::Engine;
 use engine_api::ecs::Entity;
 use engine_api::{Assets, Command, Tasks};
-use glam::Vec3;
-use mesh_testing::cube;
+use glam::{Quat, Vec3};
+use mesh_testing::{cube, grid};
 use render::{Gpu, Renderer, ShaderFolder};
 use render_api::Pipeline;
 use scene_types::{Camera, DrawnMeshes, Mesh, Transform};
 use sculpt_types::{DrawnValues, ShownGroups, ShownMask};
+use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,6 +34,17 @@ impl Studio {
     ///
     /// * `gpu` - What draws it.
     fn new(gpu: &'static Gpu) -> Self {
+        Self::with(gpu, cube(), Transform::default())
+    }
+
+    /// The same with another mesh.
+    ///
+    /// # Arguments
+    ///
+    /// * `gpu` - What draws it.
+    /// * `mesh` - The mesh.
+    /// * `place` - Where it is.
+    fn with(gpu: &'static Gpu, mesh: EditMesh, place: Transform) -> Self {
         let mut engine = Engine::default();
         let plugins = [
             &scene::ENGINE_PLUGIN,
@@ -46,12 +58,12 @@ impl Studio {
         let world = engine.world_mut();
         let eye = Transform::at(Vec3::Z * 6.0).looking_at(Vec3::ZERO);
         world.spawn((Camera::default(), eye)).unwrap();
-        let replace = Box::new(ReplaceMesh::new("cube", cube()));
+        let replace = Box::new(ReplaceMesh::new("cube", mesh));
         replace.apply(world).unwrap();
         let source = EditableMesh {
             path: "cube".to_owned(),
         };
-        let object = world.spawn((source, Transform::default())).unwrap();
+        let object = world.spawn((source, place)).unwrap();
         let mut pipeline = Pipeline::from_text(BELOW).expect("the pipeline is valid");
         for (name, overlay) in [("groups", GROUPS), ("mask", MASK)] {
             let overlay = Pipeline::from_text(overlay).expect("the overlay is valid");
@@ -60,16 +72,33 @@ impl Studio {
         let mut renderer = Renderer::new(&gpu.adapter, gpu.device.clone(), gpu.queue.clone());
         let loaded = renderer.load(pipeline, engine.world(), &ShaderFolder::new("."), SIZE);
         loaded.expect("the pipeline works");
-        for _ in 0..4 {
-            engine.update(Duration::ZERO);
-            engine.world().resource::<Tasks>().unwrap().wait();
-        }
-        Self {
+        let mut studio = Self {
             gpu,
             engine,
             renderer,
             object,
+        };
+        studio.update();
+        studio
+    }
+
+    /// Lets the engine prepare what is drawn.
+    fn update(&mut self) {
+        for _ in 0..4 {
+            self.engine.update(Duration::ZERO);
+            self.engine.world().resource::<Tasks>().unwrap().wait();
         }
+    }
+
+    /// Puts a cube far behind the object.
+    fn add_wall(&mut self) {
+        let world = self.engine.world_mut();
+        let path = "wall".to_owned();
+        let replace = Box::new(ReplaceMesh::new(&path, cube()));
+        replace.apply(world).unwrap();
+        let place = Transform::at(Vec3::Z * -4.0);
+        world.spawn((EditableMesh { path }, place)).unwrap();
+        self.update();
     }
 
     /// The name of the mesh that is drawn, with the mesh.
@@ -198,5 +227,50 @@ fn each_triangle_has_the_color_of_its_group() {
         assert!(mixed[1..].contains(&[0, 255, 0]));
         let short = DrawnValues::new(groups.name.clone(), &[colors[0]]);
         assert_eq!(show(&short), without);
+    }
+}
+
+/// The scene does not draw the back of a mesh, so nothing goes over what is behind it.
+#[test]
+fn the_mask_and_the_groups_are_only_on_the_front() {
+    let front = Transform {
+        translation: Vec3::new(-1.0, 1.0, 0.0),
+        rotation: Quat::from_rotation_x(FRAC_PI_2),
+        ..Transform::default()
+    };
+    let back = Transform {
+        translation: Vec3::new(-1.0, -1.0, 0.0),
+        rotation: Quat::from_rotation_x(-FRAC_PI_2),
+        ..Transform::default()
+    };
+    let mirrored = |place: Transform| Transform {
+        translation: place.translation * Vec3::new(-1.0, 1.0, 1.0),
+        scale: Vec3::new(-1.0, 1.0, 1.0),
+        ..place
+    };
+    let places = [
+        (front, true),
+        (mirrored(front), true),
+        (back, false),
+        (mirrored(back), false),
+    ];
+    for gpu in render_testing::all() {
+        for (place, is_drawn) in places {
+            let mut studio = Studio::with(gpu, grid(2), place);
+            studio.add_wall();
+            let without = studio.draw(None, [90]);
+            let mask = studio.mask(|_| 1.0);
+            let with = studio.draw(Some(&mask), [90]);
+            assert_eq!(with != without, is_drawn, "{with:?}, {without:?}");
+            let (name, mesh) = studio.mesh();
+            let count = mesh.indices().len() / 3;
+            let groups = DrawnValues::new(name, &vec![[255, 0, 0, 255]; count]);
+            studio.renderer.settings.insert(ShownGroups {
+                object: studio.object,
+                meshes: Arc::new(vec![groups]),
+            });
+            let with = studio.draw(None, [90]);
+            assert_eq!(with != without, is_drawn, "{with:?}, {without:?}");
+        }
     }
 }

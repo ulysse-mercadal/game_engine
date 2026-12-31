@@ -130,8 +130,8 @@ impl FineSurface {
         Bounds::around(corners).corners()
     }
 
-    /// Cuts and merges the triangles below a brush. Those with a vertex that is fully protected stay as they are. Returns
-    /// the triangles that changed.
+    /// Cuts and merges the triangles below a brush. Those that are hidden or that have a vertex that is fully protected
+    /// stay as they are, but for the edges that they share with others. Returns the triangles that changed.
     ///
     /// # Arguments
     ///
@@ -149,8 +149,14 @@ impl FineSurface {
                 free > 0.0 && mask.is_none_or(|mask| from.sum(|it| mask[it]) < 1.0)
             })
         };
+        let piece_of_face = self.piece_of_face.clone();
+        let is_shown = |surface: &DetailSurface, triangle: u32| {
+            let face = surface.face(triangle);
+            face.is_some_and(|face| piece_of_face[face as usize].is_some())
+        };
         let is_in = |surface: &DetailSurface, triangle: u32| {
-            let Some(corners) = surface.corners(triangle) else {
+            let corners = surface.corners(triangle);
+            let Some(corners) = corners.filter(|_| is_shown(surface, triangle)) else {
                 return false;
             };
             let mut zones = zones.iter();

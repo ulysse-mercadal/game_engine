@@ -131,8 +131,8 @@ impl SculptInput<'_> {
     }
 }
 
-/// Whether two versions of a mesh are the same sculpture: they have their vertices at the same places, with the same mask
-/// and the same groups.
+/// Whether two versions of a mesh are the same sculpture: they have their vertices at the same places, with the same mask,
+/// the same groups and the same faces.
 ///
 /// # Arguments
 ///
@@ -144,6 +144,20 @@ pub fn is_same_sculpture(a: &EditMesh, b: &EditMesh) -> bool {
         && is_same::<i32>(a, b, Domain::Face, names::GROUP)
         && is_same::<Vec4>(a, b, Domain::Vertex, names::COLOR)
         && is_same::<Vec4>(a, b, Domain::Corner, names::COLOR)
+        && has_same_faces(a, b)
+}
+
+/// Whether two meshes have the same edges and the same faces, by the numbers of their vertices.
+///
+/// # Arguments
+///
+/// * `a` - A mesh.
+/// * `b` - The other one.
+fn has_same_faces(a: &EditMesh, b: &EditMesh) -> bool {
+    let mut faces = a.faces().zip(b.faces());
+    a.edges() == b.edges()
+        && a.count(Domain::Face) == b.count(Domain::Face)
+        && faces.all(|(a, b)| a.vertices().eq(b.vertices()))
 }
 
 /// Whether two versions of a mesh have the same elements put away.

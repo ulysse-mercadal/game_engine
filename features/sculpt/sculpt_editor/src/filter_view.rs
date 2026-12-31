@@ -75,7 +75,7 @@ impl Hand<'_, '_> {
     pub fn draw_filter(&mut self, ui: &Ui, kind: &SculptFilterKind) -> bool {
         let is_taken = self.draw_whole(ui, |hand, place| hand.start_filter(kind, place));
         if !is_taken {
-            self.point(ui);
+            self.point(ui, true);
             let pointer = self.ctx.view.hover_pos();
             if let Some(pointer) = pointer.filter(|_| kind.changes_colors()) {
                 self.color_keys(ui, pointer);

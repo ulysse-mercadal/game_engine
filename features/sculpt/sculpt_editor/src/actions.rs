@@ -9,7 +9,7 @@ use crate::plane;
 use crate::settings::{BrushSettings, SculptSettings, color_modes};
 use crate::symmetry_panel;
 use crate::target::{Space, Target};
-use crate::texture::{self, BrushTexture, View};
+use crate::texture::{self, BrushTexture, View, reads_texture};
 use crate::texture_panel;
 use bevy_reflect::Reflect;
 use edit_mesh_types::EditMesh;
@@ -352,7 +352,10 @@ impl Sculpt {
         for (own, given) in settings.own.iter_mut().zip(&self.own) {
             *own = *given;
         }
-        let texture = self.texture.as_ref().unwrap_or(&settings.texture);
+        let mut texture = self.texture.clone().unwrap_or(settings.texture.clone());
+        if !reads_texture(kind) {
+            texture = BrushTexture::default();
+        }
         let mut brush = settings.held(kind, ctx.extensions, space, self.symmetry);
         brush.paint = settings.paint(ctx.extensions, self.color(&all, &settings));
         if self.detail.is_some() && brush.footprint == Footprint::Circle && self.eye.is_none() {

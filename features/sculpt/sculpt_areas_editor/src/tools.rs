@@ -95,12 +95,16 @@ fn protect(input: &AreaInput) -> Result<SculptEdit, &'static str> {
 ///
 /// # Errors
 ///
-/// Fails if no face is there.
+/// Fails if no face is there, or if none would be visible.
 fn hide(input: &AreaInput) -> Result<SculptEdit, &'static str> {
     let old = input.sculpture.hidden.iter();
     let hidden = old.zip(found(input.faces())?);
     let hidden = hidden.map(|(old, is_in)| if is_in { !input.is_opposite } else { *old });
-    Ok(SculptEdit::Hidden(hidden.collect()))
+    let hidden: Vec<_> = hidden.collect();
+    match hidden.contains(&false) {
+        true => Ok(SculptEdit::Hidden(hidden)),
+        false => Err("Nothing would be visible anymore"),
+    }
 }
 
 /// Puts the visible faces in a new group, or takes them out of their groups.

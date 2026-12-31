@@ -18,7 +18,8 @@ impl Hand<'_, '_> {
     ///
     /// * `ui` - What has the mouse.
     /// * `tool` - The tool.
-    pub fn draw_area(&mut self, ui: &Ui, tool: &AreaTool) -> bool {
+    /// * `is_ready` - Whether the surface is the one of the mesh.
+    pub fn draw_area(&mut self, ui: &Ui, tool: &AreaTool, is_ready: bool) -> bool {
         let shape = tool.shape(self.settings.area.shape);
         let use_of = Use {
             object: self.target.object,
@@ -53,7 +54,7 @@ impl Hand<'_, '_> {
             self.ctx.commands.act_late(&action);
         }
         let Some(gesture) = &self.sculpting.gesture else {
-            self.point(ui);
+            self.point(ui, is_ready);
             return was_drawing;
         };
         self.ctx.commands.hold_shortcuts();
@@ -90,14 +91,17 @@ impl Hand<'_, '_> {
     /// # Arguments
     ///
     /// * `ui` - What has the keyboard.
-    pub fn point(&mut self, ui: &Ui) {
+    /// * `is_ready` - Whether the surface is the one of the mesh. Otherwise nothing is below the mouse.
+    pub fn point(&mut self, ui: &Ui, is_ready: bool) {
         let Some(pointer) = self.ctx.view.hover_pos() else {
             return;
         };
-        if let Some(cursor) = self.cursor(pointer, &BrushSize::default()) {
+        let pointer = Some(pointer).filter(|_| is_ready);
+        let cursor = pointer.and_then(|place| self.cursor(place, &BrushSize::default()));
+        if let Some(cursor) = cursor {
             self.sculptor.point(cursor.face);
         }
-        self.run_shortcuts(ui, Some(pointer));
+        self.run_shortcuts(ui, pointer);
     }
 }
 
