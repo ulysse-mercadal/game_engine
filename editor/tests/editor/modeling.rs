@@ -44,7 +44,7 @@ pub const OVER: Pos2 = pos2(700.0, 420.0);
 /// The closest corner of a cube that is looked at.
 const CORNER: Pos2 = pos2(780.0, 382.0);
 /// The middle of this cube.
-const CENTER: Pos2 = pos2(695.0, 506.0);
+pub const CENTER: Pos2 = pos2(695.0, 506.0);
 
 /// The lines of the list of the tools that open another list, with the tools behind each one.
 const FAMILIES: [(&str, &[&str]); 12] = [
@@ -71,7 +71,7 @@ const FAMILIES: [(&str, &[&str]); 12] = [
 ///
 /// * `window` - The window.
 /// * `label` - What it says.
-fn click(window: &mut Window, label: &str) {
+pub fn click(window: &mut Window, label: &str) {
     const LONGEST: usize = 60;
     if label == "Mesurer" {
         window
@@ -206,7 +206,7 @@ pub fn main_object(window: &mut Window) -> Entity {
 /// # Arguments
 ///
 /// * `window` - The window.
-fn mesh(window: &mut Window) -> Arc<EditMesh> {
+pub fn mesh(window: &mut Window) -> Arc<EditMesh> {
     let object = main_object(window);
     let world = window.state().world();
     let path = world.get::<EditableMesh>(object).unwrap().path.clone();
@@ -240,7 +240,7 @@ fn selected(window: &mut Window, domain: Domain) -> usize {
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
-fn bounds(mesh: &EditMesh) -> [Vec3; 2] {
+pub fn bounds(mesh: &EditMesh) -> [Vec3; 2] {
     let points = mesh.positions().iter().copied();
     [
         points.clone().reduce(Vec3::min).unwrap(),
@@ -255,7 +255,7 @@ fn bounds(mesh: &EditMesh) -> [Vec3; 2] {
 /// * `window` - The window.
 /// * `from` - Where it is pressed.
 /// * `moved` - How far it goes.
-fn drag(window: &mut Window, from: Pos2, moved: Vec2) {
+pub fn drag(window: &mut Window, from: Pos2, moved: Vec2) {
     window.hover_at(from);
     window.run_steps(1);
     window.drag_at(from);
@@ -1323,7 +1323,7 @@ fn objects_go_to_the_cursor_and_the_cursor_to_objects() {
 /// * `pressed` - The keys that are held when the button is pressed.
 /// * `then` - Those that are held after.
 /// * `line` - Where the mouse goes.
-fn drag_with(
+pub fn drag_with(
     window: &mut Window,
     by: PointerButton,
     pressed: Modifiers,
