@@ -1,10 +1,10 @@
 use crate::paint::{line_text, text_width};
-use crate::{CHEVRON, Icon, SMALL, Theme, size};
+use crate::{Icon, SMALL, Theme, semibold, size};
 use egui::containers::menu::{MenuConfig, SubMenu, menu_style};
 use egui::{
     Align, Align2, FontId, Frame, Id, Layout, Popup, PopupAnchor, PopupCloseBehavior, PopupKind,
-    Pos2, Rect, RectAlign, Response, Role, ScrollArea, Sense, SetOpenCommand, Stroke, Ui, UiKind,
-    UiStackInfo, Vec2, WidgetInfo, pos2, vec2,
+    Pos2, Rect, RectAlign, Response, Role, ScrollArea, Sense, SetOpenCommand, Ui, UiBuilder,
+    UiKind, UiStackInfo, Vec2, WidgetInfo, pos2, vec2,
 };
 
 /// Opens a menu below a button when it is clicked.
@@ -206,8 +206,8 @@ pub struct Entry<'a> {
     label: &'a str,
     icon: Option<Icon>,
     is_checked: bool,
-    /// Whether it is on, for one that the user turns on and off.
-    is_on: Option<bool>,
+    /// Whether the user turns it on and off, whatever the other entries are.
+    is_toggle: bool,
     value: &'a str,
     opens_menu: bool,
     shortcut: String,
@@ -216,6 +216,8 @@ pub struct Entry<'a> {
 
 /// Left of the label, for an icon or a check mark.
 const ICON_SPACE: f32 = 33.0;
+/// From the left to the middle of the icon.
+const ICON_CENTER: f32 = 17.0;
 const PADDING: f32 = 12.0;
 
 impl<'a> Entry<'a> {
@@ -229,7 +231,7 @@ impl<'a> Entry<'a> {
             label,
             icon: None,
             is_checked: false,
-            is_on: None,
+            is_toggle: false,
             value: "",
             opens_menu: false,
             shortcut: String::new(),
@@ -257,13 +259,14 @@ impl<'a> Entry<'a> {
         self
     }
 
-    /// Shows a round box, for something that is on or off whatever the other entries are.
+    /// Shows a mark on something that is on, for one that is on or off whatever the other entries are.
     ///
     /// # Arguments
     ///
     /// * `is_on` - Whether it is on.
     pub fn toggle(mut self, is_on: bool) -> Self {
-        self.is_on = Some(is_on);
+        self.is_toggle = true;
+        self.is_checked = is_on;
         self
     }
 
@@ -321,6 +324,61 @@ impl<'a> Entry<'a> {
         SubMenu::new().show(ui, &response, |ui| entries(ui, content));
     }
 
+    /// Draws a field at the end of the entry, such as a number to change.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where to draw. The menu stays open.
+    /// * `field` - Draws the field.
+    pub fn show_field<T>(self, ui: &mut Ui, field: impl FnOnce(&mut Ui) -> T) -> T {
+        const FIELD: f32 = 84.0;
+        const MARGIN: f32 = 6.0;
+        let space = self.space(ui) + vec2(FIELD, 0.0);
+        let width = match ui.is_sizing_pass() {
+            true => space.x,
+            false => ui.available_width(),
+        };
+        let (area, _) = ui.allocate_exact_size(vec2(width, space.y), Sense::hover());
+        let theme = Theme::of(ui);
+        self.mark(ui, pos2(area.left() + ICON_CENTER, area.center().y));
+        let label = area.with_min_x(area.left() + ICON_SPACE);
+        let font = FontId::proportional(12.0);
+        line_text(ui, label, self.label, font, theme.text, Align2::LEFT_CENTER);
+        let place = area.shrink2(vec2(MARGIN, (area.height() - size::FIELD) / 2.0));
+        let place = place.with_min_x(place.right() - FIELD);
+        ui.scope_builder(UiBuilder::new().max_rect(place), field)
+            .inner
+    }
+
+    /// Draws the first line of a menu: what its entries are for.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The menu.
+    /// * `icon` - An icon for it.
+    /// * `name` - Its name.
+    /// * `detail` - What to write after it, such as how many there are. Empty for nothing.
+    pub fn title(ui: &mut Ui, icon: Icon, name: &str, detail: &str) {
+        let strong = semibold(12.0);
+        let start = ICON_SPACE + text_width(ui, name, strong.clone());
+        let end = start + size::GAP + text_width(ui, detail, FontId::proportional(12.0));
+        let width = match ui.is_sizing_pass() {
+            true => end + PADDING,
+            false => ui.available_width(),
+        };
+        let space = vec2(width, size::MENU_ENTRY);
+        let (area, response) = ui.allocate_exact_size(space, Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
+        let theme = Theme::of(ui);
+        let center = pos2(area.left() + ICON_CENTER, area.center().y);
+        icon.paint(ui, center, SMALL, theme.green_text);
+        let place = area.with_min_x(area.left() + ICON_SPACE);
+        line_text(ui, place, name, strong, theme.text, Align2::LEFT_CENTER);
+        let place = area.with_min_x(area.left() + start + size::GAP);
+        let font = FontId::proportional(12.0);
+        line_text(ui, place, detail, font, theme.muted, Align2::LEFT_CENTER);
+    }
+
     /// Draws the entry, with the state that is set around it.
     ///
     /// # Arguments
@@ -338,7 +396,7 @@ impl<'a> Entry<'a> {
             true => (theme.text, theme.muted),
             false => (theme.disabled, theme.disabled),
         };
-        self.mark(ui, pos2(area.left() + 17.0, area.center().y));
+        self.mark(ui, pos2(area.left() + ICON_CENTER, area.center().y));
         let label = area.with_min_x(area.left() + ICON_SPACE);
         let font = FontId::proportional(12.0);
         line_text(ui, label, self.label, font, ink, Align2::LEFT_CENTER);
@@ -386,44 +444,32 @@ impl<'a> Entry<'a> {
 
     /// What screen readers say.
     fn info(&self) -> WidgetInfo {
-        let role = match self.is_on {
-            Some(_) => Role::CheckBox,
-            None => Role::Button,
+        let role = match self.is_toggle {
+            true => Role::CheckBox,
+            false => Role::Button,
         };
         let mut info = WidgetInfo::labeled(role, self.is_enabled, self.label);
-        info.selected = self.is_on.or(self.is_checked.then_some(true));
+        info.selected = (self.is_toggle || self.is_checked).then_some(self.is_checked);
         info
     }
 
-    /// Draws what is on the left: whether the entry is chosen or on, or else its icon.
+    /// Draws what is on the left: a mark if the entry is chosen or on, or else its icon.
     ///
     /// # Arguments
     ///
     /// * `ui` - Where to draw.
     /// * `center` - The middle.
     fn mark(&self, ui: &Ui, center: Pos2) {
-        const RADIUS: f32 = 7.0;
         let theme = Theme::of(ui);
-        match (self.is_on, self.icon) {
-            (Some(true), _) => {
-                ui.painter().circle_filled(center, RADIUS, theme.green);
-                Icon::Check.paint(ui, center, CHEVRON, theme.on_green);
-            }
-            (Some(false), _) => {
-                let line = Stroke::new(1.0, theme.outline);
-                ui.painter().circle_stroke(center, RADIUS - 0.5, line);
-            }
-            (None, _) if self.is_checked => {
-                Icon::Check.paint(ui, center, SMALL, theme.green_text);
-            }
-            (None, Some(icon)) => {
-                let ink = match self.is_enabled {
-                    true => theme.text,
-                    false => theme.disabled,
-                };
-                icon.paint(ui, center, SMALL, ink);
-            }
-            (None, None) => {}
+        if self.is_checked {
+            return Icon::Check.paint(ui, center, SMALL, theme.green_text);
+        }
+        let ink = match self.is_enabled {
+            true => theme.secondary,
+            false => theme.disabled,
+        };
+        if let Some(icon) = self.icon {
+            icon.paint(ui, center, SMALL, ink);
         }
     }
 

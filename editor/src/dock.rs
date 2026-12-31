@@ -18,6 +18,12 @@ pub struct Layout {
     root: Option<Node>,
     /// Panels that the user closed.
     closed: BTreeSet<String>,
+    /// Whether the column on the left leaves its place to the center: it only has icons, or is hidden if it cannot.
+    #[serde(default)]
+    pub is_left_small: bool,
+    /// Whether the column on the right is hidden.
+    #[serde(default)]
+    pub is_right_hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -63,6 +69,8 @@ pub struct Contents<'a> {
     /// `None` for a panel that no plugin has.
     pub tab: &'a dyn Fn(&str) -> Option<Tab>,
     pub draw: &'a mut dyn FnMut(&str, &mut Ui),
+    /// The panel that the columns are around. `None` if the workspace has none.
+    pub center: Option<&'a str>,
 }
 
 /// What the user did with the tabs. It is applied once everything is drawn.
@@ -151,7 +159,8 @@ impl Layout {
         let mut changes = Changes::default();
         if let Some(root) = &mut self.root {
             let id = ui.scope_id().with("dock");
-            root.ui(ui, area, id, contents, &mut changes);
+            let small = [self.is_left_small, self.is_right_hidden];
+            root.ui(ui, area, id, contents, small, &mut changes);
         }
         if let Some(panel) = changes.closed {
             self.close(&panel);
@@ -407,6 +416,20 @@ impl Node {
         }
     }
 
+    /// The panel to show in a narrow column. `None` if there are several, or if it needs more place.
+    ///
+    /// # Arguments
+    ///
+    /// * `contents` - What tells whether a panel can be narrow.
+    fn narrow_panel(&self, contents: &Contents) -> Option<String> {
+        let Self::Stack(stack) = self else {
+            return None;
+        };
+        let panel = stack.panels.get(stack.active)?;
+        let tab = (contents.tab)(panel)?;
+        tab.can_be_narrow.then(|| panel.clone())
+    }
+
     /// The leaf that takes what the window gains.
     fn flexible_mut(&mut self) -> &mut Self {
         match self {
@@ -500,6 +523,7 @@ impl Node {
     /// * `area` - Where to draw it, in the window.
     /// * `id` - What tells it from the other parts.
     /// * `contents` - What draws the panels and tells their titles.
+    /// * `small` - Whether the columns on the left and on the right leave their place to the center.
     /// * `changes` - What the user does with the panels.
     fn ui(
         &mut self,
@@ -507,15 +531,30 @@ impl Node {
         area: Rect,
         id: Id,
         contents: &mut Contents,
+        small: [bool; 2],
         changes: &mut Changes,
     ) {
         match self {
             Self::Stack(stack) => tabs::ui(ui, area, id, stack, contents, changes),
+            Self::Split(split) if let Some(side) = split.small_side(contents.center, small) => {
+                let [first, second] = &mut split.parts;
+                let (column, rest) = match side {
+                    0 => (first, second),
+                    _ => (second, first),
+                };
+                let mut area = area;
+                if let Some(panel) = column.narrow_panel(contents).filter(|_| side == 0) {
+                    let place = area.with_max_x(area.left() + size::NARROW_PANEL);
+                    tabs::narrow(ui, place, &panel, contents);
+                    area.min.x = place.right() + size::GAP;
+                }
+                rest.ui(ui, area, id.with(1 - side), contents, small, changes);
+            }
             Self::Split(split) => {
                 split.resize(ui, area, id);
                 let areas = split.areas(area);
                 for (index, part) in split.parts.iter_mut().enumerate() {
-                    part.ui(ui, areas[index], id.with(index), contents, changes);
+                    part.ui(ui, areas[index], id.with(index), contents, small, changes);
                 }
             }
         }
@@ -523,6 +562,25 @@ impl Node {
 }
 
 impl Split {
+    /// Which part is a column that leaves its place to the center, if one is.
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The panel in the center.
+    /// * `small` - Whether the columns on the left and on the right do it.
+    fn small_side(&self, center: Option<&str>, small: [bool; 2]) -> Option<usize> {
+        let center = center.filter(|_| !self.is_vertical)?;
+        let has_center = self
+            .parts
+            .each_ref()
+            .map(|part| part.find(center).is_some());
+        match has_center {
+            [false, true] if small[0] => Some(0),
+            [true, false] if small[1] => Some(1),
+            _ => None,
+        }
+    }
+
     /// Where the two parts are.
     ///
     /// # Arguments

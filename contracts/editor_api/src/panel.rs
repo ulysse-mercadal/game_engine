@@ -23,6 +23,12 @@ pub trait Panel: Send {
         false
     }
 
+    /// Whether the panel still shows all it does in a narrow column, with icons only. The user can make the column on
+    /// the left narrow then.
+    fn can_be_narrow(&self) -> bool {
+        false
+    }
+
     /// Whether files that are dropped on the window are for this panel, which is then shown.
     /// See [`FilePicker::take_dropped`].
     fn takes_files(&self) -> bool {

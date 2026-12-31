@@ -1,4 +1,5 @@
 use crate::file_picker::SystemPicker;
+use crate::keypad::{Presses, WithKeypad};
 use crate::thumbnails::Folder;
 use crate::{Editor, Libraries, Preferences, Project, Workspaces};
 use editor_api::Level;
@@ -6,13 +7,16 @@ use editor_api::egui::{Context, RawInput, Ui, ViewportBuilder};
 use editor_api::ui_kit::set_language;
 use eframe::{App, CreationContext, NativeOptions, Storage};
 use egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
+use log::{LevelFilter, Log, Metadata, Record};
 use render::Gpu;
 use render_api::wgpu::Backends;
 use std::env::{home_dir, var_os};
 use std::error::Error;
+use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use winit::event_loop::EventLoop;
 
 const NAME: &str = "game_engine editor";
 /// The version changes with what is saved.
@@ -31,7 +35,8 @@ const RELOAD_PERIOD: Duration = Duration::from_millis(500);
 ///
 /// # Errors
 ///
-/// Fails if the window cannot be opened, or if the editor cannot start.
+/// Fails if the system has no window to give. The program stops by itself if the editor cannot start, and once the
+/// window is closed.
 pub fn run(project: Project, libraries: &Path, backends: Backends) -> eframe::Result {
     let options = NativeOptions {
         viewport: ViewportBuilder::default()
@@ -44,11 +49,47 @@ pub fn run(project: Project, libraries: &Path, backends: Backends) -> eframe::Re
         ..NativeOptions::default()
     };
     let libraries = libraries.to_owned();
+    let presses = Presses::default();
+    let marked = presses.clone();
     let create = move |context: &CreationContext| {
-        let window = Window::new(&project, &libraries, context)?;
+        let window = Window::new(&project, &libraries, context, marked);
+        let window = window.unwrap_or_else(|error| fail(&error));
         Ok(Box::new(window) as Box<dyn App>)
     };
-    eframe::run_native(NAME, options, Box::new(create))
+    if log::set_logger(&ErrorsOnly).is_ok() {
+        log::set_max_level(LevelFilter::Error);
+    }
+    let event_loop = EventLoop::with_user_event().build()?;
+    let window = eframe::create_native(NAME, options, Box::new(create), &event_loop);
+    event_loop.run_app(&mut WithKeypad { window, presses })?;
+    Ok(())
+}
+
+/// Tells why the editor cannot start, and stops: eframe would stop without a word, as if all went well.
+///
+/// # Arguments
+///
+/// * `error` - What went wrong.
+fn fail(error: &impl Display) -> ! {
+    eprintln!("{error}");
+    std::process::exit(1)
+}
+
+/// Writes the errors of the libraries that open the window, such as when the graphics card does not answer.
+struct ErrorsOnly;
+
+impl Log for ErrorsOnly {
+    fn enabled(&self, about: &Metadata) -> bool {
+        about.level() == log::Level::Error
+    }
+
+    fn log(&self, record: &Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("{}", record.args());
+        }
+    }
+
+    fn flush(&self) {}
 }
 
 /// How to open the graphics card.
@@ -86,6 +127,7 @@ struct Window {
     libraries: Libraries,
     last_reload: Instant,
     picker: SystemPicker,
+    presses: Presses,
     #[cfg(target_os = "macos")]
     menu: crate::native_menu::NativeMenu,
 }
@@ -99,10 +141,12 @@ impl Window {
     /// * `project` - The project.
     /// * `libraries` - Where its plugins are.
     /// * `context` - What the system gives to the window.
+    /// * `presses` - What is pressed on the numeric keypad.
     fn new(
         project: &Project,
         libraries: &Path,
         context: &CreationContext,
+        presses: Presses,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         let preferences = context.storage;
         let preferences =
@@ -137,6 +181,7 @@ impl Window {
             libraries,
             last_reload: Instant::now(),
             picker: SystemPicker::default(),
+            presses,
             #[cfg(target_os = "macos")]
             menu: crate::native_menu::NativeMenu::new(&context.egui_ctx),
         })
@@ -145,6 +190,7 @@ impl Window {
 
 impl App for Window {
     fn raw_input_hook(&mut self, _: &Context, input: &mut RawInput) {
+        self.presses.mark(&mut input.events);
         self.editor.hold_cursor(&mut input.events);
     }
 
