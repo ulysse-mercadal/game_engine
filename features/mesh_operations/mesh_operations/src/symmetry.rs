@@ -5,12 +5,13 @@ use crate::faces::turned;
 use crate::plane::{Plane, cut_along, without_side};
 use crate::select::Axis;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Relief, Topology};
 use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::{Nearest, Selection, keep_faces, swap_groups};
 use modeling_types::{Operation, OperationError};
 use std::collections::HashMap;
+use std::iter::repeat_n;
 
 /// What puts points on the other side of the origin.
 ///
@@ -74,6 +75,7 @@ impl Operation for Symmetrize {
 
 impl Symmetrize {
     /// The mesh without the side of what is selected that does not stay. It ends right on the mirror.
+    /// What other faces keep on this side is not selected anymore.
     ///
     /// # Arguments
     ///
@@ -105,10 +107,22 @@ impl Symmetrize {
         }
         let away = |vertex: u32| cut.position(vertex)[axis] * self.keeps.sign();
         let half = without_side(&cut, away, |away| away < 0.0);
-        match Selection::of(&half).is_empty() {
-            true => Err(OperationError::new("there is nothing on this side")),
-            false => Ok(half),
+        let mut selection = Selection::of(&half);
+        let away = |vertex: u32| half.position(vertex)[axis] * self.keeps.sign();
+        if !selection.elements(Domain::Vertex).any(|it| away(it) > 0.0) {
+            return Err(OperationError::new("there is nothing on this side"));
         }
+        let stays = |vertex: u32| away(vertex) >= 0.0;
+        for (vertex, is_selected) in (0..).zip(&mut selection.vertices) {
+            *is_selected &= stays(vertex);
+        }
+        for (ends, is_selected) in half.edges().iter().zip(&mut selection.edges) {
+            *is_selected &= ends.iter().copied().all(stays);
+        }
+        for (face, is_selected) in half.faces().zip(&mut selection.faces) {
+            *is_selected &= face.vertices().all(stays);
+        }
+        Ok(with_selection(half, &selection))
     }
 
     /// The half that stays without the faces that lie on the mirror. They would be inside of the whole mesh.
@@ -317,6 +331,42 @@ impl Operation for MirrorSelected {
         offset[axis] = 2.0 * middle;
         let place = Affine3A::from_mat3_translation(reflection(self.axis), offset);
         mesh.transform(place, |vertex| selection.vertices[vertex as usize]);
+        if selection.vertices.contains(&false) {
+            turn_details_out(&mut mesh, &selection.faces)?;
+        }
         Ok(mesh)
     }
+}
+
+/// Puts the details of some faces on the other side of the surface. Those of a face that is turned over stay on the
+/// same side as before, but a mirror also turns the surface: [`EditMesh::transform`] only knows it when the whole mesh moves.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `faces` - Whether to change the details of each face.
+///
+/// # Errors
+///
+/// Fails if the details are not for this mesh.
+fn turn_details_out(mesh: &mut EditMesh, faces: &[bool]) -> Result<(), OperationError> {
+    let Some(mut relief) = mesh.relief().cloned() else {
+        return Ok(());
+    };
+    let corners = mesh.faces().zip(faces);
+    let corners = corners.flat_map(|(face, is_turned)| repeat_n(*is_turned, face.len()));
+    let corners: Vec<_> = corners.collect();
+    for level in 1..=relief.level_count() {
+        let points = corners.iter();
+        let points = points.flat_map(|is_turned| repeat_n(*is_turned, Relief::points(level)));
+        let offsets = relief.offsets(level).iter().zip(points);
+        let offsets = offsets.map(|(offset, is_turned)| match is_turned {
+            true => offset.with_z(-offset.z),
+            false => *offset,
+        });
+        let offsets = offsets.collect();
+        relief.set_offsets(level, offsets);
+    }
+    let fits = mesh.set_relief(Some(relief));
+    fits.map_err(|error| OperationError::new(error.to_string()))
 }

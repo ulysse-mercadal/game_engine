@@ -161,8 +161,6 @@ const PLACES: &[(&OperationMenu, &[Place])] = &[
     (
         &menus::LOOPS,
         &[
-            at("To a circle", 10),
-            at("Flatten", 11),
             at("Space the loops evenly", 12),
             at("Relax the loops", 13),
             at("Curve between two loops", 14),
@@ -233,5 +231,25 @@ fn place(entry: &mut OperationEntry) {
         entry.menu = Some(menu);
         entry.order = place.order;
         entry.right_click = place.right_click;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_place_has_its_operation() {
+        let entries = crate::looks().map(put_in_menus);
+        let entries: Vec<_> = entries.flat_map(|look| look.entries).collect();
+        let places = PLACES.iter();
+        let places = places.flat_map(|(menu, places)| places.iter().map(move |it| (menu.id, it)));
+        let is_there = |(menu, place): &(&str, &Place)| {
+            let mut same = entries.iter().filter(|entry| entry.label == place.label);
+            same.any(|entry| entry.menu.is_some_and(|it| it.id == *menu))
+        };
+        let missing = places.filter(|place| !is_there(place));
+        let missing: Vec<_> = missing.map(|(menu, place)| (menu, place.label)).collect();
+        assert_eq!(missing, []);
     }
 }
