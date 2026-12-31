@@ -268,3 +268,31 @@ fn a_scene_that_cannot_be_saved_can_be_saved_elsewhere() {
     click(&mut window, "Enregistrer");
     assert!(copy.read("other.scene").contains("Moon"));
 }
+
+/// A link that leads out of the project is replaced instead: nothing is written there.
+#[cfg(unix)]
+#[test]
+fn a_scene_that_is_a_link_is_saved_where_it_leads() {
+    let copy = Copy::new();
+    let outside = tempfile::tempdir().unwrap();
+    let scene = copy.0.path().join("scenes/start.scene");
+    let original = copy.read("start.scene");
+    for (folder, is_kept) in [
+        (copy.0.path().join("shared"), true),
+        (outside.path().into(), false),
+    ] {
+        let target = folder.join("level.scene");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(&target, &original).unwrap();
+        std::fs::remove_file(&scene).unwrap();
+        std::os::unix::fs::symlink(&target, &scene).unwrap();
+        let mut window = copy.open();
+        rename_lamp(&mut window);
+        press(&mut window, Modifiers::COMMAND, Key::S);
+        assert!(copy.read("start.scene").contains("Moon"));
+        assert_eq!(scene.is_symlink(), is_kept, "{}", target.display());
+        let written = std::fs::read_to_string(&target).unwrap();
+        assert_eq!(written.contains("Moon"), is_kept);
+        no_message(&window);
+    }
+}

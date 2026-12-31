@@ -45,6 +45,7 @@
   "Hide the others": "Masquer les autres",
   "Information": "Informations",
   "It needs: {extensions}.": "Il a besoin de : {extensions}.",
+  "Its file was replaced meanwhile, by another program or an import. Save your changes under another name to keep both.": "Son fichier a été remplacé entre-temps, par un autre programme ou un import. Enregistrez vos changements sous un autre nom pour garder les deux.",
   "Its plugin does not run": "Son extension ne fonctionne pas",
   "Light theme": "Thème clair",
   "Loaded extensions": "Extensions chargées",

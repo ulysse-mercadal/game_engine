@@ -6,7 +6,7 @@ use crate::window::*;
 use edit_mesh_types::{Domain, EditableMesh, ReplaceMesh, StoredMesh};
 use editor_api::GameState;
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{Key, Modifiers, Pos2, pos2, vec2};
+use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use engine_api::{Assets, Command};
 use glam::Vec3;
@@ -14,6 +14,7 @@ use material_types::PutMaterial;
 use network_types::{LinkState, NetworkStatus};
 use scene_types::{Material, Name, Transform};
 use serde_json::{Value, json};
+use skeleton_types::{Bone, Clip, ClipPlayer, Moves, Track, Values};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -464,6 +465,242 @@ fn a_value_goes_exactly_where_it_is_dropped() {
     no_message(&window);
 }
 
+/// The workspace on another script.
+///
+/// # Arguments
+///
+/// * `copy` - The copy of the project.
+/// * `text` - The script.
+fn open_script(copy: &Copy, text: &str) -> Window {
+    let mut window = open_network(copy);
+    std::fs::write(copy.0.path().join(SCRIPT), text).unwrap();
+    window.run_steps(3);
+    window
+}
+
+/// The middle of the field that has a text.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `text` - What is in the field.
+fn field_with(window: &Window, text: &str) -> Pos2 {
+    let mut fields = window.get_all_by_role(Role::TextInput);
+    let found = fields.find(|it| it.value().as_deref() == Some(text));
+    found.expect("it is shown").rect().center()
+}
+
+/// Replaces the text of a field, without leaving it.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `old` - What is in the field.
+/// * `new` - What to write.
+fn write_over(window: &mut Window, old: &str, new: &str) {
+    let place = field_with(window, old);
+    click_at(window, place);
+    press(window, Modifiers::COMMAND, Key::A);
+    type_text(window, new);
+}
+
+/// Opens the menu that replaces the last value of the script.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn open_last_values(window: &mut Window) {
+    let menus = window.get_all_by_role_and_label(Role::Button, "Autre valeur");
+    let place = menus.last().expect("there is a value").rect().center();
+    click_at(window, place);
+}
+
+#[test]
+fn an_option_of_a_field_is_never_infinite() {
+    let copy = Copy::new();
+    let field = "{ \"x\", \"fixed\", min = -5 }";
+    let text = format!("message(\"a\", {{ fields = {{ {field} }} }})\n");
+    let mut window = open_script(&copy, &text);
+    for number in ["1/0", "-1/0", "inf"] {
+        write_number(&mut window, "min", number);
+        assert_eq!(script(&copy, SCRIPT), text, "{number}");
+    }
+}
+
+/// The text of an option in the script.
+///
+/// # Arguments
+///
+/// * `copy` - The copy of the project.
+/// * `name` - The name of the option.
+fn option_in(copy: &Copy, name: &str) -> String {
+    let text = script(copy, SCRIPT);
+    let start = format!("{name} = ");
+    let (_, value) = text.split_once(&start).expect("the option is written");
+    let end = value.find([' ', ',']).expect("the field ends");
+    value[..end].to_owned()
+}
+
+#[test]
+fn a_number_of_bits_is_always_one_that_games_accept() {
+    for (kind, least) in [("fixed", "1"), ("rotation", "2")] {
+        let copy = Copy::new();
+        let field = format!("{{ \"x\", \"{kind}\" }}");
+        let text = format!("message(\"a\", {{ fields = {{ {field} }} }})\n");
+        let mut window = open_script(&copy, &text);
+        window.set_size(vec2(2400.0, 900.0));
+        window.run_steps(3);
+        let mut drag_by = |distance: f32| {
+            let from = place_of(&window, Role::SpinButton, "bits");
+            drag(&mut window, from, from + vec2(distance, 0.0));
+            option_in(&copy, "bits")
+        };
+        let bits = drag_by(33.0);
+        assert!(bits.parse::<u32>().is_ok(), "{bits}");
+        assert_eq!(drag_by(-600.0), least);
+        assert_eq!(drag_by(600.0), "32");
+        write_number(&mut window, "bits", "12.4");
+        assert_eq!(option_in(&copy, "bits"), "12");
+    }
+}
+
+/// The selected block is the second one, and the first is copied or removed.
+#[test]
+fn the_menu_of_a_block_does_not_select_another_one() {
+    let lines = |numbers: &[u32]| {
+        let lines = numbers.iter().map(|it| format!("    log({it})\n"));
+        format!(
+            "on_join(function(player)\n{}end)\n",
+            lines.collect::<String>()
+        )
+    };
+    for (entry, expected) in [
+        ("Supprimer", &[2, 3, 4, 0][..]),
+        ("Dupliquer", &[1, 1, 2, 3, 4, 0]),
+    ] {
+        let copy = Copy::new();
+        let mut window = open_script(&copy, &lines(&[1, 2, 3, 4]));
+        window.set_size(vec2(1440.0, 1800.0));
+        window.run_steps(3);
+        let words = window.get_all_by_label("dans le journal");
+        let places: Vec<_> = words.map(|it| it.rect().center()).collect();
+        click_at(&mut window, places[1]);
+        for pressed in [true, false] {
+            window.event(Event::PointerButton {
+                pos: places[0],
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        window.run_steps(3);
+        click(&mut window, entry);
+        click(&mut window, "écrire … dans le journal");
+        assert_eq!(script(&copy, SCRIPT), lines(expected), "{entry}");
+    }
+}
+
+/// A variable can be used after it, in the same body.
+#[test]
+fn a_value_can_be_a_variable_of_its_event() {
+    let copy = Copy::new();
+    let start = "on_join(function(player)\n    local here = player\n";
+    let inside = "    if here then\n        local deep = 1\n    end\n";
+    let text = format!("{start}{inside}    log(player)\nend)\n");
+    let mut window = open_script(&copy, &text);
+    open_last_values(&mut window);
+    assert!(is_shown(&window, "here"));
+    assert!(!is_shown(&window, "deep"));
+    click(&mut window, "here");
+    assert!(script(&copy, SCRIPT).contains("log(here)"));
+
+    let place = place_of(&window, Role::Button, "Autre valeur");
+    click_at(&mut window, place);
+    assert!(is_shown(&window, "Un nombre"));
+    assert!(!is_shown(&window, "here"));
+}
+
+#[test]
+fn a_message_gives_its_values_whatever_its_quotes() {
+    for name in ["\"move\"", "'move'"] {
+        let copy = Copy::new();
+        let message = "message(\"move\", { fields = { { \"x\", \"i8\" } } })";
+        let event = format!("on_receive({name}, function(values)\n    log(0)\nend)");
+        let mut window = open_script(&copy, &format!("{message}\n{event}\n"));
+        open_last_values(&mut window);
+        assert!(is_shown(&window, "values.x"), "{name}");
+    }
+}
+
+/// Checks that the second of two messages keeps its name.
+///
+/// # Arguments
+///
+/// * `name` - What the user writes instead.
+#[track_caller]
+fn refuses_name(name: &str) {
+    let messages = "message(\"a\", { fields = {} })\nmessage(\"b\", { fields = {} })\n";
+    let uses = "on_join(function(player)\n    send(\"a\", {})\n    send(\"b\", {})\nend)\n";
+    let text = format!("{messages}{uses}");
+    let copy = Copy::new();
+    let mut window = open_script(&copy, &text);
+    write_over(&mut window, "b", name);
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    assert_eq!(script(&copy, SCRIPT), text, "{name}");
+}
+
+#[test]
+fn a_message_never_takes_the_name_of_another_one() {
+    refuses_name("a");
+}
+
+/// Blocks would show the message as code.
+#[test]
+fn a_message_has_no_quote_or_backslash_in_its_name() {
+    refuses_name("say \"hi\"");
+    refuses_name("b\\c");
+}
+
+/// Nobody can tell which of them the rest of the script is about.
+#[test]
+fn a_message_declared_twice_changes_its_name_alone() {
+    let copy = Copy::new();
+    let message = "message(\"a\", { fields = {} })\n";
+    let event = "on_join(function(player)\n    send(\"a\", {})\nend)\n";
+    let mut window = open_script(&copy, &format!("{message}{message}{event}"));
+    write_over(&mut window, "a", "b");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let changed = script(&copy, SCRIPT);
+    assert!(changed.contains("message(\"b\""), "{changed}");
+    assert!(changed.ends_with(&format!("{message}{event}")), "{changed}");
+}
+
+#[test]
+fn a_value_that_is_being_written_never_goes_in_a_script_that_changed_meanwhile() {
+    let copy = Copy::new();
+    let event = |lines: &str| format!("on_join(function(player)\n{lines}end)\n");
+    let mut window = open_script(&copy, &event("    log(1)\n    log(2)\n"));
+    write_over(&mut window, "1", "9");
+    let changed = event("    log(7)\n    log(1)\n    log(2)\n");
+    std::fs::write(copy.0.path().join(SCRIPT), &changed).unwrap();
+    window.run_steps(3);
+    click_at(&mut window, FIRST);
+    assert_eq!(script(&copy, SCRIPT), changed);
+    no_message(&window);
+}
+
+#[test]
+fn a_value_can_be_written_right_after_another_one() {
+    let copy = Copy::new();
+    let event = |lines: &str| format!("on_join(function(player)\n{lines}end)\n");
+    let mut window = open_script(&copy, &event("    log(1)\n    log(2)\n"));
+    write_over(&mut window, "1", "8");
+    write_over(&mut window, "2", "9");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let expected = event("    log(8)\n    log(9)\n");
+    assert_eq!(script(&copy, SCRIPT), expected);
+}
+
 /// An action has to be in an event. The window is high enough to show every block.
 #[test]
 fn an_action_goes_in_the_event_that_was_just_added() {
@@ -717,4 +954,51 @@ fn games_have_what_is_not_saved_yet() {
         let material = assets.get::<Material>(MATERIAL);
         assert_eq!(material.expect("the material is there").roughness, 0.125);
     }
+}
+
+/// The editor shows a clip that the games do not play. It still shows it once they run.
+#[test]
+fn the_games_start_without_what_the_editor_previews() {
+    let copy = Copy::new();
+    let mut window = open_network(&copy);
+    let player = find(window.state().world(), "Player 1");
+    let height = |window: &Window| {
+        let place = window.state().world().get::<Transform>(player);
+        place.expect("it has a place").translation.y
+    };
+    assert_eq!(height(&window), 0.0);
+    let up = Moves::Linear(vec![Vec3::Y * 4.0; 2]);
+    let track = Track {
+        bone: "player".to_owned(),
+        translation: Values::new(vec![0.0, 1.0], up),
+        ..Track::default()
+    };
+    let clip = Clip {
+        seconds: 1.0,
+        tracks: vec![track],
+    };
+    let world = window.state_mut().world_mut();
+    world
+        .resource_mut::<Assets>()
+        .unwrap()
+        .insert("up#animation/Up", clip);
+    let bone = Bone {
+        name: "player".to_owned(),
+    };
+    world.insert(player, bone).unwrap();
+    let still = ClipPlayer {
+        clip: "up#animation/Up".to_owned(),
+        is_playing: false,
+        ..ClipPlayer::default()
+    };
+    world.insert(player, still).unwrap();
+    open_workspace(&mut window, "Animation");
+    window.run_steps(2);
+    open_workspace(&mut window, "Réseau");
+    assert_eq!(height(&window), 4.0, "the clip is not shown");
+    click(&mut window, "Lancer les jeux");
+    let games = places(&window, "Player 1");
+    assert!(!games.is_empty());
+    assert!(games.iter().all(|place| place.y == 0.0), "{games:?}");
+    assert_eq!(height(&window), 4.0, "the clip is not shown anymore");
 }

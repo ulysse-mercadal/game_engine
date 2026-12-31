@@ -2,7 +2,7 @@
 
 use crate::Editor;
 use crate::panels::Saver;
-use crate::project_files::{inside, write_whole};
+use crate::project_files::{inside, write_inside};
 use editor_api::ui_kit::tr_with;
 use editor_api::{Level, SavedFile, WorldView};
 use project::ProjectError;
@@ -80,11 +80,11 @@ impl Editor {
         let folder = &self.file.folder;
         let path = inside(folder, &file.path);
         let path = path.map_err(|error| ProjectError::new(Path::new(&file.path), error))?;
-        let full = folder.join(path);
+        let full = folder.join(&path);
         if std::fs::read(&full).is_ok_and(|old| old == file.content) {
             return Ok(());
         }
-        let written = write_whole(&full, &file.content);
+        let written = write_inside(folder, &path, &file.content);
         written.map_err(|error| ProjectError::new(&full, error))
     }
 

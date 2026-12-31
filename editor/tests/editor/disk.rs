@@ -4,6 +4,7 @@ use crate::materials::{material_of, select_crate};
 use crate::scenes::Copy;
 use crate::window::*;
 use editor_api::egui::{Key, Modifiers};
+use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use std::path::Path;
 
@@ -117,4 +118,63 @@ fn the_open_scene_removed_by_another_program_can_be_saved() {
     click(&mut window, "Arrêter");
     press(&mut window, Modifiers::COMMAND, Key::S);
     assert!(scene.exists(), "it is not saved after a game");
+}
+
+/// Changes the open scene here, then in another program.
+///
+/// # Arguments
+///
+/// * `copy` - The copy of the project.
+fn changed_twice(copy: &Copy) -> Window {
+    let mut window = copy.open();
+    let scene = copy.0.path().join("scenes/start.scene");
+    click(&mut window, "Lamp");
+    write(&mut window, "Nom", "Moon");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    leave(&mut window, |_| replace(&scene, "\"Lamp\"", "\"Star\""));
+    window
+}
+
+#[test]
+fn the_user_knows_that_another_program_changed_the_open_scene() {
+    let copy = Copy::new();
+    let mut window = changed_twice(&copy);
+    let warning = "Son fichier a été remplacé entre-temps, par un autre programme ou un import. \
+                   Enregistrez vos changements sous un autre nom pour garder les deux.";
+    assert!(window.query_by_label(warning).is_some(), "nothing is said");
+    assert!(!is_shown(&window, "Enregistrer"));
+    click(&mut window, "Ne pas enregistrer");
+    find(window.state().world(), "Star");
+    no_message(&window);
+}
+
+/// Another name is proposed, then the other version is opened.
+#[test]
+fn saving_does_not_replace_what_another_program_wrote() {
+    let copy = Copy::new();
+    let mut window = changed_twice(&copy);
+    let save = match is_shown(&window, "Enregistrer") {
+        true => "Enregistrer",
+        false => "Enregistrer sous…",
+    };
+    click(&mut window, save);
+    assert!(copy.read("start.scene").contains("Star"), "it is lost");
+    click(&mut window, "Enregistrer");
+    assert!(copy.read("start 2.scene").contains("Moon"));
+    assert!(copy.read("start.scene").contains("Star"));
+    find(window.state().world(), "Star");
+    no_message(&window);
+}
+
+#[test]
+fn writing_the_name_of_a_scene_that_another_program_changed_warns() {
+    let copy = Copy::new();
+    let mut window = changed_twice(&copy);
+    click(&mut window, "Enregistrer sous…");
+    write(&mut window, "Nom de la scène", "start");
+    assert!(copy.read("start.scene").contains("Star"));
+    click(&mut window, "Remplacer");
+    assert!(copy.read("start.scene").contains("Moon"));
+    find(window.state().world(), "Moon");
+    no_message(&window);
 }

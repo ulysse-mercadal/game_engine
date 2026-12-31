@@ -275,3 +275,38 @@ fn the_keys_turn_the_modifier_on_again() {
     assert!(faces(&window) > few);
     no_message(&window);
 }
+
+/// The modifier still says that the last level is the one to sculpt.
+#[test]
+fn the_levels_of_a_modifier_that_is_off_are_not_deleted() {
+    let mut session = Session::of(Copy::new(), open());
+    let object = add_ball(&mut session.window);
+    let one = |action: &str, settings: Value| json!([{ "action": action, "settings": settings }]);
+    run(
+        &mut session,
+        one("mesh.choose_levels", json!({ "sculpted": 2 })),
+    );
+    let turn_off = |session: &mut Session| {
+        let world = session.window.state_mut().world_mut();
+        let modifier = modifiers_of(world, object)[0];
+        world.set_enabled_by_id(modifier, MODIFIER, false);
+        ready(&mut session.window);
+    };
+    turn_off(&mut session);
+    let delete = one("mesh.change_levels", json!({ "change": "DeleteHigher" }));
+    let refused = json!({ "label": "Non", "actions": delete });
+    session.refused("run_actions", refused);
+    assert_eq!(levels(&session.window, object), [2, 2, 2]);
+    run(
+        &mut session,
+        one("mesh.change_levels", json!({ "change": "ApplyBase" })),
+    );
+    assert_eq!(levels(&session.window, object), [2, 2, 2]);
+    run(
+        &mut session,
+        one("mesh.choose_levels", json!({ "sculpted": 1 })),
+    );
+    turn_off(&mut session);
+    run(&mut session, delete);
+    assert_eq!(levels(&session.window, object), [1, 1, 1]);
+}

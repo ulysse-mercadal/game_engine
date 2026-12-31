@@ -406,7 +406,7 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   dragging or after B, with a lasso by dragging with Ctrl and the right button, or with a
   brush after C. With Shift too, the lasso removes. Alt and a click select a loop.
 - Ctrl and a click take the shortest path from the last element, which is white. With Shift too,
-  everything between both. Ctrl+Shift with + or - goes to the next or the previous element of the
+  everything between both. Alt with + or - goes to the next or the previous element of the
   same path, and Shift+G selects what is similar.
 - X opens the menu of what to delete, dissolve or collapse, M the one that merges vertices.
   `Mesh > Clean up` repairs a mesh: loose or flat parts, bent or hollow faces, holes.
@@ -423,8 +423,8 @@ The workspace `Modeling` makes meshes. Its shortcuts work while the mouse is ove
   over, and choose where light sees that they look.
 - Shift and the right button put the 3D cursor under the mouse, and the tool `3D cursor` does it
   with the left one. To slide the view, use shift and the middle button. Shift+S opens the menu that
-  puts the selection or the cursor on something, makes circles, flattens, and evens or bends lines
-  of edges.
+  puts the selection or the cursor on something, makes circles and flattens. `Edge > Loops` evens or
+  bends lines of edges.
 - The toolbar has what every move follows, and an arrow next to a button opens its options. The magnet stops
   moves on steps, vertices, edges or faces, and Ctrl does the opposite while it is held. The symmetry moves
   the other side of the mesh too. O makes what is around the selection follow it, and the wheel changes how far.

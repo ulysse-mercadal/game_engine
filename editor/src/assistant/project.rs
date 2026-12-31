@@ -1,6 +1,6 @@
 use super::{has, some_or};
 use crate::Editor;
-use crate::project_files::{all, inside, shown, write_whole};
+use crate::project_files::{all, inside, shown, write_inside};
 use crate::scenes::EXTENSION;
 use ai_link::OnUnsaved;
 use editor_api::egui::Context;
@@ -167,7 +167,7 @@ impl Editor {
                     .to_owned(),
             );
         }
-        write_whole(&self.file.folder.join(&inside), content.as_bytes()).map_err(to_text)?;
+        write_inside(&self.file.folder, &inside, content.as_bytes()).map_err(to_text)?;
         self.files_changed(ctx, &[shown(&inside)]);
         Ok("written".to_owned())
     }
