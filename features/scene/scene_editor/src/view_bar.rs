@@ -14,6 +14,7 @@ use scene_editor_types::{
     FOCUS, RENDER, ViewBar, ViewButton, ViewButtons, ViewDisplays, ViewMode, ViewModeUse,
     ViewModes, ViewOverlays, view_list, view_menu,
 };
+use scene_render_types::camera_viewpoint;
 use std::collections::HashSet;
 
 /// Shows the whole scene.
@@ -86,6 +87,24 @@ impl SceneView {
         if let Some((center, radius)) = bounds_of_all(ctx.world, ctx.extensions, objects) {
             self.orbit.focus(center, radius);
         }
+    }
+
+    /// The same as [`frame`](Self::frame), which also leaves the camera of the scene if something is seen.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
+    /// * `objects` - The objects.
+    fn go_to(&mut self, ctx: &PanelContext, objects: &[Entity]) {
+        let is_seen = bounds_of_all(ctx.world, ctx.extensions, objects).is_some();
+        if self.uses_scene_camera
+            && is_seen
+            && let Some(eye) = camera_viewpoint(&ctx.world.query())
+        {
+            self.orbit.start_from(&eye);
+            self.uses_scene_camera = false;
+        }
+        self.frame(ctx, objects);
     }
 
     /// The row over the image. Its left part scrolls when the view is narrow.
@@ -188,11 +207,11 @@ impl SceneView {
             let keys = FOCUS[0].symbol_or_name();
             let entry = Entry::new(tr("Look at the selection")).shortcut(keys);
             if entry.enabled(!selected.is_empty()).show(ui).clicked() {
-                self.frame(ctx, selected);
+                self.go_to(ctx, selected);
             }
             let entry = Entry::new(tr("Look at everything")).shortcut(FRAME_ALL.name());
             if entry.show(ui).clicked() {
-                self.frame(ctx, &all_drawn(ctx.world));
+                self.go_to(ctx, &all_drawn(ctx.world));
             }
             Entry::separator(ui);
             self.camera_entries(ui, &[Camera::Perspective, Camera::Plan(None)]);

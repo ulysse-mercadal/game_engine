@@ -2,7 +2,7 @@ use crate::{
     Commands, FilePicker, Looks, Messages, Party, Selection, Stats, Thumbnails, View, Workspace,
     WorldView,
 };
-use egui::{KeyboardShortcut, Ui};
+use egui::{Context, KeyboardShortcut, Ui};
 use engine_api::{Extensions, ResourceMap};
 use ui_kit::Icon;
 
@@ -39,6 +39,17 @@ pub trait Panel: Send {
     /// as moving what they did not accept yet: undoing or saving would mix both.
     fn is_busy(&self) -> bool {
         false
+    }
+
+    /// Goes on with what the panel started, such as a copy in the background. Called at each frame
+    /// where it is not visible.
+    ///
+    /// # Arguments
+    ///
+    /// * `window` - The window.
+    /// * `ctx` - What the panel can read and change.
+    fn follow(&mut self, window: &Context, ctx: &mut PanelContext) {
+        _ = (window, ctx);
     }
 
     /// Draws the panel. Called at each frame where it is visible.

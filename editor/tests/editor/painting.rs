@@ -22,10 +22,7 @@ const TEXTURE: &str = "Texture";
 /// * `copy` - The copy of the project to open.
 fn open_texture(copy: &Copy) -> (Window, Entity) {
     let mut window = copy.open();
-    let object = {
-        let objects = window.state().world().query::<(Entity, &MeshInstance)>();
-        objects.iter().next().expect("the model has objects").0
-    };
+    let object = find(window.state().world(), "Top");
     window.state_mut().selection().select(object);
     window.run_steps(2);
     window.hover_at(pos2(700.0, 400.0));

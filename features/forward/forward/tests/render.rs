@@ -12,7 +12,7 @@ use render_api::{FrameStats, Lens, PassTime, Pipeline, Value, Viewpoint};
 use scene_render_types::{Compression, Detail, Occlusion};
 use scene_types::{
     Area, Camera, DRAWN_OBJECTS, DrawnMeshes, Filter, Hidden, IMAGE_MEMORY, Image, Layer, Material,
-    MaterialImages, Mesh, MeshInstance, Transform, Transparency, Vertex,
+    MaterialImages, Mesh, MeshChange, MeshInstance, Transform, Transparency, Vertex,
 };
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::{Path, PathBuf};
@@ -503,6 +503,30 @@ fn a_point_light_is_stopped_by_objects() {
 }
 
 #[test]
+fn without_shadow_maps_nothing_stops_a_light() {
+    with_every_api(|studio| {
+        let assets = root().join("assets");
+        let text = std::fs::read_to_string(assets.join("pipelines/forward.json")).unwrap();
+        let mut pipeline = Pipeline::from_text(&text).unwrap();
+        pipeline.nodes.remove("shadows").unwrap();
+        pipeline.nodes.get_mut("scene").unwrap().inputs.clear();
+        let world = studio.engine.world();
+        let shaders = ShaderFolder::new(assets);
+        let loaded = studio.renderer.load(pipeline, world, &shaders, SIZE);
+        loaded.expect("the pipeline works");
+        shaded_floor(studio);
+        let light = PointLight {
+            intensity: PointLight::lumens(100.0),
+            ..PointLight::default()
+        };
+        let lamp = (light, Transform::at(Vec3::Y * 4.0));
+        studio.engine.world_mut().spawn(lamp).unwrap();
+        let [red, ..] = studio.center();
+        assert!(red > 30, "{red}");
+    });
+}
+
+#[test]
 fn only_what_a_light_reaches_has_a_shadow() {
     with_every_api(|studio| {
         let cube = shaded_floor(studio);
@@ -604,6 +628,27 @@ fn a_mesh_can_change_in_place() {
         studio.assets(|assets| assets.insert("cube", moved));
         assert_eq!(edited, studio.render());
         assert_ne!(edited, before);
+    });
+}
+
+/// The new one has more vertices, and other triangles.
+#[test]
+fn a_mesh_can_be_replaced_whole_in_place() {
+    with_every_api(|studio| {
+        studio.camera(Vec3::new(1.0, 2.0, 5.0));
+        studio.sun(Vec3::new(-1.0, -1.0, -1.0), 3.0);
+        studio.material("paint", matte(Vec3::ONE));
+        studio.object("cube", "paint", Transform::default());
+        studio.render();
+        let sphere = Mesh::sphere(1.0, 40);
+        studio.assets(|assets| {
+            let whole = MeshChange::Whole(sphere.clone());
+            let change = |mesh: &mut Mesh| mesh.change(whole);
+            assets.edit("cube", change).unwrap().unwrap();
+        });
+        let edited = studio.render();
+        studio.assets(|assets| assets.insert("cube", sphere));
+        assert!(edited == studio.render(), "the old mesh is still drawn");
     });
 }
 

@@ -2,7 +2,10 @@
 
 use crate::window::*;
 use editor_api::egui::accesskit::{Role, Toggled};
-use editor_api::egui::{self, Event, Modifiers, ViewportCommand, ViewportEvent, ViewportId, pos2};
+use editor_api::egui::{
+    self, Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, ViewportCommand,
+    ViewportEvent, ViewportId, pos2,
+};
 use egui_kittest::kittest::{NodeT, Queryable};
 use engine_api::ecs::{Access, Entity, FnSystem, Phase, Resource, SystemConfig, SystemContext};
 use engine_api::{Cursor, Input, Key, LogicPlugin, LogicRegistrar, Manifest, MouseButton};
@@ -23,6 +26,7 @@ struct Played {
     jumps: u32,
     shots: Vec<Vec2>,
     is_walking: bool,
+    scrolled: Vec2,
 }
 
 impl LogicPlugin for TestGame {
@@ -77,6 +81,7 @@ fn follow_player(ctx: &mut SystemContext<'_>) {
     let input = ctx.resource::<Input>().expect("it is always there");
     let mut played = ctx.resource_mut::<Played>().expect("it is declared");
     played.is_walking = input.keys.is_held(Key::W);
+    played.scrolled += input.mouse.scroll;
     played.jumps += u32::from(input.keys.is_pressed(Key::Space));
     if input.keys.is_pressed(Key::C) {
         let mut cursor = ctx.resource_mut::<Cursor>().expect("it is always there");
@@ -265,6 +270,23 @@ fn a_click_goes_to_the_game_or_to_the_editor() {
     assert!(!window.state_mut().selection().entities().is_empty());
     press(&mut window, Modifiers::NONE, egui::Key::Space);
     assert_eq!(played(&window).jumps, 0);
+}
+
+/// The window counts how far the content moves to the right.
+#[test]
+fn a_scroll_to_the_right_is_positive_for_the_game() {
+    let mut window = open_game();
+    click(&mut window, "Lancer");
+    window.hover_at(pos2(695.0, 397.0));
+    window.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: egui::vec2(-1.0, 1.0),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    });
+    window.run_steps(3);
+    assert_eq!(played(&window).scrolled, Vec2::ONE);
 }
 
 #[test]

@@ -225,6 +225,21 @@ pub enum Paint {
 pub struct Lists {
     pub numbers: Vec<f32>,
     pub paints: Vec<Paint>,
+    pub links: Vec<Entity>,
+}
+
+/// A component that is one thing or another.
+#[derive(Component, Reflect, Clone, Debug, PartialEq)]
+#[component(id = "test.shape")]
+pub enum Shape {
+    Ball { radius: f32 },
+    Cube { side: f32 },
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Self::Ball { radius: 1.0 }
+    }
 }
 
 /// A component whose fields are in a group, see [`TestPanels`].
@@ -252,6 +267,7 @@ impl LogicPlugin for TestPlugin {
         registrar.component::<Sample>();
         registrar.component::<Lists>();
         registrar.component::<Grouped>();
+        registrar.component::<Shape>();
     }
 }
 

@@ -156,3 +156,37 @@ fn a_value_out_of_the_limits_does_not_block_the_others() {
     assert_eq!((material.roughness, material.relief), (0.25, -1.0));
     no_message(&window);
 }
+
+/// The square of the picker has black along its bottom.
+#[test]
+fn a_glow_stays_as_strong_when_its_color_goes_through_black() {
+    let mut window = Copy::new().open();
+    let object = select_crate(&mut window);
+    click(&mut window, "Rendre modifiable");
+    let (path, mut material) = material_of(&window, object);
+    material.emission = Vec3::X * 8.0;
+    let world = window.state_mut().world_mut();
+    let mut assets = world.resource_mut::<Assets>().unwrap();
+    assets.insert(&path, material);
+    drop(assets);
+    window.run_steps(2);
+    click(&mut window, "Émission");
+    let dots = window.get_all_by_role_and_label(Role::ColorWell, "Choisir la couleur : Couleur");
+    let dot = dots.last().expect("the emission has a color").rect();
+    click_at(&mut window, dot.center());
+    let square = window.get_by_label("Saturation et luminosité").rect();
+    let strength =
+        |window: &Window| (material_of(window, object).1.emission.max_element() * 100.0).round();
+    window.drag_at(square.center());
+    window.run_steps(2);
+    assert_eq!(strength(&window), 800.0);
+    window.hover_at(square.center_bottom());
+    window.run_steps(2);
+    assert_eq!(strength(&window), 0.0);
+    window.hover_at(square.center());
+    window.run_steps(2);
+    window.drop_at(square.center());
+    window.run_steps(2);
+    assert_eq!(strength(&window), 800.0);
+    no_message(&window);
+}

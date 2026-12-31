@@ -28,7 +28,7 @@ use modeling_types::{
 };
 use notes_types::Notes;
 use scene_editor_types::ToolSettings;
-use scene_types::{GlobalTransform, Hidden, MeshInstance, Transform};
+use scene_types::{GlobalTransform, Hidden, MeshInstance, Name, Transform};
 use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -829,6 +829,34 @@ fn objects_are_deleted_from_the_hierarchy_too() {
     click(&mut window, "Crates");
     press(&mut window, Modifiers::NONE, Key::Delete);
     assert!(count(&window) < before);
+}
+
+/// The name is only written where the objects are listed.
+#[test]
+fn a_rename_without_the_hierarchy_does_not_start_later() {
+    let mut window = open_modeling();
+    open_tab(&mut window, "Hiérarchie");
+    click(&mut window, "Crates");
+    let crates = find(window.state().world(), "Crates");
+    let name = |window: &Window| {
+        let world = window.state().world();
+        world.get::<Name>(crates).unwrap().0.clone()
+    };
+    let rename = |window: &mut Window, name| {
+        type_text(window, name);
+        press(window, Modifiers::NONE, Key::Enter);
+    };
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::F2);
+    rename(&mut window, "Moon");
+    assert_eq!(name(&window), "Moon");
+
+    choose(&mut window, "Panneaux", "Hiérarchie");
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::F2);
+    choose(&mut window, "Panneaux", "Hiérarchie");
+    rename(&mut window, "Star");
+    assert_eq!(name(&window), "Moon");
 }
 
 /// The lists stay on a single line, and none goes under the axes. The wheel brings the last ones, and does not

@@ -2,6 +2,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 use std::f32::consts::PI;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// The place of a vertex in the list of a mesh, then its new position and its new normal.
 pub type VertexMove = (u32, [Vec3; 2]);
@@ -17,6 +18,8 @@ pub struct Mesh {
     edits: u64,
     /// The last of these edits that changed each page of the vertices. Empty if there was none.
     pages: Vec<u64>,
+    /// Another one for each mesh that is made or replaced whole. The copies share it.
+    whole: Arc<()>,
 }
 
 /// A change of a mesh.
@@ -42,7 +45,7 @@ impl PartialEq for Mesh {
     }
 }
 
-engine_api::asset!(Mesh, "scene.mesh");
+engine_api::asset!(Mesh, "scene.mesh", whole);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
@@ -188,7 +191,11 @@ impl Mesh {
                 self.change_vertices(changes);
                 Some(MeshChange::Vertices(before))
             }
-            MeshChange::Whole(mesh) => Some(MeshChange::Whole(std::mem::replace(self, mesh))),
+            MeshChange::Whole(mesh) => {
+                let before = std::mem::replace(self, mesh);
+                self.whole = Arc::default();
+                Some(MeshChange::Whole(before))
+            }
         }
     }
 
@@ -326,6 +333,7 @@ impl Mesh {
             bounds,
             edits: 0,
             pages: Vec::new(),
+            whole: Arc::default(),
         }
     }
 }

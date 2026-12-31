@@ -20,7 +20,7 @@ use scene_editor_types::{
     BoxSide, FOCUS, Projection, RENDER, ToolContext, ToolSettings, ToolView, ViewBar, ViewBox,
     ViewBoxes, ViewModes, ViewOverlays,
 };
-use scene_render_types::{Highlight, camera_viewpoint};
+use scene_render_types::{Highlight, OpaqueView, camera_viewpoint};
 use scene_types::Camera as SceneCamera;
 use std::collections::HashSet;
 
@@ -258,9 +258,16 @@ impl SceneView {
     ) -> ViewRequest {
         let mut request = ViewRequest::new(pixels(ui, area), viewpoint);
         let modes = ctx.extensions.get::<ViewModes>();
-        let mut modes = modes.filter_map(|mode| mode.call(|it| (it.label, it.pipeline.clone())));
-        let current = modes.find(|(label, _)| self.mode.as_deref() == Some(*label));
-        request.pipeline = current.map(|(_, pipeline)| pipeline);
+        let mut modes = modes.filter_map(|mode| {
+            mode.call(|it| {
+                let is_current = self.mode.as_deref() == Some(it.label);
+                is_current.then(|| (it.pipeline.clone(), OpaqueView(it.is_opaque)))
+            })
+        });
+        if let Some((pipeline, opaque)) = modes.find_map(|mode| mode) {
+            request.pipeline = Some(pipeline);
+            request.settings.insert(opaque);
+        }
         let overlays = ctx.extensions.get::<ViewOverlays>();
         let overlays = overlays.filter_map(|it| {
             it.call(|it| {

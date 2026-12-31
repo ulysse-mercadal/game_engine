@@ -456,6 +456,9 @@ fn value_ui(
         return;
     };
     copy_change(main, others, &edit);
+    if edit.change == Change::Filled && values == before {
+        return;
+    }
     if links_scale && let Some((path, axis)) = changed_axis(&edit, look) {
         keep_proportions(ctx, entities, &before, &mut values, &path, axis);
     }
@@ -487,6 +490,10 @@ fn copy_change(changed: &Value, others: &mut [Value], edit: &Edit) {
         .filter_map(|it| it.pointer_mut(&edit.path));
     match &edit.change {
         Change::Value => parts.for_each(|part| part.clone_from(new)),
+        Change::Filled => {
+            let empty = parts.filter(|part| part.is_null());
+            empty.for_each(|part| part.clone_from(new));
+        }
         Change::Angle(angle) => parts.for_each(|part| angle.set(part)),
         Change::Fields(names) => {
             let fields = parts.filter_map(Value::as_object_mut);

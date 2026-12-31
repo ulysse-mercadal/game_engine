@@ -3,7 +3,7 @@
 use crate::scenes::Copy;
 use crate::window::*;
 use editor_api::egui::accesskit::Role;
-use editor_api::egui::{DroppedFile, Key, Modifiers, Pos2, pos2};
+use editor_api::egui::{DroppedFile, Key, Modifiers, Pos2, pos2, vec2};
 use egui_kittest::kittest::Queryable;
 use engine_api::ecs::ChildOf;
 use import_types::Model;
@@ -276,6 +276,57 @@ fn files_can_be_dropped_while_another_panel_is_shown() {
     window.input_mut().dropped_files.push(dropped);
     window.run_steps(2);
     wait_for(&mut window, "new.wgsl");
+}
+
+/// The file is long to copy, so that the other panel is shown before the end.
+#[test]
+fn an_import_ends_while_another_panel_is_shown() {
+    const LENGTH: u64 = 1 << 28;
+    let copy = Copy::new();
+    std::fs::write(copy.0.path().join("large.dat"), "old").unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let path = elsewhere.path().join("large.dat");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(LENGTH).unwrap();
+    let mut window = copy.open();
+    wait_for(&mut window, "large.dat");
+    window.state_mut().files().drop_files([path]);
+    window.run_steps(1);
+    wait_for(&mut window, "Remplacer");
+    let replace = window.get_by_role_and_label(Role::Button, "Remplacer");
+    replace.click();
+    window.run_steps(1);
+    open_tab(&mut window, "Messages");
+    let start = Instant::now();
+    let is_told = |window: &Window| {
+        let mut messages = window.state().messages().iter();
+        messages.any(|message| message.text == "Un fichier importé")
+    };
+    while !is_told(&window) {
+        assert!(start.elapsed() < Duration::from_secs(20), "no message");
+        std::thread::sleep(Duration::from_millis(5));
+        window.run_steps(1);
+    }
+    let copied = copy.0.path().join("large.dat").metadata().unwrap();
+    assert_eq!(copied.len(), LENGTH);
+}
+
+/// The list of the folders replaces their tree when there is little room.
+#[test]
+fn a_folder_can_have_the_name_of_the_one_of_the_assets() {
+    let copy = Copy::new();
+    let inside = copy.0.path().join("assets");
+    std::fs::create_dir(&inside).unwrap();
+    std::fs::write(inside.join("inner.wgsl"), "").unwrap();
+    std::fs::write(copy.0.path().join("outer.wgsl"), "").unwrap();
+    let mut window = copy.open();
+    window.set_size(vec2(900.0, 900.0));
+    window.run_steps(3);
+    wait_for(&mut window, "outer.wgsl");
+    choose_in(&mut window, "Dossier", "assets");
+    assert!(is_shown(&window, "inner.wgsl"));
+    choose_in(&mut window, "Dossier", "assets/");
+    assert!(is_shown(&window, "outer.wgsl"));
 }
 
 #[test]

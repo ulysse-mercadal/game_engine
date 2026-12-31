@@ -1,6 +1,7 @@
 //! What the user and AIs can do to the components of objects.
 
-use bevy_reflect::Reflect;
+use bevy_reflect::enums::{EnumInfo, VariantInfo};
+use bevy_reflect::{NamedField, Reflect, TypeInfo, UnnamedField};
 use editor_api::ui_kit::{tr, tr_with};
 use editor_api::{Action, ActionContext, ActionError, ActionSettings, check_changes};
 use engine_api::ecs::{Component, ComponentDescriptor, Entity, Value};
@@ -15,8 +16,8 @@ pub struct SetComponents {
     pub objects: Vec<Entity>,
     /// The id of the component, such as `scene.transform`.
     pub component: String,
-    /// The fields to change, with their new values. The others stay as they are. Either one for
-    /// all the objects, or one for each of them in the same order.
+    /// The fields to change, with their new values. The others stay as they are, even inside of a
+    /// structure. Either one for all the objects, or one for each of them in the same order.
     pub values: Vec<ActionSettings>,
 }
 
@@ -196,16 +197,60 @@ pub fn completed(
     let looks = ctx.looks.get(component.id);
     let looks = looks.map_or(&[][..], |look| &look.fields);
     let info = (component.type_info)();
-    let new = match (before.clone(), given) {
-        (before, Value::Null) => before,
-        (Value::Object(mut fields), Value::Object(given)) => {
-            fields.extend(given.clone());
-            Value::Object(fields)
-        }
-        _ => given.clone(),
+    let new = match given {
+        Value::Null => before.clone(),
+        given => merged(Some(info), &before, given),
     };
     check_changes(ctx.world, info, &before, &new, looks).map_err(ActionError::new)?;
     Ok(new)
+}
+
+/// A value where only the fields that were given change, however deep they are. Lists, maps and
+/// variants are replaced as a whole.
+///
+/// # Arguments
+///
+/// * `info` - The type of the value, if it is known.
+/// * `before` - The value as it was.
+/// * `given` - The new value, where fields can be missing.
+fn merged(info: Option<&'static TypeInfo>, before: &Value, given: &Value) -> Value {
+    let (Value::Object(old), Value::Object(new)) = (before, given) else {
+        return given.clone();
+    };
+    match info {
+        Some(TypeInfo::Struct(info)) => {
+            let mut fields = old.clone();
+            for (name, given) in new {
+                let info = info.field(name).and_then(NamedField::type_info);
+                let before = old.get(name).unwrap_or(&Value::Null);
+                fields.insert(name.clone(), merged(info, before, given));
+            }
+            Value::Object(fields)
+        }
+        Some(TypeInfo::TupleStruct(info)) if info.field_len() == 1 => {
+            let content = info.field_at(0).and_then(UnnamedField::type_info);
+            merged(content, before, given)
+        }
+        Some(TypeInfo::Enum(info)) => match option_content(info) {
+            Some(content) => merged(Some(content), before, given),
+            None => given.clone(),
+        },
+        _ => given.clone(),
+    }
+}
+
+/// What an option can have, which is saved without the name of its variant. `None` for any other
+/// enum.
+///
+/// # Arguments
+///
+/// * `info` - The type of the enum.
+fn option_content(info: &'static EnumInfo) -> Option<&'static TypeInfo> {
+    let is_option = info.type_path_table().module_path() == Some("core::option");
+    match info.variant("Some").filter(|_| is_option)? {
+        VariantInfo::Tuple(some) => some.field_at(0)?.type_info(),
+        _ => None,
+    }
 }
 
 /// The command for one object.
@@ -223,7 +268,8 @@ fn set(object: Entity, component: &ComponentDescriptor, value: Value) -> SetComp
     }
 }
 
-/// Makes the same change to several objects. The user sees it as one.
+/// Makes the same change to several objects. The user sees it as one. Without any object, there is
+/// nothing to undo.
 ///
 /// # Arguments
 ///
@@ -237,6 +283,9 @@ fn run_all<C: Command + 'static>(
     component: &ComponentDescriptor,
     changes: Vec<C>,
 ) {
+    if changes.is_empty() {
+        return;
+    }
     let label = format!("{} {}", tr(label), ctx.looks.title(component));
     ctx.commands.run(label, Batch::of(changes));
 }

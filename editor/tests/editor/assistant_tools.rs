@@ -10,8 +10,9 @@ use editor_api::egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use engine_api::Assets;
 use engine_api::ecs::Entity;
-use glam::{Vec2, vec2};
-use scene_types::{Image, Material, MeshInstance, Transform, Wrap};
+use glam::{Vec2, Vec3, vec2};
+use light_types::{PointLight, ShadowQuality, Shadows};
+use scene_types::{Image, Material, MeshInstance, Name, Transform, Wrap};
 use serde_json::{Value, json};
 use skeleton_types::{ClipLayer, ClipPlayer};
 
@@ -78,6 +79,83 @@ fn an_item_is_changed_whatever_the_others_are() {
     assert!(why.contains("wrong"), "{why}");
     let why = fails(&mut session, "component.set", clips(["", "lost"], 7.0));
     assert!(why.contains('7'), "{why}");
+}
+
+#[test]
+fn a_part_of_a_structure_leaves_the_rest() {
+    let mut session = Session::new();
+    let lamp = find(session.window.state().world(), "Lamp");
+    let shadows = Shadows {
+        is_on: true,
+        quality: ShadowQuality::High,
+        softness: 0.8,
+    };
+    let light = PointLight {
+        shadows: shadows.clone(),
+        ..light_of(&session.window, lamp)
+    };
+    let world = session.window.state_mut().world_mut();
+    world.insert(lamp, light.clone()).unwrap();
+    let settings = json!({
+        "objects": [format!("{lamp:?}")], "component": "light.point",
+        "values": [{ "shadows": { "is_on": false }, "color": [1.0, 0.0, 0.0] }],
+    });
+    run(
+        &mut session,
+        json!([{ "action": "component.set", "settings": settings }]),
+    );
+    let expected = PointLight {
+        color: Vec3::X,
+        shadows: Shadows {
+            is_on: false,
+            ..shadows
+        },
+        ..light
+    };
+    assert_eq!(light_of(&session.window, lamp), expected);
+}
+
+#[test]
+fn a_component_becomes_another_variant() {
+    let project = Copy::new();
+    let mut editor = editor(&project.project());
+    let installed = editor.install(vec![Box::new(TestPlugin)], Vec::new());
+    installed.expect("the plugin starts");
+    let mut session = Session::of(project, window(editor));
+    let world = session.window.state_mut().world_mut();
+    let object = world.spawn(Shape::default()).unwrap();
+    let settings = json!({
+        "objects": [format!("{object:?}")], "component": "test.shape",
+        "values": [{ "Cube": { "side": 2.0 } }],
+    });
+    run(
+        &mut session,
+        json!([{ "action": "component.set", "settings": settings }]),
+    );
+    let world = session.window.state().world();
+    let shape = world.get::<Shape>(object).unwrap().clone();
+    assert_eq!(shape, Shape::Cube { side: 2.0 });
+}
+
+#[test]
+fn what_adds_nothing_is_not_a_change() {
+    let mut session = Session::new();
+    let lamp = find(session.window.state().world(), "Lamp");
+    let object = json!(format!("{lamp:?}"));
+    let renamed = json!({ "object": object, "name": "Moon" });
+    run(
+        &mut session,
+        json!([{ "action": "scene.rename", "settings": renamed }]),
+    );
+    undo(&mut session.window);
+    let settings = json!({ "objects": [object], "component": "light.point" });
+    run(
+        &mut session,
+        json!([{ "action": "component.add", "settings": settings }]),
+    );
+    redo(&mut session.window);
+    let world = session.window.state().world();
+    assert_eq!(world.get::<Name>(lamp).unwrap().0, "Moon");
 }
 
 #[test]

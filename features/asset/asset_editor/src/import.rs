@@ -83,8 +83,37 @@ impl Import {
                 files.append(&mut ctx.files.take_dropped());
                 start(ui, ctx, &files, assets, folder)
             }
+            Self::Asking { copies, replaced } => match confirm(ui, &replaced) {
+                Some(true) => copy(ui, copies, assets),
+                Some(false) => Self::Idle,
+                None => Self::Asking { copies, replaced },
+            },
+            working => working.advanced(ui, ctx, assets),
+        };
+    }
+
+    /// Goes on with what is done in the background. What needs the user waits for the panel.
+    ///
+    /// # Arguments
+    ///
+    /// * `window` - The window.
+    /// * `ctx` - What the panel can read and change.
+    /// * `assets` - The folder of the assets, on the disk.
+    pub fn follow(&mut self, window: &Context, ctx: &mut PanelContext, assets: &Path) {
+        *self = std::mem::take(self).advanced(window, ctx, assets);
+    }
+
+    /// The next step, if the work in the background is done. The same one otherwise.
+    ///
+    /// # Arguments
+    ///
+    /// * `window` - The window.
+    /// * `ctx` - What the panel can read and change.
+    /// * `assets` - The folder of the assets, on the disk.
+    fn advanced(self, window: &Context, ctx: &mut PanelContext, assets: &Path) -> Self {
+        match self {
             Self::Checking(copies, work) => match work.result() {
-                Some(Ok(replaced)) if replaced.is_empty() => copy(ui, copies, assets),
+                Some(Ok(replaced)) if replaced.is_empty() => copy(window, copies, assets),
                 Some(Ok(replaced)) => {
                     let replaced = replaced.clone();
                     Self::Asking { copies, replaced }
@@ -92,16 +121,12 @@ impl Import {
                 Some(Err(error)) => fail(ctx, error),
                 None => Self::Checking(copies, work),
             },
-            Self::Asking { copies, replaced } => match confirm(ui, &replaced) {
-                Some(true) => copy(ui, copies, assets),
-                Some(false) => Self::Idle,
-                None => Self::Asking { copies, replaced },
-            },
             Self::Copying(copies, work) => match work.result() {
                 Some(result) => finish(ctx, &copies, result),
                 None => Self::Copying(copies, work),
             },
-        };
+            waiting => waiting,
+        }
     }
 }
 
@@ -146,12 +171,12 @@ fn start(
 ///
 /// # Arguments
 ///
-/// * `ui` - Any part of the window.
+/// * `window` - The window.
 /// * `copies` - The files to copy.
 /// * `assets` - The folder of the assets, on the disk.
-fn copy(ui: &Ui, copies: Vec<FileCopy>, assets: &Path) -> Import {
+fn copy(window: &Context, copies: Vec<FileCopy>, assets: &Path) -> Import {
     let (copied, assets) = (copies.clone(), assets.to_owned());
-    let work = Work::start(ui.ctx(), move || copy_all(&copied, &assets));
+    let work = Work::start(window, move || copy_all(&copied, &assets));
     Import::Copying(copies, work)
 }
 

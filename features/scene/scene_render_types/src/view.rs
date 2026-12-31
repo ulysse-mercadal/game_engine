@@ -65,6 +65,12 @@ pub struct Highlight {
     pub without: Option<Entity>,
 }
 
+/// Whether transparent objects are drawn in a view as if they hid what is behind them, so that what
+/// goes over the image does the same. It is in the settings of the view, and in the inputs of the passes.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[resource(id = "scene.opaque_view")]
+pub struct OpaqueView(pub bool);
+
 /// Point of view. Absent if the scene has no camera.
 #[derive(Resource)]
 #[resource(id = "scene.view")]
