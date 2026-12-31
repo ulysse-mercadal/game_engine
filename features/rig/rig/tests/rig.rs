@@ -387,6 +387,97 @@ fn a_bone_added_while_the_mesh_is_detached_pulls_it() {
     assert!(vertices.any(|vertex| weights.value(vertex, 2) > 0.0));
 }
 
+/// The post of a file whose skeleton has two bones that no vertex follows, once it can be edited.
+fn post_with_unused_bones() -> Fixture {
+    let mut fixture = post_of_a_file();
+    let root = Bone {
+        name: "root".to_owned(),
+    };
+    let jaw = Bone {
+        name: "jaw".to_owned(),
+    };
+    let model = fixture.world().get::<ChildOf>(fixture.low).unwrap().0;
+    let high = fixture.high;
+    let world = fixture.engine.world_mut();
+    world.insert(model, root).unwrap();
+    let jaw = (jaw, Transform::at(Vec3::Y), ChildOf(high));
+    world.spawn(jaw).unwrap();
+    fixture.update();
+    let make_editable = modeling_types::MakeEditable(fixture.post);
+    fixture.run(make_editable).unwrap();
+    fixture
+}
+
+/// The weights of the groups with these names, for every vertex.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `names` - The groups, which must be there.
+fn pulls(mesh: &EditMesh, names: [&str; 2]) -> Vec<[f32; 2]> {
+    let weights = mesh.weights();
+    let groups = names.map(|name| weights.group(name).expect("the group is there"));
+    let vertices = 0..mesh.positions().len() as u32;
+    let pulls = vertices.map(|vertex| groups.map(|group| weights.value(vertex, group)));
+    pulls.collect()
+}
+
+/// Not every bone of the skeleton of a file pulls each one of its meshes.
+#[test]
+fn a_mesh_of_a_file_keeps_its_weights_for_the_next_time() {
+    let mut fixture = post_with_unused_bones();
+    let before = fixture.stored();
+    let undo = fixture.run(DetachFromBones(fixture.post)).unwrap();
+    undo.apply(fixture.engine.world_mut()).unwrap();
+    fixture.update();
+    assert_eq!(fixture.stored().weights(), before.weights());
+    fixture.run(KeepPose(fixture.post)).unwrap();
+    fixture.run(DetachFromBones(fixture.post)).unwrap();
+    fixture.attach();
+    let names = ["low", "high"];
+    assert_eq!(pulls(&fixture.stored(), names), pulls(&before, names));
+    fixture.move_low();
+    assert!(fixture.bounds().is_some());
+}
+
+/// A bone that is added once the mesh of a file is detached is a new one.
+#[test]
+fn a_bone_added_while_the_mesh_of_a_file_is_detached_changes_its_weights() {
+    let mut fixture = post_with_unused_bones();
+    fixture.run(DetachFromBones(fixture.post)).unwrap();
+    let end = Bone {
+        name: "end".to_owned(),
+    };
+    let end = (end, Transform::at(Vec3::Y * 0.5), ChildOf(fixture.high));
+    fixture.engine.world_mut().spawn(end).unwrap();
+    fixture.update();
+    let before = fixture.stored();
+    assert!(before.weights().group("end").is_none());
+    fixture.attach();
+    let after = fixture.stored();
+    assert!(after.weights().group("end").is_some());
+    let names = ["low", "high"];
+    assert_ne!(pulls(&after, names), pulls(&before, names));
+}
+
+/// The bones that the mesh had when it was attached are the only ones that it knows.
+#[test]
+fn a_bone_added_to_an_attached_mesh_pulls_it_once_it_is_attached_again() {
+    let mut fixture = Fixture::new();
+    fixture.attach();
+    let end = Bone {
+        name: "end".to_owned(),
+    };
+    let end = (end, Transform::at(Vec3::Y), ChildOf(fixture.high));
+    fixture.engine.world_mut().spawn(end).unwrap();
+    fixture.update();
+    fixture.run(DetachFromBones(fixture.post)).unwrap();
+    assert_eq!(fixture.stored().weights().groups(), ["low", "high"]);
+    fixture.attach();
+    let pulls = pulls(&fixture.stored(), ["low", "end"]);
+    assert!(pulls.iter().any(|[_, end]| *end > 0.0), "{pulls:?}");
+}
+
 #[test]
 fn an_object_that_shares_its_mesh_gets_its_own() {
     let mut fixture = Fixture::new();

@@ -3862,6 +3862,33 @@ fn a_mesh_is_not_in_edit_out_of_the_workspace() {
     no_message(&window);
 }
 
+/// Neither the views of the network nor the one of the player have a tool.
+#[test]
+fn hidden_faces_come_back_where_the_scene_has_no_view_to_edit_it() {
+    const WITHOUT_FRONT: usize = 30;
+    const ALL: usize = 36;
+    let mut window = select_front();
+    window.hover_at(OVER);
+    press(&mut window, Modifiers::NONE, Key::H);
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), WITHOUT_FRONT);
+    open_workspace(&mut window, "Réseau");
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), ALL, "in the network");
+    open_workspace(&mut window, MODELING);
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), WITHOUT_FRONT);
+    click(&mut window, "Panneaux");
+    click(&mut window, "Jeu");
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), ALL, "behind the game");
+    let view = window.get_by_role_and_label(Role::Tab, "Scène");
+    view.click();
+    wait(&mut window);
+    assert_eq!(drawn_corners(&mut window), WITHOUT_FRONT);
+    no_message(&window);
+}
+
 /// What was under the mouse the last time does not matter.
 #[test]
 fn a_line_shows_the_example_of_its_own_tool_again() {

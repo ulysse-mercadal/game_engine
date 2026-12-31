@@ -500,6 +500,34 @@ fn an_ai_starts_an_animation_that_the_user_left_while_it_played() {
     assert!(playhead(&session) > first, "it stays at {first:?}");
 }
 
+/// The user can open the panel in any workspace.
+#[test]
+fn an_ai_stops_an_animation_that_plays_in_another_workspace() {
+    let mut session = Session::new();
+    animate_lamp(&mut session, &[1.0, 100.0]);
+    let window = &mut session.window;
+    click(window, "Panneaux");
+    click(window, "Timeline");
+    click(window, "Lire l'animation");
+    let playhead = |session: &Session| {
+        let world = session.window.state().world();
+        world.resource::<Playhead>().and_then(|playhead| playhead.0)
+    };
+    let first = playhead(&session);
+    session.window.run_steps(5);
+    assert!(playhead(&session) > first, "it stays at {first:?}");
+    let workspace = workspace_name(&session.window);
+    run(
+        &mut session,
+        json!([{ "action": "animation.play", "settings": {} }]),
+    );
+    session.window.run_steps(3);
+    let stopped = playhead(&session);
+    session.window.run_steps(5);
+    assert_eq!(playhead(&session), stopped, "it still plays");
+    assert_eq!(workspace_name(&session.window), workspace);
+}
+
 /// Nothing is drawn between the two.
 #[test]
 fn an_ai_that_plays_an_animation_twice_at_once_stops_it() {
