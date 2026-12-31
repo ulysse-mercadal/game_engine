@@ -178,29 +178,29 @@ impl UvPoints {
     /// * `topology` - How the faces and the edges of the mesh touch.
     /// * `element` - What the user works on, from points to islands.
     /// * `place` - In texture coordinates.
-    /// * `distance` - In texture coordinates.
+    /// * `stretch` - How large the image is on the screen, where distances are compared.
+    /// * `distance` - On the screen.
     pub fn pick(
         &self,
         mesh: &EditMesh,
         topology: &Topology,
         element: Element,
         place: Vec2,
+        stretch: Vec2,
         distance: f32,
     ) -> Vec<u32> {
+        let mouse = place * stretch;
+        let shown = |point: u32| self.places[point as usize] * stretch;
         let found = match element {
             Element::Point => {
                 let points = (0..self.places.len() as u32).map(|point| vec![point]);
-                closest(
-                    points,
-                    |points| self.places[points[0] as usize].distance(place),
-                    distance,
-                )
+                closest(points, |points| shown(points[0]).distance(mouse), distance)
             }
             Element::Edge => {
                 let sides = self.sides.iter().map(|side| side.points.to_vec());
                 let away = |points: &Vec<u32>| {
-                    let [a, b] = [0, 1].map(|end| self.places[points[end] as usize]);
-                    distance_to_line(place, a, b)
+                    let [a, b] = [0, 1].map(|end| shown(points[end]));
+                    distance_to_line(mouse, a, b)
                 };
                 closest(sides, away, distance)
             }
@@ -509,7 +509,7 @@ fn closest(
 ///
 /// # Arguments
 ///
-/// * `place` - In texture coordinates.
+/// * `place` - On the screen.
 /// * `a` - One end of the line.
 /// * `b` - The other end.
 fn distance_to_line(place: Vec2, a: Vec2, b: Vec2) -> f32 {

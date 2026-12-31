@@ -1,4 +1,4 @@
-use edit_mesh_types::{Domain, EditMesh};
+use edit_mesh_types::{Domain, EditMesh, LARGEST};
 use glam::Vec3;
 use mesh_testing::{assert_ball, assert_closed, volume};
 use modeling_types::{Modifier, Places};
@@ -54,4 +54,15 @@ fn an_outline_becomes_a_ring_or_a_spring() {
     assert_eq!(spring.count(Domain::Vertex), 17 * 4);
     let highest = spring.positions().iter().map(|it| it.y).fold(0.0, f32::max);
     assert!((highest - 3.0).abs() < 1e-5);
+}
+
+#[test]
+fn too_many_steps_of_nothing_are_refused() {
+    let screw = Screw {
+        steps: LARGEST as u32 + 1,
+        ..Screw::default()
+    };
+    let nothing = EditMesh::default();
+    assert!(screw.apply(&nothing, &Places::default()).is_err());
+    assert!(Screw::default().apply(&nothing, &Places::default()).is_ok());
 }

@@ -1,7 +1,7 @@
 //! Cuts each face in smaller ones and rounds the mesh.
 
 use bevy_reflect::Reflect;
-use edit_mesh_types::{EditMesh, LARGEST, Topology};
+use edit_mesh_types::{EditMesh, LARGEST, Relief, Topology};
 use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use mesh_levels_types::{Sharpness, face_count, subdivide};
@@ -43,7 +43,9 @@ impl Default for Subdivision {
 
 impl Modifier for Subdivision {
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
-        if self.levels > 0 && face_count(mesh, self.levels) > LARGEST {
+        let edges = loose_edges(mesh).saturating_mul(2_usize.saturating_pow(self.levels));
+        let faces = face_count(mesh, self.levels);
+        if self.levels > 0 && (self.levels > Relief::MOST_LEVELS || edges.max(faces) > LARGEST) {
             return Err(ModifierError::too_large());
         }
         let mut sharp = Sharpness::new(mesh);
@@ -53,4 +55,18 @@ impl Modifier for Subdivision {
         }
         Ok(mesh)
     }
+}
+
+/// How many edges have no face. Each level cuts them in two.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+fn loose_edges(mesh: &EditMesh) -> usize {
+    let mut is_loose = vec![true; mesh.edges().len()];
+    for face in mesh.faces() {
+        face.edges()
+            .for_each(|edge| is_loose[edge as usize] = false);
+    }
+    is_loose.into_iter().filter(|is_loose| *is_loose).count()
 }

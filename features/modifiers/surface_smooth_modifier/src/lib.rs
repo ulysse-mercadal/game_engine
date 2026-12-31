@@ -75,13 +75,16 @@ impl Modifier for SurfaceSmooth {
             strength.max(0.0) * weight
         });
         let strengths: Vec<_> = strengths.collect();
-        let keeps_volume = self.keeps_volume && !is_open.contains(&true);
-        let size = keeps_volume.then(|| Size::new(mesh, &weights)).flatten();
+        let can_grow = !is_open.contains(&true) && self.axes.contains(&true);
+        let keeps_volume = self.keeps_volume && can_grow;
+        let size = keeps_volume.then(|| Size::new(mesh, &weights, self.axes));
+        let size = size.flatten();
         let surface = Surface::new(mesh, mesh.positions());
         let mut smoothed = mesh.clone();
         for _ in 0..self.repeat.min(MOST_STEPS) {
             let last = smoothed.clone();
             smooth(&mut smoothed, &surface, &strengths);
+            self.hold_axes(&mut smoothed, mesh);
             let is_kept = size
                 .as_ref()
                 .is_none_or(|size| size.keep(&mut smoothed, &last));
@@ -89,12 +92,23 @@ impl Modifier for SurfaceSmooth {
                 break;
             }
         }
-        for (new, old) in smoothed.positions_mut().iter_mut().zip(mesh.positions()) {
+        Ok(smoothed)
+    }
+}
+
+impl SurfaceSmooth {
+    /// Puts vertices back where they were along the axes that cannot change.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh to change.
+    /// * `first` - The one that it was.
+    fn hold_axes(&self, mesh: &mut EditMesh, first: &EditMesh) {
+        for (new, old) in mesh.positions_mut().iter_mut().zip(first.positions()) {
             for axis in (0..3).filter(|axis| !self.axes[*axis]) {
                 new[axis] = old[axis];
             }
         }
-        Ok(smoothed)
     }
 }
 

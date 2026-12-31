@@ -84,3 +84,20 @@ fn too_many_levels_are_refused() {
     };
     assert!(modifier.apply(&cube(), &Places::default()).is_err());
 }
+
+#[test]
+fn too_many_levels_of_loose_edges_are_refused() {
+    let refuses = |edges: u32, levels: u32| {
+        let places = (0..edges * 2).map(|index| Vec3::X * index as f32);
+        let edges = (0..edges).map(|edge| [edge * 2, edge * 2 + 1]);
+        let mesh = EditMesh::new(places.collect(), &[], &edges.collect::<Vec<_>>()).unwrap();
+        let modifier = Subdivision {
+            levels,
+            is_simple: false,
+        };
+        modifier.apply(&mesh, &Places::default()).is_err()
+    };
+    assert!(refuses(1, 13));
+    assert!(refuses(1000, 12));
+    assert!(!refuses(1, 3));
+}

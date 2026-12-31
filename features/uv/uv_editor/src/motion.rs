@@ -130,7 +130,8 @@ impl Motion {
                 change.angle = typed.unwrap_or(step(turned, STEPS[1])).to_radians();
             }
             MotionKind::Resize => {
-                let scale = to.length() / from.length().max(1.0);
+                let start = from.length();
+                let scale = 1.0 + (to.length() - start) / start.max(1.0);
                 let scale = typed.unwrap_or(step(scale, STEPS[2]));
                 change.scale = self.limit(Vec2::splat(scale), Vec2::ONE);
             }
@@ -244,5 +245,14 @@ mod tests {
         assert_near(moved(&motion, [0.654, 0.5], true), [0.875, 0.5]);
         motion.hold(1);
         assert_near(moved(&motion, [0.7, 0.5], false), [0.75, 0.5]);
+    }
+
+    #[test]
+    fn a_mouse_close_to_the_center_does_not_resize_at_once() {
+        for away in [0.0, 0.5, 1.0] {
+            let start = CENTER + Vec2::X * away / 16.0;
+            let motion = Motion::new(MotionKind::Resize, Vec2::splat(16.0), start, CENTER);
+            assert_eq!(motion.change(start, false).scale, Vec2::ONE, "{away}");
+        }
     }
 }

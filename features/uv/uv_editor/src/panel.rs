@@ -469,11 +469,10 @@ fn drag_box(
 /// * `mouse` - Where it is, on the screen.
 fn pick(shape: &Shape, place: &ImagePlace, element: Element, mouse: Pos2) -> Vec<u32> {
     let size = place.size.as_vec2() * place.scale;
-    let reach = REACH / size.min_element();
     let mouse = place.uv(mouse);
     shape
         .points
-        .pick(&shape.mesh, &shape.topology, element, mouse, reach)
+        .pick(&shape.mesh, &shape.topology, element, mouse, size, REACH)
 }
 
 /// The new selection after a click on some points. Shift adds them, or takes them away if they

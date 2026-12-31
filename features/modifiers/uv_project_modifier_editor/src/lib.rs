@@ -42,7 +42,7 @@ fn look() -> ComponentLook {
         .added_elsewhere()
         .field(FieldLook::new("projectors", "Projectors"))
         .field(FieldLook::new("map", "UV map"))
-        .field(angle.starts_at(1.0).absent("None"))
+        .field(angle.starts_at(45.0).absent("None"))
         .field(FieldLook::new("size", "Size").decimals(3))
         .field(
             FieldLook::new("ratio", "Width / height")

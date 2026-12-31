@@ -50,7 +50,7 @@ fn look() -> ComponentLook {
         .field(FieldLook::new("shape", "Shape").variants(shapes))
         .field(size.decimals(3))
         .field(part("sharpness", "Sharpness of the corners"))
-        .field(angle.starts_at(0.02).absent("Never"))
+        .field(angle.starts_at(1.0).absent("Never"))
         .field(
             part("smallest_part", "Smallest part")
                 .starts_at(0.1)
