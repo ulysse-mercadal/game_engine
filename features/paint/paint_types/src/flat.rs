@@ -23,7 +23,7 @@ impl FlatCanvas {
 }
 
 impl Canvas for FlatCanvas {
-    fn touch(&self, dab: &Dab, found: &mut dyn FnMut(Touched)) {
+    fn touch(&self, dab: &Dab, found: &mut dyn FnMut(Touched)) -> u64 {
         let [low, high] = [-dab.radius, dab.radius].map(|by| self.to_image(dab.center + by));
         let low = low.floor().max(Vec2::ZERO).as_uvec2();
         let high = high.ceil().max(Vec2::ZERO).as_uvec2().min(self.size);
@@ -46,6 +46,8 @@ impl Canvas for FlatCanvas {
                 touch(x, y, self.origin + center * self.scale);
             }
         }
+        let area = high.saturating_sub(low);
+        u64::from(area.x) * u64::from(area.y)
     }
 
     fn at(&self, place: Vec2) -> Option<Vec2> {

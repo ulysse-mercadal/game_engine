@@ -1,4 +1,4 @@
-use glam::{IVec2, UVec2, Vec2, Vec3};
+use glam::{BVec2, IVec2, UVec2, Vec2, Vec3};
 use scene_types::Wrap;
 
 /// The pixels of an image that triangles show.
@@ -18,6 +18,12 @@ pub struct UvTriangle(pub [Vec2; 3]);
 const REACH: f32 = 32.0;
 /// The same for the part of a triangle that is under a brush.
 const PART_REACH: f32 = 1.0;
+
+/// A triangle that shows the whole image has at least twice this area, in images.
+const WHOLE_AREA: f32 = 16.0;
+/// The radius of a circle that has a whole image in it wherever its center is, in images. A
+/// mirrored image is only whole again after two of them.
+const WHOLE_RADIUS: f32 = 0.71;
 
 /// Corners of pixels that a triangle just touches count as inside.
 const TOLERANCE: f32 = 1e-4;
@@ -140,7 +146,13 @@ impl Cover {
         let pixel = point.floor();
         let index = self.index(pixel.x as i32, pixel.y as i32);
         let shown = UVec2::new(index % self.size.x, index / self.size.x);
-        shown.as_vec2() + (point - pixel)
+        let inside = point - pixel;
+        let is_turned = |axis: usize| {
+            let side = self.size[axis] as f32;
+            self.wrap[axis] == Wrap::Mirror && pixel[axis].rem_euclid(2.0 * side) >= side
+        };
+        let is_turned = BVec2::new(is_turned(0), is_turned(1));
+        shown.as_vec2() + Vec2::select(is_turned, 1.0 - inside, inside)
     }
 
     /// Whether a triangle is so large that it surely shows the whole image.
@@ -151,7 +163,13 @@ impl Cover {
     /// * `b` - The second corner.
     /// * `c` - The third corner.
     pub fn is_whole(&self, UvTriangle([a, b, c]): &UvTriangle) -> bool {
-        (*b - *a).perp_dot(*c - *a).abs() > 16.0 && !self.wrap.contains(&Wrap::Clamp)
+        let area = (*b - *a).perp_dot(*c - *a).abs();
+        let around = a.distance(*b) + b.distance(*c) + c.distance(*a);
+        let needed = match self.wrap.contains(&Wrap::Mirror) {
+            true => 2.0 * WHOLE_RADIUS,
+            false => WHOLE_RADIUS,
+        };
+        area > WHOLE_AREA && area / around >= needed && !self.wrap.contains(&Wrap::Clamp)
     }
 }
 
@@ -235,5 +253,37 @@ mod tests {
             found(Wrap::Clamp, [[1.0, 0.0], [90.0, 0.0], [1.0, 90.0]]),
             [3, 7, 7]
         );
+    }
+
+    #[test]
+    fn a_mirrored_image_turns_the_inside_of_its_pixels_too() {
+        let cover = Cover {
+            size: UVec2::splat(8),
+            wrap: [Wrap::Mirror, Wrap::Repeat],
+        };
+        for (place, expected) in [(8.9, 7.1), (-0.8, 0.8), (3.2, 3.2), (17.3, 1.3)] {
+            let point = cover.point(Vec2::new(place, 8.9) / 8.0);
+            let expected = Vec2::new(expected, 0.9);
+            assert!(point.distance(expected) < 1e-4, "{place}: {point}");
+        }
+    }
+
+    /// The thin one is long enough to have a large area.
+    #[test]
+    fn only_a_triangle_that_is_wide_everywhere_shows_the_whole_image() {
+        let is_whole = |wrap, corners: [[f32; 2]; 3]| {
+            let cover = Cover {
+                size: UVec2::splat(64),
+                wrap: [Wrap::Repeat, wrap],
+            };
+            cover.is_whole(&UvTriangle(corners.map(Vec2::from)))
+        };
+        let thin = [[0.0, 0.0], [500.0, 0.0], [0.0, 0.1]];
+        let large = [[0.0, 0.0], [90.0, 0.0], [0.0, 90.0]];
+        let narrow = [[0.0, 0.0], [90.0, 0.0], [0.0, 2.5]];
+        assert!(!is_whole(Wrap::Repeat, thin));
+        assert!(is_whole(Wrap::Repeat, large) && is_whole(Wrap::Mirror, large));
+        assert!(!is_whole(Wrap::Clamp, large));
+        assert!(is_whole(Wrap::Repeat, narrow) && !is_whole(Wrap::Mirror, narrow));
     }
 }

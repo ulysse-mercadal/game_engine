@@ -46,6 +46,9 @@ pub struct Stroke {
     /// The last one of them. Pixels that follow each other are often in the same.
     last_tile: Option<[u32; 2]>,
     changed: BTreeSet<[u32; 2]>,
+    /// How much the canvases went through for the dabs, and the most that they may.
+    work: u64,
+    most_work: u64,
 }
 
 /// What a stroke did, to undo it and to do it again.
@@ -74,7 +77,24 @@ impl Stroke {
             recent: BTreeSet::new(),
             last_tile: None,
             changed: BTreeSet::new(),
+            work: 0,
+            most_work: u64::MAX,
         }
+    }
+
+    /// The same stroke, whose brush stops once the canvases went through too much.
+    ///
+    /// # Arguments
+    ///
+    /// * `most_work` - The most that they may go through. See [`Canvas::touch`].
+    pub fn with_most_work(mut self, most_work: u64) -> Self {
+        self.most_work = most_work;
+        self
+    }
+
+    /// Whether the brush stopped before its end. See [`with_most_work`](Self::with_most_work).
+    pub fn is_too_long(&self) -> bool {
+        self.work > self.most_work
     }
 
     /// Moves the brush to a place of the screen. Each canvas shows the image in its own way, such
@@ -88,6 +108,9 @@ impl Stroke {
     pub fn go_to(&mut self, place: Vec2, brush: &Brush, canvases: &[&dyn Canvas]) {
         let step = brush.radius * 2.0 * brush.spacing;
         for mark in self.path.go_to(place, step) {
+            if self.is_too_long() {
+                return;
+            }
             self.dab(mark.center, mark.motion, brush, canvases);
         }
     }
@@ -104,7 +127,7 @@ impl Stroke {
         let radius = brush.radius;
         let mut touched: Vec<(Touched, f32, usize)> = Vec::new();
         for (number, canvas) in canvases.iter().enumerate() {
-            canvas.touch(&Dab { center, radius }, &mut |it| {
+            self.work += canvas.touch(&Dab { center, radius }, &mut |it| {
                 let falloff = (brush.falloff)(it.distance).clamp(0.0, 1.0);
                 let amount = brush.strength * falloff * it.visibility;
                 if !self.is_stronger(amount, it.index, brush) {
@@ -252,6 +275,7 @@ fn patches(pixels: &Pixels, tiles: &BTreeSet<[u32; 2]>) -> Vec<Patch> {
 mod tests {
     use super::*;
     use crate::FlatCanvas;
+    use std::cell::Cell;
 
     const CANVAS: FlatCanvas = FlatCanvas {
         size: UVec2::new(128, 8),
@@ -360,5 +384,35 @@ mod tests {
         stroke.fill(Vec2::new(60.0, 4.0), 0.1, &whole, &[&CANVAS]);
         assert_eq!(stroke.pixels.get(5), Vec4::ZERO);
         assert_eq!(stroke.pixels.get(6), Vec4::ONE);
+    }
+
+    /// An image that takes long to go through, and counts the dabs.
+    struct Slow(Cell<u64>);
+
+    impl Canvas for Slow {
+        fn touch(&self, _: &Dab, _: &mut dyn FnMut(Touched)) -> u64 {
+            self.0.set(self.0.get() + 1);
+            1000
+        }
+
+        fn at(&self, _: Vec2) -> Option<Vec2> {
+            None
+        }
+
+        fn area(&self, _: Vec2, _: &Pixels, _: f32) -> Vec<u32> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn a_stroke_stops_when_it_takes_too_long() {
+        for (most_work, dabs) in [(10_000, 11), (1_000_000, 101)] {
+            let slow = Slow(Cell::default());
+            let mut stroke = stroke().with_most_work(most_work);
+            stroke.go_to(Vec2::ZERO, &brush(), &[&slow]);
+            stroke.go_to(Vec2::X * 100.0, &brush(), &[&slow]);
+            assert_eq!(slow.0.get(), dabs);
+            assert_eq!(stroke.is_too_long(), dabs == 11);
+        }
     }
 }

@@ -321,6 +321,36 @@ impl ModelCanvas {
         found
     }
 
+    /// Puts the triangles that are the closest to the middle of the brush before the others, if the
+    /// brush may stop before the last one. See [`MAX_PASSES`].
+    ///
+    /// # Arguments
+    ///
+    /// * `center` - The middle of the brush, on the screen.
+    /// * `found` - The triangles that may be under the brush.
+    fn nearest_first(&self, center: Vec2, found: Vec<u32>) -> Vec<u32> {
+        let passes = found.iter().map(|index| {
+            let [a, b, c] = self.triangles[*index as usize].map(|corner| corner.uv);
+            (b - a).perp_dot(c - a).abs() / 2.0
+        });
+        if passes.sum::<f32>() <= MAX_PASSES as f32 {
+            return found;
+        }
+        let under = self.hit(center).map(|(index, _)| index);
+        let distance = |index: u32| {
+            let seen = self.look.seen(&self.triangles[index as usize]);
+            let points = seen.points();
+            let middle = points.iter().map(|it| it.place).sum::<Vec3>() / points.len() as f32;
+            match under == Some(index) {
+                true => 0.0,
+                false => self.look.on_screen(middle).distance(center),
+            }
+        };
+        let mut found: Vec<_> = found.into_iter().map(|it| (distance(it), it)).collect();
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|(_, index)| index).collect()
+    }
+
     /// The point of the surface that is seen at a place of the screen, from the eye.
     ///
     /// # Arguments
@@ -461,14 +491,16 @@ impl ModelCanvas {
 }
 
 impl Canvas for ModelCanvas {
-    fn touch(&self, dab: &Dab, found: &mut dyn FnMut(Touched)) {
+    fn touch(&self, dab: &Dab, found: &mut dyn FnMut(Touched)) -> u64 {
         let (low, high) = (dab.center - dab.radius, dab.center + dab.radius);
         let pixels = u64::from(self.cover.size.x) * u64::from(self.cover.size.y);
         let mut visited = 0;
         let mut under = self.under(dab.center);
-        for index in self.near(low, high) {
+        let near = self.nearest_first(dab.center, self.near(low, high));
+        let count = near.len() as u64;
+        for index in near {
             if visited > pixels * MAX_PASSES {
-                return;
+                break;
             }
             let triangle = &self.triangles[index as usize];
             let part = self.look.cut(self.look.seen(triangle), low, high);
@@ -506,6 +538,7 @@ impl Canvas for ModelCanvas {
         if let Some(under) = under {
             found(under);
         }
+        count + visited
     }
 
     fn at(&self, place: Vec2) -> Option<Vec2> {
@@ -852,5 +885,49 @@ mod tests {
         let area = canvas.area(Vec2::ZERO, &pixels, 0.0);
         assert_eq!(area.len(), 32 * 64);
         assert!(area.iter().all(|index| index % 64 < 32));
+    }
+
+    /// Each tile shows the whole image, and the one in the middle comes last.
+    #[test]
+    fn a_large_brush_paints_what_is_at_its_center_first() {
+        let tile = |column: i32, row: i32| {
+            let place = Vec3::new(column as f32, row as f32, 0.0) * 0.4;
+            square(1.0, [0.0, 1.0]).map(|triangle| {
+                triangle.map(|corner| Corner {
+                    place: corner.place * Vec3::new(0.2, 0.2, 1.0) + place,
+                    ..corner
+                })
+            })
+        };
+        let places = (-2..=2).flat_map(|row| (-2..=2).map(move |column| (column, row)));
+        let around = places.filter(|place| *place != (0, 0));
+        let mut tiles: Vec<_> = around.flat_map(|(column, row)| tile(column, row)).collect();
+        tiles.extend(tile(0, 0));
+        let canvas = ModelCanvas::new(tiles, FLAT, COVER, CAREFUL);
+        let mut closest = vec![f32::MAX; 64 * 64];
+        let dab = Dab {
+            center: FLAT.center(),
+            radius: 100.0,
+        };
+        canvas.touch(&dab, &mut |it| {
+            let known = &mut closest[it.index as usize];
+            *known = known.min(it.distance);
+        });
+        for pixel in [32 * 64 + 32, 24 * 64 + 40, 40 * 64 + 24] {
+            assert!(closest[pixel] < 0.1, "{pixel}: {}", closest[pixel]);
+        }
+    }
+
+    /// Both walls show the whole image, and the brush covers them.
+    #[test]
+    fn what_is_hidden_takes_time_too() {
+        let mut both = square(1.0, [0.0, 1.0]).to_vec();
+        both.extend(square(1.5, [0.0, 1.0]));
+        let canvas = ModelCanvas::new(both, FLAT, COVER, CAREFUL);
+        let dab = Dab {
+            center: FLAT.center(),
+            radius: 200.0,
+        };
+        assert!(canvas.touch(&dab, &mut |_| {}) >= 2 * 64 * 64);
     }
 }
