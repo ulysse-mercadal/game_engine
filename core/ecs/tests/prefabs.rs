@@ -549,3 +549,37 @@ fn a_part_can_become_a_prefab_and_stay_in_its_instance() {
     assert_eq!(only_child(&world, first), copied);
     assert_eq!(*world.get::<Lamp>(copied).unwrap(), lamp(4.0, 9.0));
 }
+
+/// The numbers of new nodes come after them, and must not start again from zero.
+#[test]
+fn numbers_of_nodes_that_are_too_large_are_refused() {
+    let (mut world, ..) = street();
+    let prefab = world.prefab("light").unwrap().clone();
+    let mut far = prefab.clone();
+    let (_, bulb) = far.nodes.pop_last().unwrap();
+    far.nodes.insert(u32::MAX, bulb);
+    let used = Prefab {
+        next_node: u32::MAX,
+        ..prefab
+    };
+    for broken in [far, used] {
+        let refused = world.set_prefab("broken", broken);
+        assert!(matches!(refused, Err(EcsError::InvalidEntity(_))));
+        assert_eq!(world.prefab("broken"), None);
+    }
+}
+
+/// The number of the node may come from a scene file.
+#[test]
+fn an_entity_with_a_node_that_is_too_large_gets_another_one() {
+    let (mut world, [model, model_bulb], _) = street();
+    let instance = PrefabInstance {
+        root: model,
+        prefab: "light".to_owned(),
+        node: u32::MAX,
+    };
+    world.insert(model_bulb, instance).unwrap();
+    world.save_prefab("light", model).unwrap();
+    let node = world.get::<PrefabInstance>(model_bulb).unwrap().node;
+    assert_eq!(node, 2);
+}

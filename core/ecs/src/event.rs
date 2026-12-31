@@ -124,6 +124,18 @@ impl Events {
         &channel.events::<E>()[unread..]
     }
 
+    /// Moves cursors to the end of every queue, so that the events sent so far are never
+    /// read with them.
+    ///
+    /// # Arguments
+    ///
+    /// * `cursors` - Where the reader stopped.
+    pub fn skip(&self, cursors: &mut EventCursors) {
+        let channels = self.by_type.iter();
+        let ends = channels.map(|(event, index)| (*event, self.channels[*index].end()));
+        cursors.0.extend(ends);
+    }
+
     /// Adds a function that is called for each event.
     ///
     /// # Arguments

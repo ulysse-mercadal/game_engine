@@ -341,3 +341,29 @@ fn a_component_is_read_and_changed_without_its_type() {
     let child = world.spawn(ChildOf(entity)).unwrap();
     assert!(!world.edit_by_id(child, ChildOf::ID, |_| true));
 }
+
+/// The one that is not declared comes last, once the others could have been inserted.
+#[test]
+fn a_late_bundle_with_an_undeclared_component_leaves_nothing() {
+    let mut world = World::new();
+    world.register::<Position>().unwrap();
+    let entity = world.spawn(()).unwrap();
+    world.set_closed(true);
+    let bundle = (Position(1.0), Name("a".into()));
+    world.deferred().insert(entity, bundle);
+    world.flush();
+    assert_eq!(world.take_failures().len(), 1);
+    assert!(!world.has::<Position>(entity));
+}
+
+/// It is the first relation of its kind, so nothing is known about it yet.
+#[test]
+fn a_late_bundle_with_a_link_to_itself_is_ignored() {
+    let mut world = World::new();
+    let entity = world.spawn(()).unwrap();
+    let bundle = (Position(1.0), ChildOf(entity));
+    world.deferred().insert(entity, bundle);
+    world.flush();
+    assert!(!world.has::<Position>(entity));
+    assert!(world.take_failures().is_empty());
+}

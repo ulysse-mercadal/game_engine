@@ -23,7 +23,9 @@ pub struct MigrationError(pub String);
 /// Components are saved through reflection, in scenes and each time a plugin is
 /// reloaded. Fields marked `#[reflect(ignore)]` are not saved and go back to
 /// their default value: use it for caches and handles. Every other field must be
-/// serializable, and maps need keys that can be written as text.
+/// serializable, and maps need keys that can be written as text. A struct inside of a list,
+/// an option, a map, a set or an enum needs `#[reflect(Default)]`, which gives a value to the
+/// fields that were not saved.
 pub trait Component:
     Reflect + Typed + GetTypeRegistration + Default + Send + Sync + 'static
 {
@@ -45,7 +47,8 @@ pub trait Component:
     const TRANSIENT: bool = false;
 
     /// Converts data saved by version `from`. Fields that only appeared or
-    /// disappeared are already handled, renames and unit changes are not.
+    /// disappeared are already handled, renames and unit changes are not. Neither is a field
+    /// that appeared in a variant of an enum.
     ///
     /// # Arguments
     ///

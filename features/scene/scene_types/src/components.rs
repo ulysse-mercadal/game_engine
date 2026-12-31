@@ -1,4 +1,5 @@
 use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use engine_api::ecs::{Component, Entity, Query, With, World};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Mat3, Quat, Vec3};
@@ -258,6 +259,7 @@ impl GlobalTransform {
 /// Draws a mesh with a material. Both are names of assets.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq)]
 #[component(id = "scene.mesh_instance")]
+#[reflect(Default)]
 pub struct MeshInstance {
     pub mesh: String,
     /// Without it, or if it does not exist, the mesh is plain white.

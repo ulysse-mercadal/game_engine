@@ -1,4 +1,5 @@
 use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use engine_api::Assets;
 use engine_api::ecs::Component;
 use glam::{Affine3A, Mat3A, Vec3, Vec3A};
@@ -30,6 +31,7 @@ pub struct Skeleton {
 engine_api::asset!(Skeleton, "skeleton.skeleton");
 
 #[derive(Reflect, Clone, Debug, Default, PartialEq)]
+#[reflect(Default)]
 pub struct SkeletonBone {
     /// Of its [`Bone`](crate::Bone).
     pub name: String,

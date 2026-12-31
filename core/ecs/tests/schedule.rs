@@ -423,3 +423,38 @@ fn panicking_destructor_of_a_dropped_change_is_contained() {
     schedule.run(&mut world, FRAME);
     assert_eq!(schedule.take_failures()[0].message, "no config");
 }
+
+#[test]
+fn events_sent_while_time_stands_still_are_lost_for_the_game() {
+    let (mut world, mut schedule) = (World::new(), schedule());
+    let received = Arc::new(Mutex::new([0; 3]));
+    let phases = [Phase::Fixed, Phase::Update, Phase::Extract];
+    for (index, phase) in phases.into_iter().enumerate() {
+        let received = received.clone();
+        let reader = FnSystem::new("reader", Access::new(), move |ctx| {
+            received.lock().unwrap()[index] += ctx.events::<Ping>().len();
+        });
+        let mut reader = SystemConfig::new(reader);
+        if phase == Phase::Update {
+            reader = reader.only_in_game();
+        }
+        schedule.add(phase, reader).unwrap();
+    }
+    let mut run = |delta, is_sending: bool| {
+        let sender = FnSystem::new("sender", Access::new(), move |ctx| {
+            if is_sending {
+                ctx.emit(Ping(1));
+            }
+        });
+        let sender = SystemConfig::new(sender).after("reader");
+        let sender = schedule.add(Phase::Extract, sender).unwrap();
+        schedule.run(&mut world, delta);
+        schedule.remove(&[sender]);
+        *received.lock().unwrap()
+    };
+
+    run(Duration::ZERO, true);
+    assert_eq!(run(FRAME, false), [0, 0, 1]);
+    run(FRAME, true);
+    assert_eq!(run(FRAME, false), [1, 1, 2]);
+}
