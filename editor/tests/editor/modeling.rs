@@ -501,6 +501,36 @@ fn the_selection_goes_on_from_the_last_element() {
     no_message(&window);
 }
 
+/// Most keyboards write a plus with Shift.
+#[test]
+fn the_plus_of_a_keyboard_goes_to_the_next_element() {
+    let mut window = edit_cube();
+    press(&mut window, Modifiers::NONE, Key::Num3);
+    click_at(&mut window, CORNER + vec2(-60.0, 40.0));
+    click_with(&mut window, CORNER - vec2(0.0, 30.0), Modifiers::COMMAND);
+    wait(&mut window);
+    assert_eq!(selected(&mut window, Domain::Face), 2);
+    let modifiers = Modifiers::ALT | Modifiers::SHIFT;
+    for pressed in [true, false] {
+        window.event_modifiers(
+            Event::Key {
+                key: Key::Plus,
+                physical_key: Some(Key::Equals),
+                pressed,
+                repeat: false,
+                modifiers,
+            },
+            modifiers,
+        );
+    }
+    window.run_steps(3);
+    wait(&mut window);
+    assert_eq!(selected(&mut window, Domain::Face), 3);
+    press(&mut window, Modifiers::ALT, Key::Minus);
+    assert_eq!(selected(&mut window, Domain::Face), 2);
+    no_message(&window);
+}
+
 #[test]
 fn a_box_selects_what_is_seen_or_everything() {
     let mut window = edit_cube();
@@ -989,6 +1019,74 @@ fn the_axes_of_a_mirror_are_in_one_field() {
     window.run_steps(3);
     assert_eq!(told(&window, "Miroir").unwrap(), "X · Z");
     no_message(&window);
+}
+
+/// Turns the option of an angle on, and reads the angle that it starts with, in degrees.
+///
+/// # Arguments
+///
+/// * `group` - The line of the menu that has the modifier.
+/// * `name` - The name of the modifier.
+/// * `title_of_group` - What opens the settings that have the option. `None` if they are open.
+/// * `option` - What the option says.
+/// * `component` - The settings of the modifier.
+/// * `setting` - The name of the angle in them.
+fn angle_turned_on(
+    [group, name]: [&str; 2],
+    title_of_group: Option<&str>,
+    option: &str,
+    [component, setting]: [&str; 2],
+) -> f64 {
+    let mut window = edit_cube();
+    open_tab(&mut window, "Modificateurs");
+    for entry in ["Ajouter un modificateur", group, name] {
+        click(&mut window, entry);
+    }
+    if let Some(label) = title_of_group {
+        title(&window, label).click();
+        window.run_steps(3);
+    }
+    let angle = |window: &Window| {
+        let world = window.state().world();
+        let value = world.value(only_modifier(window), component);
+        value.unwrap().unwrap()[setting].as_f64()
+    };
+    let toggle = |window: &mut Window| {
+        let toggle = window.get_by_role_and_label(Role::CheckBox, option);
+        toggle.click();
+        window.run_steps(3);
+    };
+    if angle(&window).is_some() {
+        toggle(&mut window);
+    }
+    assert_eq!(angle(&window), None);
+    toggle(&mut window);
+    angle(&window).expect("it is on").to_degrees()
+}
+
+#[test]
+fn the_angle_that_splits_edges_starts_with_its_usual_value() {
+    let modifier = ["Génération", "Séparation d'arêtes"];
+    let setting = ["modifier.edge_split", "angle"];
+    let angle = angle_turned_on(modifier, None, "Au-delà d'un angle", setting);
+    assert!((angle - 30.0).abs() < 1e-3, "{angle}");
+}
+
+#[test]
+fn the_angle_that_merges_faces_starts_with_a_useful_value() {
+    let modifier = ["Génération", "Remaillage"];
+    let setting = ["modifier.remesh", "flattens"];
+    let option = "Fusionner les faces à plat";
+    let angle = angle_turned_on(modifier, Some("Précision"), option, setting);
+    assert!((angle - 1.0).abs() < 1e-3, "{angle}");
+}
+
+#[test]
+fn the_angle_of_a_projector_starts_with_a_useful_value() {
+    let modifier = ["Données", "Projeter les UV"];
+    let setting = ["modifier.uv_project", "angle"];
+    let angle = angle_turned_on(modifier, Some("Image"), "Angle de vue", setting);
+    assert!((angle - 45.0).abs() < 1e-3, "{angle}");
 }
 
 /// A switch that is not the same everywhere is first turned on.
@@ -2751,6 +2849,72 @@ fn the_angle_of_the_shading_is_chosen_in_the_view() {
     wait(&mut window);
     assert_eq!(sharp(&mesh(&mut window)), 0);
     assert_eq!(drawn(&mut window), Some(12));
+    no_message(&window);
+}
+
+/// An angle that leaves no sharp edge makes the mesh as if it was smooth everywhere.
+#[test]
+fn the_angle_stays_in_the_view_without_any_sharp_edge() {
+    let mut window = edit_cube();
+    click(&mut window, "Maillage");
+    click(&mut window, "Lisser selon l'angle");
+    wait(&mut window);
+    click_box(&mut window, "Refaire quand la forme change");
+    wait(&mut window);
+    write_number(&mut window, "Angle", "120");
+    wait(&mut window);
+    let has_angle = |window: &Window| {
+        let angle = window.query_by_role_and_label(Role::SpinButton, "Angle");
+        angle.is_some()
+    };
+    assert!(has_angle(&window), "the angle can still be changed");
+    click(&mut window, "Maillage");
+    click(&mut window, "Lisser partout");
+    wait(&mut window);
+    assert!(!has_angle(&window), "there is no angle anymore");
+    no_message(&window);
+}
+
+/// The menu of the right button does the same as the list.
+#[test]
+fn choosing_the_same_shading_again_keeps_its_angle() {
+    const MODIFIER: &str = "modifier.smooth_by_angle";
+    let mut window = edit_cube();
+    click(&mut window, "Maillage");
+    click(&mut window, "Lisser selon l'angle");
+    wait(&mut window);
+    write_number(&mut window, "Angle", "1");
+    wait(&mut window);
+    window.hover_at(OVER);
+    for key in [Key::Tab, Key::G, Key::Y, Key::Num9, Key::Enter, Key::Period] {
+        press(&mut window, Modifiers::NONE, key);
+    }
+    let object = main_object(&mut window);
+    let settings = |window: &Window| {
+        let world = window.state().world();
+        let modifiers = modifiers_of(world, object).into_iter();
+        let kinds = modifiers.map(|it| format!("{:?}", world.save_component(it, MODIFIER)));
+        kinds.collect::<Vec<_>>()
+    };
+    let before = settings(&window);
+    assert_eq!(before.len(), 1);
+    let choose = |window: &mut Window, choice| {
+        window.hover_at(CENTER);
+        window.run_steps(1);
+        for pressed in [true, false] {
+            window.event(egui_button(CENTER, PointerButton::Secondary, pressed));
+            window.run_steps(2);
+        }
+        beside_the_hierarchy(window, choice).click();
+        wait(window);
+        assert_eq!(main_object(window), object);
+    };
+    choose(&mut window, "Lisser selon l'angle");
+    assert_eq!(settings(&window), before);
+    choose(&mut window, "Lisser partout");
+    assert!(settings(&window).is_empty());
+    choose(&mut window, "Lisser selon l'angle");
+    assert_eq!(settings(&window).len(), 1);
     no_message(&window);
 }
 

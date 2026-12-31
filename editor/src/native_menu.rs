@@ -144,7 +144,7 @@ fn native(line: &Line, next: &mut usize) -> Box<dyn IsMenuItem> {
     }
 }
 
-/// A shortcut as the system wants it. A key alone is left to the window, or the user
+/// A shortcut as the system wants it. A key without Cmd is left to the window, or the user
 /// could not write with it.
 ///
 /// # Arguments
@@ -152,11 +152,11 @@ fn native(line: &Line, next: &mut usize) -> Box<dyn IsMenuItem> {
 /// * `shortcut` - The shortcut.
 fn accelerator(shortcut: &KeyboardShortcut) -> Option<Accelerator> {
     let modifiers = shortcut.modifiers;
-    if modifiers.is_none() {
+    if !modifiers.command {
         return None;
     }
     let parts = [
-        (modifiers.command, "Cmd+"),
+        (true, "Cmd+"),
         (modifiers.shift, "Shift+"),
         (modifiers.alt, "Alt+"),
     ];
@@ -166,4 +166,20 @@ fn accelerator(shortcut: &KeyboardShortcut) -> Option<Accelerator> {
         .chain([shortcut.logical_key.name()])
         .collect();
     text.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_api::egui::{Key, Modifiers};
+
+    #[test]
+    fn the_keys_that_write_are_left_to_the_window() {
+        for modifiers in [Modifiers::NONE, Modifiers::SHIFT, Modifiers::ALT] {
+            let shortcut = KeyboardShortcut::new(modifiers, Key::B);
+            assert!(accelerator(&shortcut).is_none(), "{shortcut:?}");
+        }
+        let undo = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
+        assert!(accelerator(&undo).is_some());
+    }
 }

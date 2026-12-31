@@ -90,7 +90,10 @@ impl Editor {
                     Some(name) => Answer::SaveAs(name, next.clone()),
                     None => Answer::Close,
                 }),
-            Dialog::Unsaved(next) => unsaved_ui(ui, self.scene_name(), next),
+            Dialog::Unsaved(next) => {
+                let is_replaced = self.file.is_replaced(next);
+                unsaved_ui(ui, self.scene_name(), next, is_replaced)
+            }
         }
     }
 
@@ -380,12 +383,25 @@ fn save_ui(
 /// * `ui` - Where to draw it.
 /// * `scene` - Its name.
 /// * `next` - What comes after the answer.
-fn unsaved_ui(ui: &mut Ui, scene: &str, next: &Next) -> Option<Answer> {
+/// * `is_replaced` - Whether someone else wrote its file meanwhile.
+fn unsaved_ui(ui: &mut Ui, scene: &str, next: &Next, is_replaced: bool) -> Option<Answer> {
     title(ui, &tr_with("Save “{scene}”?", &[("scene", &scene)]));
+    if is_replaced {
+        let warning = tr(
+            "Its file was replaced meanwhile, by another program or an import. Save your changes \
+             under another name to keep both.",
+        );
+        ui.colored_label(Theme::of(ui).error, warning);
+        ui.add_space(8.0);
+    }
     let help = tr("Changes that are not saved will be lost.");
     ui.label(RichText::new(help).color(Theme::of(ui).secondary));
     buttons(ui, |ui| {
-        let save = Button::new(tr("Save")).kind(ButtonKind::Main).show(ui);
+        let save = match is_replaced {
+            true => tr("Save as…"),
+            false => tr("Save"),
+        };
+        let save = Button::new(save).kind(ButtonKind::Main).show(ui);
         let cancel = Button::new(tr("Cancel")).show(ui);
         let give_up = Button::new(tr("Do not save")).kind(ButtonKind::Risky);
         let give_up = give_up.show(ui);

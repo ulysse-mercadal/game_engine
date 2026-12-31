@@ -44,7 +44,7 @@ fn add_box(window: &mut Window, place: Vec3, size: Vec3) {
 ///
 /// * `window` - The window of the editor.
 /// * `object` - The object.
-fn hide_others(window: &mut Window, object: Entity) {
+pub fn hide_others(window: &mut Window, object: Entity) {
     let world = window.state_mut().world_mut();
     let instances = world.query::<(Entity, &MeshInstance)>();
     let mut all: Vec<_> = instances.iter().map(|(entity, _)| entity).collect();
@@ -99,7 +99,7 @@ fn details(window: &Window, object: Entity) -> f32 {
 ///
 /// * `window` - The window of the editor.
 /// * `expected` - A part of it.
-fn assert_told(window: &Window, expected: &str) {
+pub fn assert_told(window: &Window, expected: &str) {
     let last = window.state().messages().iter().last();
     let text = last.map_or("", |message| &message.text);
     assert!(text.contains(expected), "{text}");

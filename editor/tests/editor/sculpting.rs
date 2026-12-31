@@ -1281,3 +1281,12 @@ fn an_ai_copies_a_part_of_a_sculpture_once() {
             .any(|height| (height - 1.5).abs() < 0.01)
     );
 }
+
+/// An image cannot make a group weaker.
+#[test]
+fn only_the_brushes_that_read_an_image_have_one() {
+    let (mut window, _) = open_ball();
+    assert!(window.query_by_label("Texture du pinceau").is_some());
+    take_brush(&mut window, "Groupe");
+    assert!(window.query_by_label("Texture du pinceau").is_none());
+}

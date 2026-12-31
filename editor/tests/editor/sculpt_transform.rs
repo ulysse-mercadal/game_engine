@@ -325,3 +325,49 @@ fn an_ai_turns_a_sculpture_around_a_place_of_the_world() {
         assert!(after.distance(goal) < 1e-3, "{before} {after}");
     }
 }
+
+#[test]
+fn a_placed_pivot_comes_back_with_what_is_undone() {
+    let (mut window, object) = open_ball();
+    let start = mesh(&window, object);
+    click_tool(&mut window, "Déplacer");
+    let place = vec2(0.0, -120.0);
+    place_pivot(&mut window, MIDDLE + place);
+    let pull = |window: &mut Window, tool: &str, from: Vec2, by: Vec2| {
+        click_tool(window, tool);
+        drag(window, Modifiers::NONE, from, from + by);
+        mesh(window, object)
+    };
+    let move_up = |window: &mut Window| {
+        let handle = place + vec2(0.0, -60.0);
+        pull(window, "Déplacer", handle, vec2(0.0, -40.0))
+    };
+    let resize =
+        |window: &mut Window, from: Vec2| pull(window, "Redimensionner", from, vec2(60.0, 0.0));
+    let take_back = |window: &mut Window| {
+        undo(window);
+        ready(window);
+    };
+    let first = resize(&mut window, place);
+    assert!(*first != *start);
+    take_back(&mut window);
+    assert!(*move_up(&mut window) != *start);
+    take_back(&mut window);
+    assert!(*mesh(&window, object) == *start);
+    assert!(*resize(&mut window, place) == *first);
+    take_back(&mut window);
+
+    let moved = move_up(&mut window);
+    let higher = place + vec2(0.0, -40.0);
+    let second = resize(&mut window, higher);
+    assert!(*second != *moved);
+    take_back(&mut window);
+    take_back(&mut window);
+    redo(&mut window);
+    ready(&mut window);
+    assert!(*mesh(&window, object) == *moved);
+    let end = higher + vec2(60.0, 0.0);
+    drag(&mut window, Modifiers::NONE, higher, end);
+    assert!(*mesh(&window, object) == *second);
+    no_message(&window);
+}

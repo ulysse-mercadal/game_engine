@@ -4,7 +4,7 @@ use crate::Editor;
 use crate::dialogs::Dialog;
 use crate::disk::{Stamp, stamp};
 use crate::menus::Choice;
-use crate::project_files::{self, write_whole};
+use crate::project_files::{self, write_inside};
 use editor_api::Level;
 use editor_api::egui::{Context, ViewportCommand};
 use editor_api::ui_kit::{tr, tr_with};
@@ -65,14 +65,37 @@ impl SceneFile {
         folder.join(format!("{}.{EXTENSION}", name.trim()))
     }
 
-    /// Whether saving with this name would replace another scene.
+    /// Whether saving with this name would replace another scene, or what someone else wrote in
+    /// the file of this one.
     ///
     /// # Arguments
     ///
     /// * `name` - The name.
     pub fn would_replace(&self, name: &str) -> bool {
         let path = self.path_for(name);
-        self.path.as_ref() != Some(&path) && self.folder.join(path).exists()
+        let is_ours = self.path.as_ref() == Some(&path) && self.is_as_known();
+        !is_ours && self.folder.join(path).exists()
+    }
+
+    /// Whether this is about to open again the same scene, which someone else wrote meanwhile.
+    ///
+    /// # Arguments
+    ///
+    /// * `next` - What comes after the changes are saved or given up.
+    pub fn is_replaced(&self, next: &Next) -> bool {
+        let is_same = matches!(next, Next::OpenFile(path) if self.path.as_ref() == Some(path));
+        is_same && !self.is_as_known()
+    }
+
+    /// A name that no scene has there: this one with a number.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - The name to start from.
+    fn free_name(&self, name: &str) -> String {
+        let names = (2_u64..).map(|number| format!("{name} {number}"));
+        let mut free = names.filter(|name| !self.folder.join(self.path_for(name)).exists());
+        free.next().unwrap_or_default()
     }
 
     /// Every scene of the project, from its folder.
@@ -211,8 +234,8 @@ impl Editor {
         self.is_changed() && self.game.is_none()
     }
 
-    /// Saves the scene where it is, or asks for a name if it has none. Refuses while actions are
-    /// being run.
+    /// Saves the scene where it is, or asks for a name if it has none or if someone else wrote the
+    /// file that is about to be opened again. Refuses while actions are being run.
     ///
     /// # Arguments
     ///
@@ -222,13 +245,15 @@ impl Editor {
         if !self.can_change() {
             return;
         }
-        match self.file.path.clone() {
+        let is_replaced = next.as_ref().is_some_and(|it| self.file.is_replaced(it));
+        match self.file.path.clone().filter(|_| !is_replaced) {
             Some(path) => self.save_scene_to(ctx, path, next),
             None => self.ask_name(next),
         }
     }
 
-    /// Asks the user for the name of the scene. Refuses while actions are being run.
+    /// Asks the user for the name of the scene. Another one is proposed if someone else wrote the
+    /// file that is about to be opened again. Refuses while actions are being run.
     ///
     /// # Arguments
     ///
@@ -237,7 +262,12 @@ impl Editor {
         if !self.can_change() {
             return;
         }
-        let name = self.scene_name().to_owned();
+        let name = self.scene_name();
+        let is_replaced = next.as_ref().is_some_and(|it| self.file.is_replaced(it));
+        let name = match is_replaced {
+            true => self.file.free_name(name),
+            false => name.to_owned(),
+        };
         self.dialog = Some(Dialog::SaveAs {
             name,
             next,
@@ -317,7 +347,7 @@ impl Editor {
         let scene = scene.map_err(|error| ProjectError::new(&full, error))?;
         let text = serde_json::to_string_pretty(&scene);
         let text = text.map_err(|error| ProjectError::new(&full, error))?;
-        let written = write_whole(&full, (text + "\n").as_bytes());
+        let written = write_inside(&self.file.folder, path, (text + "\n").as_bytes());
         written.map_err(|error| ProjectError::new(&full, error))?;
         self.file.stamp = stamp(&full);
         Ok(())
