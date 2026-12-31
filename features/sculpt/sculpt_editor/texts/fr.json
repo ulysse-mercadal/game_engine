@@ -171,6 +171,7 @@
   "Thickness": "Épaisseur",
   "This brush cannot give that size to the faces": "Ce pinceau ne peut pas donner cette taille aux faces",
   "This brush cannot move such cloth": "Ce pinceau ne peut pas bouger un tel tissu",
+  "This face is in no group": "Cette face n'est dans aucun groupe",
   "This filter cannot move such cloth": "Ce filtre ne peut pas bouger un tel tissu",
   "This filter only goes one way": "Ce filtre ne va que dans un sens",
   "This mesh comes from a file. Make it editable to sculpt it.": "Ce maillage vient d'un fichier. Rendez-le modifiable pour le sculpter.",

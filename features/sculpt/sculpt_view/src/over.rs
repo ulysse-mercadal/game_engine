@@ -3,10 +3,11 @@ use engine_api::ecs::{Definition, Entity, Resource};
 use render_api::wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingResource, BindingType, BlendComponent, BlendFactor,
-    BlendOperation, BlendState, Color, ColorTargetState, ColorWrites, Device, FragmentState,
-    IndexFormat, PipelineLayoutDescriptor, RenderPass, RenderPassDescriptor, RenderPipeline,
-    RenderPipelineDescriptor, ShaderModuleDescriptor, ShaderSource, ShaderStages, TextureFormat,
-    TextureSampleType, TextureView, TextureViewDimension, VertexBufferLayout, VertexState,
+    BlendOperation, BlendState, Color, ColorTargetState, ColorWrites, Device, Face, FragmentState,
+    FrontFace, IndexFormat, PipelineLayoutDescriptor, PrimitiveState, RenderPass,
+    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, ShaderModuleDescriptor,
+    ShaderSource, ShaderStages, TextureFormat, TextureSampleType, TextureView,
+    TextureViewDimension, VertexBufferLayout, VertexState,
 };
 use render_api::{
     CreateContext, Format, InputKind, InputPort, NodeDesc, NodeKind, Output, OutputPort,
@@ -106,7 +107,30 @@ struct Pipelines {
     below: CopyImage,
     layout: BindGroupLayout,
     /// `None` if the graphics card cannot draw the layer.
-    layer: Option<RenderPipeline>,
+    layer: Option<Sides>,
+}
+
+/// What draws a layer on the sides that the scene shows of each mesh.
+struct Sides {
+    front: RenderPipeline,
+    /// The front of what a negative scale turned inside out.
+    mirrored: RenderPipeline,
+    both: RenderPipeline,
+}
+
+impl Sides {
+    /// What draws a batch.
+    ///
+    /// # Arguments
+    ///
+    /// * `batch` - The batch.
+    fn of(&self, batch: &Batch) -> &RenderPipeline {
+        match (batch.material.double_sided, batch.mirrored) {
+            (true, _) => &self.both,
+            (false, true) => &self.mirrored,
+            (false, false) => &self.front,
+        }
+    }
 }
 
 impl<L: Layer> RenderNode for OverNode<L> {
@@ -164,11 +188,13 @@ impl<L: Layer> RenderNode for OverNode<L> {
         let Some(layer) = &gpu.layer else {
             return;
         };
-        pass.set_pipeline(layer);
-        pass.set_bind_group(0, &group, &[]);
         for batch in &meshes.batches {
-            let place = values.of(batch.mesh.revision);
-            if place.is_some_and(|place| L::set(&mut pass, place, batch)) {
+            let Some(place) = values.of(batch.mesh.revision) else {
+                continue;
+            };
+            pass.set_pipeline(layer.of(batch));
+            pass.set_bind_group(0, &group, &[]);
+            if L::set(&mut pass, place, batch) {
                 let count = draw(&mut pass, meshes, batch, values.object);
                 context.counts.add(count);
             }
@@ -248,7 +274,7 @@ fn texture<'a>(context: &PassContext<'a>, name: &str) -> &'a TextureView {
     }
 }
 
-/// Draws the meshes again to multiply the image below them.
+/// Draws the meshes again to multiply the image below them, with the same sides as the scene.
 ///
 /// # Arguments
 ///
@@ -261,7 +287,7 @@ fn over_meshes(
     format: TextureFormat,
     first: &BindGroupLayout,
     shader: Shader,
-) -> RenderPipeline {
+) -> Sides {
     let source = [
         shader.start,
         VIEW_SHADER,
@@ -282,31 +308,42 @@ fn over_meshes(
     let [vertices, instances] = VERTEX_BUFFERS;
     let mut buffers = vec![Some(vertices), Some(instances)];
     buffers.extend(shader.values.map(Some));
-    device.create_render_pipeline(&RenderPipelineDescriptor {
-        label: LABEL,
-        layout: Some(&pipeline_layout),
-        vertex: VertexState {
-            module: &module,
-            entry_point: Some("vertex"),
-            compilation_options: Default::default(),
-            buffers: &buffers,
-        },
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        fragment: Some(FragmentState {
-            module: &module,
-            entry_point: Some("fragment"),
-            compilation_options: Default::default(),
-            targets: &[Some(ColorTargetState {
-                format,
-                blend: Some(DARKER),
-                write_mask: ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+    let create = |front_face, cull_mode| {
+        device.create_render_pipeline(&RenderPipelineDescriptor {
+            label: LABEL,
+            layout: Some(&pipeline_layout),
+            vertex: VertexState {
+                module: &module,
+                entry_point: Some("vertex"),
+                compilation_options: Default::default(),
+                buffers: &buffers,
+            },
+            primitive: PrimitiveState {
+                front_face,
+                cull_mode,
+                ..PrimitiveState::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(FragmentState {
+                module: &module,
+                entry_point: Some("fragment"),
+                compilation_options: Default::default(),
+                targets: &[Some(ColorTargetState {
+                    format,
+                    blend: Some(DARKER),
+                    write_mask: ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    Sides {
+        front: create(FrontFace::Ccw, Some(Face::Back)),
+        mirrored: create(FrontFace::Cw, Some(Face::Back)),
+        both: create(FrontFace::Ccw, None),
+    }
 }
 
 /// Draws the object of a batch, if it is there. Returns how many triangles there are.

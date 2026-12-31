@@ -1,10 +1,12 @@
 use crate::actions::unknown;
 use crate::colors::cover;
 use crate::sculptor::Sculptor;
+use crate::settings::SculptSettings;
 use crate::target::Target;
 use crate::whole::{Changed, Job, edited};
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology};
+use editor_api::egui::Ui;
 use editor_api::ui_kit::tr;
 use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Prepared};
 use engine_api::Task;
@@ -99,6 +101,28 @@ impl ChangeSculpture {
             command: command.id.to_owned(),
             face,
             ..Self::default()
+        }
+    }
+
+    /// The same, with what the user chose. What is at random is not the same each time.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where they ask for it.
+    /// * `command` - The command.
+    /// * `face` - The one that they point at, if there is one.
+    /// * `settings` - What they chose.
+    pub fn asked(
+        ui: &Ui,
+        command: &SculptCommand,
+        face: Option<u32>,
+        settings: &SculptSettings,
+    ) -> Self {
+        Self {
+            thickness: settings.thickness,
+            tolerance: settings.tolerance,
+            seed: ui.ctx().cumulative_frame_nr() as u32,
+            ..Self::new(command, face)
         }
     }
 

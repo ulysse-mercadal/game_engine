@@ -8,7 +8,7 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, Prep
 use engine_api::Task;
 use engine_api::ecs::{Component, Entity};
 use sculpt_editor_types::{SculptSpread, sculpt_spreads};
-use sculpt_types::{SculptInput, Spread, SpreadLook};
+use sculpt_types::{SculptInput, Spread, SpreadLook, SpreadMade, groups_of};
 use std::sync::Arc;
 
 /// Protects a part of a sculpture, or puts it in a group of faces, from a face to as far as wanted along the surface. What
@@ -79,7 +79,7 @@ impl SpreadSculpture {
     ///
     /// # Errors
     ///
-    /// Fails if there is no such spread or face, or if nothing can be sculpted.
+    /// Fails if there is no such spread or face, if the face has no group to make larger, or if nothing can be sculpted.
     fn target(&self, ctx: &ActionContext) -> Result<(Target, SculptSpread), ActionError> {
         ctx.check_stopped()?;
         let all = sculpt_spreads(ctx.extensions);
@@ -91,6 +91,9 @@ impl SpreadSculpture {
         let target = Target::now(ctx.world, object)?;
         if self.face as usize >= target.mesh.count(Domain::Face) {
             return Err(ActionError::new(tr("The mesh does not have this face")));
+        }
+        if !can_start(kind, &target.mesh, self.face) {
+            return Err(ActionError::new(tr("This face is in no group")));
         }
         Ok((target, *kind))
     }
@@ -121,6 +124,17 @@ impl SpreadSculpture {
             work: Box::new(work),
         })
     }
+}
+
+/// Whether a spread can start from a face. What makes a group larger needs one.
+///
+/// # Arguments
+///
+/// * `kind` - The spread.
+/// * `mesh` - The mesh.
+/// * `face` - The face, that the mesh has.
+pub fn can_start(kind: &SculptSpread, mesh: &EditMesh, face: u32) -> bool {
+    kind.made != SpreadMade::SameGroup || groups_of(mesh)[face as usize] != 0
 }
 
 /// How far a spread goes in the space of the mesh.

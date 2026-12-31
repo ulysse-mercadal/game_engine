@@ -208,7 +208,7 @@ fn buttons(ui: &mut Ui, ctx: &mut PanelContext, commands: &[SculptCommand]) {
     }
 }
 
-/// Does a command. What is at random is not the same each time.
+/// Does a command with what the user chose.
 ///
 /// # Arguments
 ///
@@ -221,10 +221,6 @@ fn run(ui: &Ui, ctx: &mut PanelContext, command: &SculptCommand) {
     let face = object.and_then(|object| sculptor?.pointed(object));
     let settings = ctx.session.get::<SculptSettings>();
     let settings = settings.cloned().unwrap_or_default();
-    ctx.commands.act_late(&ChangeSculpture {
-        thickness: settings.thickness,
-        tolerance: settings.tolerance,
-        seed: ui.ctx().cumulative_frame_nr() as u32,
-        ..ChangeSculpture::new(command, face)
-    });
+    let change = ChangeSculpture::asked(ui, command, face, &settings);
+    ctx.commands.act_late(&change);
 }

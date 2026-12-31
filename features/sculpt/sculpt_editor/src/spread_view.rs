@@ -1,7 +1,7 @@
 use crate::brush_panel::switch;
 use crate::hand::{Hand, starts};
 use crate::size::BrushSize;
-use crate::spread::{SpreadSculpture, in_mesh};
+use crate::spread::{SpreadSculpture, can_start, in_mesh};
 use crate::whole::read;
 use crate::whole_view::WholeChange;
 use editor_api::egui::{Pos2, Ui};
@@ -77,7 +77,7 @@ impl Hand<'_, '_> {
     pub fn draw_spread(&mut self, ui: &Ui, kind: &SculptSpread) -> bool {
         let is_taken = self.draw_whole(ui, |hand, place| hand.start_spread(kind, place));
         if !is_taken {
-            self.point(ui);
+            self.point(ui, true);
         }
         is_taken
     }
@@ -97,7 +97,8 @@ impl Hand<'_, '_> {
         }
     }
 
-    /// Starts from a place of the screen. `None` if there is no surface there.
+    /// Starts from a place of the screen. `None` if there is no surface there, or if the face has no group to make larger,
+    /// which the user is told.
     ///
     /// # Arguments
     ///
@@ -119,6 +120,10 @@ impl Hand<'_, '_> {
             keeps_mask: settings.keeps_mask && kind.made == SpreadMade::Mask,
         };
         let mesh = &self.target.mesh;
+        if !can_start(kind, mesh, face) {
+            self.ctx.commands.act(&action);
+            return None;
+        }
         let topology = self.sculptor.clay()?.surface.topology().clone();
         Some(WholeChange::Spread(Box::new(Spreading {
             spread: read(mesh, &topology, |input| action.held(kind, &input)),
