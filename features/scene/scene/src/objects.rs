@@ -9,7 +9,7 @@ use render_api::ExtractContext;
 use scene_render_types::{
     DeformedMesh, DeformedMeshes, GpuMesh, InstanceData, Sphere, visible_layers,
 };
-use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Layer, Layers, MeshInstance};
+use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Layer, Layers, LeftOut, MeshInstance};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -30,6 +30,8 @@ pub struct Objects {
     layers: Option<Layers>,
     /// Those that are not drawn, with everything below them.
     hidden: HashSet<Entity>,
+    /// Those that only this view does not draw.
+    left_out: LeftOut,
     /// Bits of the layers that the camera sees.
     visible: u32,
     /// Those that have a mesh of their own, and whether it is inside out.
@@ -46,6 +48,16 @@ pub struct Objects {
     pub bounds: Arc<Vec<Sphere>>,
     /// How many rows no group has anymore, with the times that an object had no mesh to draw: its group stays too.
     lost_rows: usize,
+}
+
+/// The objects that only this view does not draw.
+///
+/// # Arguments
+///
+/// * `ctx` - What was asked for.
+fn left_out(ctx: &ExtractContext) -> LeftOut {
+    let left_out = ctx.settings.get::<LeftOut>();
+    left_out.cloned().unwrap_or_default()
 }
 
 /// What can be drawn in one go.
@@ -128,13 +140,16 @@ impl Objects {
     }
 
     /// The objects that may be in another group than before, or not drawn anymore, or that are new. `None` if they
-    /// are too many, or if the camera sees other layers.
+    /// are too many, or if the view shows other ones.
     ///
     /// # Arguments
     ///
     /// * `ctx` - The world and the camera.
     /// * `since` - When the world was read the last time.
     fn replaced(&mut self, ctx: &ExtractContext, since: Moment) -> Option<HashSet<Entity>> {
+        if left_out(ctx) != self.left_out {
+            return None;
+        }
         let world = ctx.world;
         let mut all = changed::<Changed<MeshInstance>>(world, since);
         all.extend(changed::<Changed<DrawnMeshes>>(world, since));
@@ -217,7 +232,8 @@ impl Objects {
         for entity in replaced {
             self.remove(entity, &mut rows);
             let layer = self.layers.as_ref()?.of(entity);
-            if self.hidden.contains(&entity) || layer & self.visible == 0 {
+            let is_hidden = self.hidden.contains(&entity) || self.left_out.0.contains(&entity);
+            if is_hidden || layer & self.visible == 0 {
                 continue;
             }
             let own = instances.get(entity);
@@ -438,7 +454,9 @@ impl Objects {
             let meshes = meshes.0.iter();
             meshes.map(move |mesh| (entity, mesh, place))
         });
-        let is_drawn = |it: Entity| !hidden.contains(&it) && layers.of(it) & visible != 0;
+        let left_out = left_out(ctx);
+        let is_hidden = |it: Entity| hidden.contains(&it) || left_out.0.contains(&it);
+        let is_drawn = |it: Entity| !is_hidden(it) && layers.of(it) & visible != 0;
         let drawn = instances.iter().chain(computed);
         let drawn = drawn.filter(|(entity, ..)| is_drawn(*entity));
 
@@ -453,6 +471,7 @@ impl Objects {
             all.add_group(key, &objects, &layers, mesh(key.0, key.3));
         }
         (all.layers, all.hidden) = (Some(layers), hidden);
+        all.left_out = left_out;
         *self = all;
     }
 

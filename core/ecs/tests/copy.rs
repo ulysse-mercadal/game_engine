@@ -51,6 +51,25 @@ fn entities_copied_together_follow_each_other() {
 }
 
 #[test]
+fn what_was_copied_can_be_pasted_once_it_is_gone() {
+    let mut world = World::new();
+    let root = world.spawn(()).unwrap();
+    let top = world.spawn((Position(1.0), ChildOf(root))).unwrap();
+    world.spawn((Name("child".into()), ChildOf(top))).unwrap();
+    let copied = world.take_copy(&[top]).unwrap();
+    world.insert(top, Position(2.0)).unwrap();
+    world.despawn(root);
+    for _ in 0..2 {
+        let new = world.paste(&copied).unwrap()[&top];
+        assert_eq!(world.get::<Position>(new).unwrap().0, 1.0);
+        assert_eq!(parent(&world, new), None);
+        let children = world.sources::<ChildOf>(new);
+        assert_eq!(world.get::<Name>(children[0]).unwrap().0, "child");
+    }
+    assert_eq!(world.entity_count(), 4);
+}
+
+#[test]
 fn an_entity_is_copied_once() {
     let mut world = World::new();
     let top = world.spawn(()).unwrap();
