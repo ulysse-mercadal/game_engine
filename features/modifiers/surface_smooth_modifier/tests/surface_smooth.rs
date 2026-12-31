@@ -197,3 +197,29 @@ fn vertices_out_of_the_group_stay_while_the_volume_does() {
     let [before, after] = [&mesh, &made].map(volume);
     assert!((after - before).abs() < before * 0.001, "{before} {after}");
 }
+
+/// The shape gets thinner, but cannot get shorter.
+#[test]
+fn the_volume_stays_when_an_axis_cannot_change() {
+    let mut long = ball(16);
+    for (index, place) in long.positions_mut().iter_mut().enumerate() {
+        let bump = 1.0 + 0.1 * (index % 3) as f32;
+        *place *= Vec3::new(bump, bump, 5.0);
+    }
+    for axes in [[true, true, false], [true, false, false], [false; 3]] {
+        let smooth = SurfaceSmooth {
+            strength: 5.0,
+            repeat: 5,
+            axes,
+            ..SurfaceSmooth::default()
+        };
+        let made = apply(&smooth, &long);
+        let [before, after] = [&long, &made].map(volume);
+        let change = (after - before).abs() / before;
+        assert!(change < 0.005, "{axes:?}: {before} {after}");
+        for axis in (0..3).filter(|axis| !axes[*axis]) {
+            let mut places = long.positions().iter().zip(made.positions());
+            assert!(places.all(|(old, new)| old[axis] == new[axis]));
+        }
+    }
+}

@@ -8,7 +8,6 @@ use editor_api::{
 };
 use engine_api::Manifest;
 use modeling_editor_types::{ModifierLook, ModifierLooks};
-use std::f64::consts::PI;
 
 const COMPONENT: &str = "modifier.edge_split";
 
@@ -41,6 +40,6 @@ fn look() -> ComponentLook {
     ComponentLook::new(COMPONENT, Icon::ModifierEdgeSplit)
         .named("Edge split")
         .added_elsewhere()
-        .field(angle.starts_at(PI / 6.0).absent("Never"))
+        .field(angle.starts_at(30.0).absent("Never"))
         .field(FieldLook::new("cuts_sharp", "Sharp edges"))
 }

@@ -487,3 +487,73 @@ fn an_island_with_one_pin_keeps_its_size() {
     let is_same = |(a, b): (&Vec2, &Vec2)| a.distance(*b) < 1e-3;
     assert!(uvs(&mesh).iter().zip(&before).all(is_same));
 }
+
+/// The image goes on around the face in the middle, which is the only one to move.
+#[test]
+fn a_part_of_an_island_can_be_packed() {
+    let mesh = grid(3, false, |place| place.extend(0.0));
+    let middle = 4;
+    let mut packed = vec![Vec2::ZERO; mesh.count(Domain::Corner)];
+    project_flat(&mesh, &mut packed, &all(&mesh), [Vec3::X, Vec3::Y]);
+    let before = packed.clone();
+    let packing = Packing {
+        margin: 0.0,
+        ..Packing::default()
+    };
+    let topology = Topology::new(&mesh);
+    pack_map(&mesh, &topology, &mut packed, &[middle], &packing);
+    let own = mesh.face(middle).indices();
+    let start = [Vec2::INFINITY, Vec2::NEG_INFINITY];
+    let places = own.clone().map(|corner| packed[corner as usize]);
+    let [low, high] = places.fold(start, |[low, high], it| [low.min(it), high.max(it)]);
+    assert!(low.min_element() > -1e-3, "{low} {high}");
+    assert!(high.max_element() < 1.0 + 1e-3, "{low} {high}");
+    assert!((high - low).min_element() > 0.95, "{low} {high}");
+    for (corner, (after, before)) in (0..).zip(packed.iter().zip(&before)) {
+        assert!(own.contains(&corner) || after == before);
+    }
+}
+
+/// A seam goes through the pinned point, which becomes two points of the image. A flat surface stays as it
+/// was, and a hill almost does.
+#[test]
+fn a_pinned_point_on_a_seam_does_not_hide_its_island() {
+    let flat = |place: Vec2| place.extend(0.0);
+    let shapes: [(fn(Vec2) -> Vec3, f32); 2] = [(bump, 0.3), (flat, 1e-3)];
+    let is_near = |place: Vec3, column: f32, row: f32| {
+        let there = Vec2::new(column, row) / 3.0;
+        place.truncate().distance(there) < 1e-4
+    };
+    let methods = [Method::Conformal, Method::Even];
+    for (method, (shape, most)) in methods.into_iter().flat_map(|it| shapes.map(|to| (it, to))) {
+        let mut mesh = grid(3, false, shape);
+        mark_seams(&mut mesh, |ends| {
+            let mut ends = ends.into_iter();
+            ends.all(|end| [0.0, 1.0, 2.0].iter().any(|row| is_near(end, 1.0, *row)))
+        });
+        let faces = all(&mesh);
+        let mut before = vec![Vec2::ZERO; mesh.count(Domain::Corner)];
+        project_flat(&mesh, &mut before, &faces, [Vec3::X, Vec3::Y]);
+        mesh.set_values(Domain::Corner, MAP, before.clone())
+            .unwrap();
+        let corners = 0..mesh.count(Domain::Corner) as u32;
+        let is_pinned =
+            |corner: &u32| is_near(mesh.position(mesh.corner_vertex(*corner)), 1.0, 1.0);
+        let pinned: Vec<_> = corners.filter(is_pinned).collect();
+        assert_eq!(pinned.len(), 4);
+        pin(&mut mesh, pinned.iter().copied());
+        let unfolding = Unfolding {
+            method,
+            ..Unfolding::default()
+        };
+        unfold(&mut mesh, MAP, &faces, &unfolding);
+        let moves = uvs(&mesh).iter().zip(&before);
+        let moves: Vec<_> = moves
+            .map(|(after, before)| after.distance(*before))
+            .collect();
+        let farthest = moves.iter().copied().fold(0.0, f32::max);
+        assert!(farthest < most, "{method:?} {farthest}");
+        let mut pinned = pinned.iter().map(|corner| moves[*corner as usize]);
+        assert!(pinned.any(|moved| moved < 1e-5), "{method:?}");
+    }
+}

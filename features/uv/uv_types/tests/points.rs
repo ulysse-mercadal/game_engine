@@ -38,9 +38,28 @@ impl Strip {
     /// * `element` - What the user works on, from points to islands.
     /// * `place` - Where the mouse is, in texture coordinates.
     fn pick(&self, element: Element, place: Vec2) -> Vec<Vec2> {
+        self.pick_stretched(element, place, Vec2::ONE, 0.02)
+    }
+
+    /// The same in an image that is not a square.
+    ///
+    /// # Arguments
+    ///
+    /// * `element` - What the user works on, from points to islands.
+    /// * `place` - Where the mouse is, in texture coordinates.
+    /// * `stretch` - The size of the image on the screen.
+    /// * `distance` - How far things can be, on the screen.
+    fn pick_stretched(
+        &self,
+        element: Element,
+        place: Vec2,
+        stretch: Vec2,
+        distance: f32,
+    ) -> Vec<Vec2> {
+        let Self { mesh, topology, .. } = self;
         let picked = self
             .points
-            .pick(&self.mesh, &self.topology, element, place, 0.02);
+            .pick(mesh, topology, element, place, stretch, distance);
         let places = picked.into_iter().map(|it| self.points.places[it as usize]);
         places.collect()
     }
@@ -68,6 +87,24 @@ fn what_is_under_the_mouse_is_picked() {
     assert_eq!(strip.pick(Element::Face, inside).len(), 4);
     assert_eq!(strip.pick(Element::Island, inside).len(), 6);
     assert!(strip.pick(Element::Face, Vec2::splat(0.4)).is_empty());
+}
+
+/// The image is eight times as wide as it is high.
+#[test]
+fn distances_are_those_of_the_screen() {
+    let strip = Strip::new();
+    let pick = |element, place: [f32; 2], distance| {
+        strip.pick_stretched(element, place.into(), Vec2::new(800.0, 100.0), distance)
+    };
+    let nothing: [Vec2; 0] = [];
+    assert_eq!(pick(Element::Point, [-0.05, 0.0], 10.0), nothing);
+    assert_eq!(pick(Element::Edge, [-0.05, 0.05], 10.0), nothing);
+    let above = [0.05, -0.08];
+    assert_eq!(pick(Element::Edge, above, 10.0).len(), 2);
+    let near = pick(Element::Point, [0.04, 0.09], 50.0);
+    assert_eq!(near, [Vec2::new(0.0, 0.1)]);
+    let below = pick(Element::Edge, [0.04, 0.055], 10.0);
+    assert_eq!(below, [Vec2::splat(0.1), Vec2::new(0.0, 0.1)]);
 }
 
 #[test]

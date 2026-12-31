@@ -79,7 +79,7 @@ impl Modifier for Screw {
         let steps = self.steps.max(1);
         let edges = outline(mesh);
         let elements = edges.len().max(mesh.count(Domain::Vertex));
-        if elements.saturating_mul(steps as usize) > LARGEST {
+        if elements.max(1).saturating_mul(steps as usize) > LARGEST {
             return Err(ModifierError::too_large());
         }
         let axis = self.axis.direction();

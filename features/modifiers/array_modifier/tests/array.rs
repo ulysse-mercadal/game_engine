@@ -55,3 +55,21 @@ fn too_many_copies_are_refused() {
     };
     assert!(array.apply(&cube(), &Places::default()).is_err());
 }
+
+/// The object that the copies follow is mirrored, so every other copy is too.
+#[test]
+fn copies_in_a_mirror_still_look_outside() {
+    let object = World::new().spawn(()).unwrap();
+    let array = Array {
+        count: 2,
+        relative_offset: None,
+        constant_offset: Some(Vec3::X * 4.0),
+        object: Some(object),
+        ..Array::default()
+    };
+    let mirror = Affine3A::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    let places = Places::default().with(object, mirror);
+    let copies = array.apply(&cube(), &places).unwrap();
+    let volume = volume(&copies);
+    assert!((volume - 16.0).abs() < 1e-3, "{volume}");
+}

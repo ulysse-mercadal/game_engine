@@ -72,9 +72,22 @@ impl LevelChange {
     pub fn is_possible(self, levels: &Levelled) -> bool {
         match self {
             Self::Subdivide | Self::SubdivideFlat => levels.can_have(levels.count() + 1),
-            Self::DeleteHigher => levels.chosen.sculpted < levels.count(),
+            Self::DeleteHigher => self.start(levels).sculpted < levels.count(),
             Self::Unsubdivide | Self::Rebuild => true,
             Self::ApplyBase => levels.count() > 0,
+        }
+    }
+
+    /// The levels that the user chose before the change. What only deletes or moves details keeps those of a
+    /// modifier that is off, since the user still reads them there.
+    ///
+    /// # Arguments
+    ///
+    /// * `levels` - The levels of the object.
+    fn start(self, levels: &Levelled) -> Chosen {
+        match self {
+            Self::DeleteHigher | Self::ApplyBase => levels.stored,
+            _ => levels.chosen,
         }
     }
 
@@ -174,7 +187,7 @@ impl Ready {
     /// * `levels` - The levels.
     fn is_for(&self, change: LevelChange, levels: &Levelled) -> bool {
         self.change == change
-            && self.sculpted == levels.chosen.sculpted
+            && self.sculpted == change.start(levels).sculpted
             && Arc::ptr_eq(&self.before, &levels.mesh)
     }
 }
@@ -187,7 +200,8 @@ impl Action for ChangeLevels {
     fn prepare(&self, ctx: &ActionContext) -> Option<Task<Prepared>> {
         let levels = self.levels(ctx).ok()?;
         let change = self.change;
-        let (before, sculpted) = (levels.mesh, levels.chosen.sculpted);
+        let sculpted = change.start(&levels).sculpted;
+        let before = levels.mesh;
         Some(ctx.tasks.start(move || -> Prepared {
             let ready = Ready {
                 change,
@@ -201,14 +215,15 @@ impl Action for ChangeLevels {
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let levels = self.levels(ctx)?;
+        let start = self.change.start(&levels);
         let ready = ctx.session.remove::<Ready>();
         let after = match ready.filter(|ready| ready.is_for(self.change, &levels)) {
             Some(ready) => ready.after,
-            None => self.change.changed(&levels.mesh, levels.chosen.sculpted),
+            None => self.change.changed(&levels.mesh, start.sculpted),
         };
         let after = after.map_err(|reason| ActionError::new(tr(reason)))?;
         let counts = [levels.count(), level_count(&after)];
-        let chosen = self.change.chosen(levels.chosen, counts);
+        let chosen = self.change.chosen(start, counts);
         levels.change(ctx, self.change.label(), Some(after), chosen)
     }
 }
