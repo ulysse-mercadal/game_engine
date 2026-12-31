@@ -1,3 +1,4 @@
+use crate::validate::check_camera;
 use crate::{FileContent, materials, meshes, skins};
 use glam::{Quat, Vec3};
 use gltf::Node;
@@ -13,7 +14,8 @@ use std::collections::BTreeSet;
 /// its parents, so a deeper tree could take all the memory.
 const MAX_DEPTH: usize = 1000;
 
-/// Reads the main scene of the file, from the top of its tree. A node that comes twice
+/// Reads the main scene of the file, from the top of its tree. The nodes keep the order of the file,
+/// each one before those below it. A node that comes twice
 /// is an error, because going on could take forever.
 ///
 /// # Arguments
@@ -34,6 +36,7 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), Im
     let bones = skins::bones(content);
     let mut is_done = vec![false; document.nodes().len()];
     let mut waiting: Vec<_> = scene.nodes().map(|node| (node, None, 1)).collect();
+    waiting.reverse();
     while let Some((node, parent, depth)) = waiting.pop() {
         if depth > MAX_DEPTH {
             return Err(ImportError::new("the tree of its nodes is too deep"));
@@ -45,7 +48,9 @@ pub fn import(model: &mut ImportedModel, content: &FileContent) -> Result<(), Im
         let converted = convert(model, content, &node, parent, &bones);
         let index = model.nodes.len();
         model.nodes.push(converted);
-        waiting.extend(node.children().map(|child| (child, Some(index), depth + 1)));
+        let children = node.children().map(|child| (child, Some(index), depth + 1));
+        let children: Vec<_> = children.collect();
+        waiting.extend(children.into_iter().rev());
     }
     Ok(())
 }
@@ -66,7 +71,9 @@ fn convert(
     parent: Option<usize>,
     bones: &BTreeSet<usize>,
 ) -> ImportedNode {
-    let camera = node.camera().and_then(|it| convert_camera(model, &it));
+    let camera = node
+        .camera()
+        .and_then(|it| convert_camera(model, content, &it));
     let light = node.light().and_then(|it| convert_light(model, &it));
     let name = node.name().map(str::to_owned);
     ImportedNode {
@@ -157,14 +164,24 @@ fn find_meshes(content: &FileContent, node: &Node) -> Vec<MeshInstance> {
     instances.collect()
 }
 
-/// The camera of a node. `None` if it has no perspective. The game keeps its own camera
+/// The camera of a node. `None` if it has no perspective or is broken. The game keeps its own camera
 /// if it has one, because this one comes after it.
 ///
 /// # Arguments
 ///
 /// * `model` - The model that is read.
+/// * `content` - The file.
 /// * `camera` - The camera.
-fn convert_camera(model: &mut ImportedModel, camera: &gltf::Camera) -> Option<Camera> {
+fn convert_camera(
+    model: &mut ImportedModel,
+    content: &FileContent,
+    camera: &gltf::Camera,
+) -> Option<Camera> {
+    let index = camera.index();
+    if let Err(error) = check_camera(&content.document.as_json().cameras[index]) {
+        model.warn(format!("camera {index}: {error}"));
+        return None;
+    }
     match camera.projection() {
         Projection::Perspective(lens) => Some(Camera {
             field_of_view: lens.yfov(),

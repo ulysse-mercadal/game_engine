@@ -630,3 +630,100 @@ fn a_tree_that_is_too_deep_is_refused() {
     let error = chain(20_000).unwrap_err().to_string();
     assert!(error.contains("too deep"), "{error}");
 }
+
+#[test]
+fn an_animation_that_moves_nothing_known_is_refused() {
+    for target in [
+        json!({ "node": 99, "path": "rotation" }),
+        json!({ "node": 2, "path": "pointer" }),
+    ] {
+        let mut content = bent_file();
+        change(&mut content, "/animations/0/channels/0/target", target);
+        let error = import_json(&content).unwrap_err().to_string();
+        assert!(error.contains("animation 0"), "{error}");
+    }
+}
+
+#[test]
+fn a_mesh_without_its_positions_is_refused() {
+    let mut content = file(4, &[0, 1, 2]);
+    let position = "/meshes/0/primitives/0/attributes/POSITION";
+    change(&mut content, position, json!(99));
+    let error = import_json(&content).unwrap_err().to_string();
+    assert!(error.contains("mesh 0"), "{error}");
+}
+
+/// The names of the objects are numbered in this order, so what is added at the end of a file
+/// must come last.
+#[test]
+fn nodes_are_in_the_order_of_the_file() {
+    let content = json!({
+        "asset": { "version": "2.0" },
+        "nodes": [
+            { "name": "A", "children": [2, 3] },
+            { "name": "B" },
+            { "name": "C" },
+            { "name": "D" }
+        ],
+        "scenes": [{ "nodes": [0, 1] }]
+    });
+    let model = import_json(&content).unwrap();
+    let nodes = model.nodes.iter().map(|it| (it.name.as_str(), it.parent));
+    let nodes: Vec<_> = nodes.collect();
+    let expected = [("A", None), ("C", Some(0)), ("D", Some(0)), ("B", None)];
+    assert_eq!(nodes, expected);
+}
+
+#[test]
+fn a_camera_without_its_lens_is_left_out() {
+    let flat = json!({ "xmag": 1, "ymag": 1, "zfar": 10, "znear": 0.1 });
+    let deep = json!({ "yfov": 1, "znear": 0.1 });
+    for camera in [
+        json!({ "type": "perspective", "orthographic": flat }),
+        json!({ "type": "orthographic", "perspective": deep }),
+    ] {
+        let content = json!({
+            "asset": { "version": "2.0" },
+            "cameras": [camera],
+            "nodes": [{ "camera": 0 }],
+            "scenes": [{ "nodes": [0] }]
+        });
+        let model = import_json(&content).unwrap();
+        assert!(model.nodes[0].camera.is_none());
+        assert_eq!(model.warnings.len(), 1, "{:?}", model.warnings);
+    }
+}
+
+#[test]
+fn colors_of_an_unknown_type_are_refused() {
+    for (kind, number) in [("SCALAR", 5126), ("VEC2", 5126), ("VEC3", 5125)] {
+        let mut content = file(4, &[0, 1, 2]);
+        let accessors = content["accessors"].as_array_mut().unwrap();
+        accessors.push(json!({
+            "bufferView": 0, "componentType": number, "count": 4, "type": kind
+        }));
+        let color = "/meshes/0/primitives/0/attributes/COLOR_0";
+        change(&mut content, color, json!(2));
+        let model = import_json(&content).unwrap();
+        assert!(model.meshes.is_empty(), "{kind}");
+        assert!(model.warnings[0].contains("wrong type"), "{kind}");
+    }
+}
+
+/// A neighbor folder often has the images. Nothing else is taken from there.
+#[test]
+fn only_the_data_of_a_model_is_needed_from_other_folders() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("test.gltf");
+    let related = |uri: &str| {
+        let content = json!({ "images": [{ "uri": uri }] });
+        std::fs::write(&path, content.to_string()).unwrap();
+        with_importer(|importer| importer.related(&path))
+    };
+    for uri in ["../textures/red.PNG", "../a.bin", "data/a.raw"] {
+        assert_eq!(related(uri), Ok(vec![uri.to_owned()]));
+    }
+    for uri in ["../secret", "../letters/bank.pdf", "a/%2E%2E/../b.txt"] {
+        assert!(related(uri).is_err(), "{uri}");
+    }
+}
