@@ -429,7 +429,7 @@ impl Plugins {
         let footprint = std::mem::take(&mut plugin.footprint);
         schedule.remove(&footprint.systems);
         footprint.remove_from_world(plugin.manifest.id, world);
-        drop_safely(footprint);
+        footprint.discard();
     }
 }
 
@@ -469,5 +469,11 @@ impl Footprint {
         if let Some(mut extensions) = world.resource_mut::<Extensions>() {
             extensions.remove_plugin(plugin);
         }
+    }
+
+    /// Drops what is left once it was removed from the world. The first values of the
+    /// resources may panic, so each one is dropped on its own.
+    fn discard(self) {
+        self.resets.into_iter().for_each(drop_safely);
     }
 }

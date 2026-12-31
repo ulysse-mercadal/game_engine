@@ -15,7 +15,7 @@ use render_api::{
     PipelineNode, PortFormat, PrepareContext, RenderInputs, SceneCounts, Sending, ShaderSource,
     Value, ValueSource, Viewpoint,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// For [`Renderer::sending_limit`], while the user looks: about the time of an image on a slow
 /// card.
@@ -44,6 +44,11 @@ pub struct Renderer {
     changed: BTreeMap<String, Value>,
     /// Data of the scene, kept from one frame to the next.
     inputs: RenderInputs,
+    /// Names of the inputs that passes asked for since the pipeline was loaded. The others
+    /// are what the extractors keep for themselves.
+    provided: BTreeSet<&'static str>,
+    /// See [`Extensions::changes`], when a pipeline was last loaded.
+    plugins: u64,
     is_waiting: bool,
     /// The last update of the scene failed.
     has_failed: bool,
@@ -100,6 +105,8 @@ impl Renderer {
             loaded: None,
             changed: BTreeMap::new(),
             inputs: RenderInputs::default(),
+            provided: BTreeSet::new(),
+            plugins: 0,
             frame: 0,
             image: None,
             stats: FrameStats::default(),
@@ -149,39 +156,73 @@ impl Renderer {
         let nothing = Extensions::default();
         let extensions = world.resource::<Extensions>();
         let extensions = extensions.as_deref().unwrap_or(&nothing);
-        let mut nodes = create_nodes(&pipeline, extensions, shaders, &self.capabilities)?;
+        self.forget_reloaded(extensions.changes());
+        let nodes = create_nodes(&pipeline, extensions, shaders, &self.capabilities)?;
         let mut parameters = pipeline.parameters.clone();
         for (name, value) in &self.changed {
             if check_parameter(&pipeline, &nodes, name, value).is_ok() {
                 parameters.insert(name.clone(), value.clone());
             }
         }
+        let mut result = self.try_load(&pipeline, nodes, &parameters, world, size);
+        if result.is_err() && reset_switches(&pipeline, &mut parameters) {
+            let nodes = create_nodes(&pipeline, extensions, shaders, &self.capabilities)?;
+            result = self.try_load(&pipeline, nodes, &parameters, world, size);
+        }
+        let loaded = result?;
+        let needed: BTreeSet<_> = scene_needs(&loaded).map(|(_, need)| need.name).collect();
+        let provided = std::mem::replace(&mut self.provided, needed.clone());
+        self.inputs
+            .retain(|id| needed.contains(id) || !provided.contains(id));
+        self.loaded = Some(loaded);
+        Ok(())
+    }
+
+    /// Forgets what the extractors keep for themselves if some plugin changed since the last
+    /// time: their new version may do it in another way.
+    ///
+    /// # Arguments
+    ///
+    /// * `plugins` - See [`Extensions::changes`].
+    fn forget_reloaded(&mut self, plugins: u64) {
+        if std::mem::replace(&mut self.plugins, plugins) != plugins {
+            let provided = &self.provided;
+            self.inputs.retain(|id| provided.contains(id));
+        }
+    }
+
+    /// Makes everything that a pipeline needs, and checks that every node can draw.
+    ///
+    /// # Arguments
+    ///
+    /// * `pipeline` - The pipeline.
+    /// * `nodes` - The nodes of the pipeline.
+    /// * `parameters` - Value of each parameter.
+    /// * `world` - The world to draw.
+    /// * `size` - Size of the image, in pixels.
+    fn try_load(
+        &mut self,
+        pipeline: &Pipeline,
+        mut nodes: BTreeMap<String, LoadedNode>,
+        parameters: &BTreeMap<String, Value>,
+        world: &World,
+        size: [u32; 2],
+    ) -> Result<Loaded, Vec<GraphError>> {
         let nothing = Memory::default();
         let old = self.loaded.as_ref();
         let old = old.map_or(&nothing, |old| &old.layout.memory);
-        let mut layout = self.layout(&pipeline, &mut nodes, &parameters, size, old);
-        if layout.is_err() {
-            for switch in switches(&pipeline) {
-                let default = pipeline.parameters.get(switch).cloned();
-                parameters.extend(default.map(|value| (switch.clone(), value)));
-            }
-            layout = self.layout(&pipeline, &mut nodes, &parameters, size, old);
-        }
         let loaded = Loaded {
-            layout: layout?,
-            pipeline,
+            layout: self.layout(pipeline, &mut nodes, parameters, size, old)?,
+            pipeline: pipeline.clone(),
             nodes,
-            parameters,
+            parameters: parameters.clone(),
             size,
             outdated: false,
             failure: None,
         };
         self.extract(&loaded, world)?;
         self.record(&loaded, None)?;
-        let needed: Vec<_> = scene_needs(&loaded).map(|(_, need)| need.name).collect();
-        self.inputs.retain(|id| needed.contains(&id));
-        self.loaded = Some(loaded);
-        Ok(())
+        Ok(loaded)
     }
 
     /// Changes parameters of the pipeline from the next frame. If it cannot work with
@@ -402,6 +443,8 @@ impl Renderer {
     /// * `loaded` - The pipeline and its state.
     /// * `world` - The world to draw.
     fn extract(&mut self, loaded: &Loaded, world: &World) -> Result<SceneCounts, Vec<GraphError>> {
+        let needed = scene_needs(loaded).map(|(_, need)| need.name);
+        self.provided.extend(needed);
         let mut inputs = std::mem::take(&mut self.inputs);
         let mut counts = SceneCounts::default();
         let limit = self.sending_limit.filter(|_| !self.has_failed);
@@ -666,6 +709,23 @@ fn scene_needs(loaded: &Loaded) -> impl Iterator<Item = (&str, Definition)> {
 fn switches(pipeline: &Pipeline) -> impl Iterator<Item = &String> {
     let nodes = pipeline.nodes.values();
     nodes.filter_map(|node| node.when.as_ref())
+}
+
+/// Gives their first state to the switches. Returns whether one of them had another one.
+///
+/// # Arguments
+///
+/// * `pipeline` - The pipeline.
+/// * `parameters` - Value of each parameter.
+fn reset_switches(pipeline: &Pipeline, parameters: &mut BTreeMap<String, Value>) -> bool {
+    let mut has_changed = false;
+    for switch in switches(pipeline) {
+        if let Some(default) = pipeline.parameters.get(switch) {
+            let old = parameters.insert(switch.clone(), default.clone());
+            has_changed |= old.as_ref() != Some(default);
+        }
+    }
+    has_changed
 }
 
 /// The state of a pass.

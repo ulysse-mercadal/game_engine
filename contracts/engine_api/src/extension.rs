@@ -122,6 +122,16 @@ impl<T: ?Sized + Send + Sync + 'static> Extension<'_, T> {
 }
 
 impl<T: ?Sized> SharedExtension<T> {
+    /// Whether both are the very same item. The one that a plugin brings once it is reloaded
+    /// is another one, whose code and types may have changed.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The one to compare with.
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.item, &other.item)
+    }
+
     /// See [`Extension::call`].
     ///
     /// # Arguments

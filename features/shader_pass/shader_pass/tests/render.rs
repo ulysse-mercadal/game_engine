@@ -557,11 +557,24 @@ fn a_switch_of_another_pipeline_does_not_prevent_loading() {
     });
 }
 
+const COPY_TWICE: &str = "
+    @group(0) @binding(0) var source: texture_2d<f32>;
+
+    struct Copies {
+        @location(0) color: vec4f,
+        @location(1) other: vec4f,
+    }
+
+    @fragment fn main() -> Copies {
+        let color = textureLoad(source, vec2i(0), 0);
+        return Copies(color, color);
+    }";
+
 #[test]
 fn a_node_is_tried_when_it_is_turned_on() {
-    with_every_api(&[("gradient", GRADIENT), ("invert", INVERT)], |studio| {
-        let mut wrong = shader("invert", json!({ "source": "gradient.color" }));
-        wrong["settings"]["outputs"]["color"]["format"] = json!("rgba8uint");
+    with_every_api(&[("gradient", GRADIENT), ("copy", COPY_TWICE)], |studio| {
+        let mut wrong = shader("copy", json!({ "source": "gradient.color" }));
+        wrong["settings"]["outputs"]["other"] = json!({ "format": "rgba8uint" });
         let mut pipeline = with_switch(wrong, true);
         pipeline["parameters"]["on"] = json!(false);
         studio.load(pipeline).unwrap();

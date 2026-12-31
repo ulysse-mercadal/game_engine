@@ -9,15 +9,16 @@ use std::process::ExitCode;
 const SIZE: [u32; 2] = [1280, 960];
 
 fn main() -> ExitCode {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let [model, image] = &arguments[..] else {
         eprintln!("usage: snapshot <model> <image.png>");
         return ExitCode::FAILURE;
     };
-    match run(Path::new(model), Path::new(image)) {
+    let model = Path::new(model);
+    match run(model, Path::new(image)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{model}: {error}");
+            eprintln!("{}: {error}", model.display());
             ExitCode::FAILURE
         }
     }

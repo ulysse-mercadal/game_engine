@@ -39,6 +39,7 @@ fn describe(kind: &str) -> NodeDesc {
             ..node(&["source", "history"], &[("color", like_source(1.0))])
         },
         "ids" => node(&[], &[("color", new(TextureFormat::R32Uint))]),
+        "signed" => node(&[], &[("color", new(TextureFormat::Rgba8Sint))]),
         "count" => node(&[], &[("buffer", Output::Buffer(BufferDesc { size: 16 }))]),
         "huge" => node(&[], &[("color", exact([100_000, 1]))]),
         "rays" => NodeDesc {
@@ -618,6 +619,15 @@ fn a_depth_texture_cannot_be_shown() {
         "scene.depth",
     ));
     assert_eq!(result.unwrap_err(), [(None, Problem::WrongFinalOutput)]);
+}
+
+#[test]
+fn a_texture_of_integers_cannot_be_shown() {
+    for kind in ["ids", "signed"] {
+        let result = plan(&pipeline(json!({ "a": { "kind": kind } }), "a.color"));
+        let expected = [(None, Problem::WrongFinalOutput)];
+        assert_eq!(result.unwrap_err(), expected, "{kind}");
+    }
 }
 
 #[test]
