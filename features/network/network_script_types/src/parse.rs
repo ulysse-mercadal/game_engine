@@ -4,6 +4,7 @@ use crate::{Block, BlockKind, Body, Call, Expression, ExpressionKind, WordKind, 
 use full_moon::ast::{self, Expression as Lua, Stmt};
 use full_moon::node::Node;
 use full_moon::tokenizer::{Symbol, TokenReference, TokenType};
+use full_moon::visitors::Visitor;
 use network_types::{Moment, NetworkError};
 use std::ops::Range;
 
@@ -29,6 +30,33 @@ pub fn parse(text: &str) -> Result<Body, NetworkError> {
     }
     let reader = Reader { text };
     Ok(reader.body(tree.ast().nodes(), 0, None))
+}
+
+/// Every call of a script, even those in what blocks show as code. The ones that are not simple,
+/// such as `a.b()`, are left out.
+///
+/// # Arguments
+///
+/// * `text` - Text of the script, which is valid Lua.
+pub fn calls(text: &str) -> Vec<Call> {
+    let tree = full_moon::parse_fallible(text, full_moon::LuaVersion::lua54());
+    let mut calls = Calls {
+        reader: Reader { text },
+        found: Vec::new(),
+    };
+    calls.visit_ast(tree.ast());
+    calls.found
+}
+
+struct Calls<'a> {
+    reader: Reader<'a>,
+    found: Vec<Call>,
+}
+
+impl Visitor for Calls<'_> {
+    fn visit_function_call(&mut self, call: &ast::FunctionCall) {
+        self.found.extend(self.reader.call(call));
+    }
 }
 
 /// Whether a text is one value and nothing else. A comment is refused, because it would
