@@ -5,7 +5,7 @@ use editor_api::ui_kit::Icon;
 use editor_api::{SavedFile, SavesFiles, WorldView};
 use engine_api::Assets;
 use engine_api::ecs::World;
-use material_types::{EXTENSION, MaterialFiles};
+use material_types::{EXTENSION, MaterialFiles, image_paths};
 use scene_types::{Image, Material};
 
 /// Saves those that the user changed.
@@ -49,6 +49,9 @@ impl SavesFiles for SavedMaterials {
         };
         for path in files.paths().filter(|path| files.is_changed(&assets, path)) {
             if let Some(material) = assets.get::<Material>(path) {
+                for image in image_paths(&material.images) {
+                    game_files.set_use(image, files.use_of(&assets, image));
+                }
                 game_assets.insert(path, material.clone());
                 game_files.add(path);
             }
@@ -92,5 +95,52 @@ impl AssetKind for MaterialKind {
 
     fn extensions(&self, _: WorldView) -> Vec<String> {
         vec![EXTENSION.to_owned()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use material_types::ImageUse;
+    use scene_types::{Filter, MaterialImages, Wrap};
+
+    /// The game reads the image by itself, but not the material that says how it is used.
+    #[test]
+    fn a_game_uses_the_images_of_a_changed_material_as_the_editor_does() {
+        const MATERIAL: &str = "materials/a.material";
+        const IMAGE: &str = "textures/a.png";
+        let usage = ImageUse {
+            wrap: [Wrap::Clamp; 2],
+            filter: Filter::Pixelated,
+        };
+        let mut image = Image::filled([1, 1], [7; 4]).unwrap();
+        (image.wrap, image.filter) = (usage.wrap, usage.filter);
+        let images = MaterialImages {
+            color: Some(IMAGE.to_owned()),
+            ..MaterialImages::default()
+        };
+        let material = Material {
+            images,
+            ..Material::default()
+        };
+        let mut assets = Assets::default();
+        assets.insert(IMAGE, image);
+        assets.insert(MATERIAL, material);
+        let mut files = MaterialFiles::default();
+        files.set_read(&assets, IMAGE, 1, None);
+        files.add(MATERIAL);
+        let mut world = World::new();
+        world.insert_resource(assets);
+        world.insert_resource(files);
+        let mut game = World::new();
+        game.insert_resource(Assets::default());
+        game.insert_resource(MaterialFiles::default());
+
+        SavedMaterials.lend(WorldView::new(&world), &mut game);
+        let assets = game.resource::<Assets>().unwrap();
+        assert!(assets.get::<Material>(MATERIAL).is_some());
+        assert!(assets.get::<Image>(IMAGE).is_none(), "it did not change");
+        let files = game.resource::<MaterialFiles>().unwrap();
+        assert_eq!(files.use_of(&assets, IMAGE), usage);
     }
 }

@@ -1,6 +1,6 @@
 use crate::place::real_place;
 use crate::{BoneShape, automatic_weights};
-use edit_mesh_types::{EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Weights};
+use edit_mesh_types::{Domain, EditMesh, EditableMesh, ReplaceMesh, StoredMesh, Weight, Weights};
 use engine_api::ecs::{ChildOf, Entity, World};
 use engine_api::{Assets, Batch, Command, CommandError, RemoveComponent, SetComponent};
 use glam::{Affine3A, Vec3};
@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 /// Attaches the mesh of an object to a skeleton, as both really are, whatever an animation shows
 /// for now. The object gets its own mesh if others share it. Each vertex gets weights for
-/// the bones around it. The object goes near the bones in the tree if it was apart, so that they
+/// the bones around it, unless the object is not attached yet and its mesh already has weights for
+/// these bones, such as those that [`DetachFromBones`] leaves. The object goes near the bones in the tree if it was apart, so that they
 /// are found, and stays at the same place.
 pub struct AttachToBones {
     pub object: Entity,
@@ -84,12 +85,14 @@ impl AttachToBones {
         let (path, mesh) = stored(world, self.object)?;
         let mut mesh = EditMesh::clone(&mesh);
         let refused = |error: edit_mesh_types::EditMeshError| CommandError::new(error.to_string());
-        let old = known_bones(world, self.object).unwrap_or_default();
-        let old: HashSet<_> = old.into_iter().map(|bone| bone.name).collect();
-        mesh.set_weights(without(mesh.weights(), &old))
-            .map_err(refused)?;
-        let weights = automatic_weights(&mesh, &place, &shapes).map_err(refused)?;
-        mesh.set_weights(weights).map_err(refused)?;
+        if world.has::<Skin>(self.object) || !has_weights(&mesh, &shapes) {
+            let old = known_bones(world, self.object).unwrap_or_default();
+            let old: HashSet<_> = old.into_iter().map(|bone| bone.name).collect();
+            mesh.set_weights(without(mesh.weights(), &old))
+                .map_err(refused)?;
+            let weights = automatic_weights(&mesh, &place, &shapes).map_err(refused)?;
+            mesh.set_weights(weights).map_err(refused)?;
+        }
         let mut changes: Vec<Box<dyn Command>> = vec![
             Box::new(ReplaceMesh::new(path, mesh)),
             Box::new(SetComponent::new(self.object, &Skin::default())),
@@ -140,6 +143,21 @@ impl AttachToBones {
             Box::new(SetComponent::new(self.object, &transform)),
         ])
     }
+}
+
+/// Whether some of these bones pull a mesh.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `bones` - The bones to look for.
+fn has_weights(mesh: &EditMesh, bones: &[BoneShape]) -> bool {
+    let weights = mesh.weights();
+    let is_bone = |group: &String| bones.iter().any(|bone| bone.name == *group);
+    let groups: Vec<_> = weights.groups().iter().map(is_bone).collect();
+    let pulls = |weight: &Weight| weight.value > 0.0 && groups[weight.group as usize];
+    let mut vertices = 0..mesh.count(Domain::Vertex) as u32;
+    vertices.any(|vertex| weights.of(vertex).iter().any(pulls))
 }
 
 /// Whether an entity is somewhere below another one.

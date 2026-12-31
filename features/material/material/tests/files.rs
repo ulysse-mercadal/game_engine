@@ -4,7 +4,7 @@ use edit_mesh_types::{EditMesh, EditableMesh, StoredMesh};
 use engine::Engine;
 use engine_api::ecs::{Entity, World};
 use engine_api::{Assets, Command, Tasks};
-use material_types::{FileState, MaterialFiles, PutMaterial, encode_image};
+use material_types::{FileState, MaterialFile, MaterialFiles, PutImage, PutMaterial, encode_image};
 use scene_types::{Image, Material, MeshInstance, Wrap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -223,4 +223,61 @@ fn what_the_user_changed_stays_when_the_plugin_starts_again() {
     let changed = game.assets(|assets| files.changed(assets)).unwrap();
     let changed: Vec<_> = changed.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(changed, [MATERIAL]);
+}
+
+/// The image of a material is only known once the material is read.
+#[test]
+fn a_game_that_settles_has_the_images_of_its_materials() {
+    let (mut game, _) = Game::new();
+    game.write(MATERIAL, paint(0.25).as_bytes());
+    game.write_image(50);
+    let failures = game.engine.settle();
+    assert!(failures.is_empty(), "{failures:?}");
+    assert_eq!(game.roughness(), 0.25);
+    let is_read = game.assets(|assets| assets.get::<Image>(IMAGE).is_some());
+    assert!(is_read, "the image of the material is not read");
+    assert_eq!(game.first_byte(), 50);
+}
+
+/// The user changes how an image is used, which only the materials that are read follow.
+#[test]
+fn another_material_leaves_an_image_as_the_user_uses_it() {
+    const OTHER: &str = "materials/Other.material";
+    let (mut game, _) = Game::new();
+    for path in [MATERIAL, OTHER] {
+        game.write(path, paint(0.25).as_bytes());
+    }
+    game.write_image(50);
+    game.update();
+    let (material, mut image) = game.assets(|assets| {
+        let material = assets.get::<Material>(MATERIAL).unwrap().clone();
+        (material, assets.get::<Image>(IMAGE).unwrap().clone())
+    });
+    image.wrap = [Wrap::Repeat; 2];
+    let image = PutImage {
+        path: IMAGE.to_owned(),
+        image: Some(image),
+    };
+    let material = PutMaterial {
+        path: MATERIAL.to_owned(),
+        material: Some(material),
+    };
+    let world = game.engine.world_mut();
+    Box::new(image).apply(world).unwrap();
+    Box::new(material).apply(world).unwrap();
+    let object = MeshInstance {
+        mesh: String::new(),
+        material: OTHER.to_owned(),
+    };
+    world.spawn(object).unwrap();
+    game.update();
+    let is_read = game.assets(|assets| assets.get::<Material>(OTHER).is_some());
+    assert!(is_read);
+    let wrap = game.assets(|assets| assets.get::<Image>(IMAGE).unwrap().wrap);
+    assert_eq!(wrap, [Wrap::Repeat; 2]);
+    let files = game.world().resource::<MaterialFiles>().unwrap();
+    let changed = game.assets(|assets| files.changed(assets)).unwrap();
+    let written = changed.iter().find(|(path, _)| path == MATERIAL);
+    let written = MaterialFile::parse(&written.expect("it is saved").1).unwrap();
+    assert_eq!(written.images().next().unwrap().1.wrap, [Wrap::Repeat; 2]);
 }

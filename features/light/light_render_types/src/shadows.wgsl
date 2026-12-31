@@ -21,7 +21,8 @@ const SOFT: f32 = 5.0;
 const TURN: mat2x2f = mat2x2f(0.8660254, 0.5, -0.5, 0.8660254);
 
 /// How much of a light reaches a point, from 0 to 1. For the sun, the first map that has the
-/// point is read: what is further than one can still be in the next one.
+/// point is read: what is further than one can still be in the next one. All of it does in a
+/// pipeline without shadow maps, where the texture is a single pixel.
 ///
 /// # Arguments
 ///
@@ -29,7 +30,7 @@ const TURN: mat2x2f = mat2x2f(0.8660254, 0.5, -0.5, 0.8660254);
 /// * `position` - The point, in the world.
 /// * `normal` - The one of the surface there, with a length of 1.
 fn lit_part(light: Light, position: vec3f, normal: vec3f) -> f32 {
-    if light.map_count == 0u {
+    if light.map_count == 0u || textureDimensions(shadow_maps).y == 1u {
         return 1.0;
     }
     if light.range > 0.0 {
