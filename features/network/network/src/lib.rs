@@ -68,7 +68,8 @@ struct Running(Option<Session>);
 
 /// Runs a frame of the network, if the game is played with others. When it is not, or
 /// after an error, what was open closes. The status is new each time a game starts, so
-/// a session whose status says that it is off belongs to the game before.
+/// a session whose status says that it is off belongs to the game before. An error is also
+/// printed, because only the editor shows the status.
 ///
 /// # Arguments
 ///
@@ -92,6 +93,7 @@ fn step(world: &mut World, delta: Duration) {
     match result {
         Ok(session) => _ = world.insert_resource(Running(Some(session))),
         Err(error) => {
+            eprintln!("network: {error}");
             if let Some(mut status) = world.resource_mut::<NetworkStatus>() {
                 status.state = LinkState::Failed(error.to_string());
             }

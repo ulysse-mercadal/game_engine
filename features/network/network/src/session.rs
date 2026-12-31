@@ -576,7 +576,9 @@ impl Session {
         });
     }
 
-    /// Tells how the session goes.
+    /// Tells how the session goes. What the script says and what goes wrong are also printed,
+    /// because only the editor shows the status. An error that is still in the status is not
+    /// printed again.
     ///
     /// # Arguments
     ///
@@ -610,6 +612,10 @@ impl Session {
             status.log_message(message);
         }
         for problem in self.problems.drain(..) {
+            let is_known = |it: &NetworkProblem| it.is_error && it.text == problem.text;
+            if !problem.is_error || !status.problems.iter().any(is_known) {
+                eprintln!("network: {}", problem.text);
+            }
             status.log_problem(problem);
         }
     }

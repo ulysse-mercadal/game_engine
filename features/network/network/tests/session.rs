@@ -1,5 +1,5 @@
 use engine::Engine;
-use engine_api::ecs::{Entity, Value};
+use engine_api::ecs::{Changed, Entity, Value};
 use engine_api::{Assets, Key, Launch, LogicPlugin, LogicRegistrar, Manifest};
 use glam::Vec3;
 use network_types::{
@@ -9,6 +9,7 @@ use network_types::{
 use scene_types::{DrawnMeshes, MeshInstance, Transform};
 use std::net::TcpListener;
 use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -232,6 +233,18 @@ fn players_move_in_all_games() {
     let places = party.games.iter().map(|game| position(game, 2).x);
     let places: Vec<_> = places.collect();
     assert!((places[0] - places[1]).abs() < 0.01, "{places:?}");
+}
+
+/// The script of the server is the one of the example.
+#[test]
+fn a_client_that_cheats_moves_as_fast_as_the_others() {
+    let script = EXAMPLE.replace("x = axis(\"Left\", \"Right\")", "x = 127");
+    assert_ne!(script, EXAMPLE);
+    let mut party = Party::with_clients(&script, 1);
+    let start = position(&party.games[0], 1).x;
+    party.run(100);
+    let distance = position(&party.games[0], 1).x - start;
+    assert!((2.5..3.5).contains(&distance), "{distance}");
 }
 
 #[test]
@@ -755,4 +768,66 @@ fn an_object_that_is_gone_is_an_error_of_the_script() {
         texts(&party.games[0]),
         ["game.lua:1: set: there is no object 1"]
     );
+}
+
+/// Lua does not make a difference between 0 and 0.0.
+#[test]
+fn a_value_that_is_already_there_changes_nothing() {
+    for (field, value) in [("translation.x", "0"), ("translation", "{ 0, 0, 0 }")] {
+        let set = format!("set(1, \"scene.transform\", \"{field}\", {value})");
+        let mut party = Party::new(&format!("on_tick(\"server\", function() {set} end)"));
+        party.run(5);
+        let moment = party.games[0].world().moment();
+        party.run(20);
+        assert_eq!(texts(&party.games[0]), Vec::<String>::new());
+        let world = party.games[0].world();
+        let changed = world.query_since::<(Entity, Changed<Transform>)>(moment);
+        assert_eq!(changed.iter().count(), 0, "{field}");
+    }
+}
+
+/// Tells this program to play the games whose output is read by the one that started it.
+const TOLD_GAMES: &str = "NETWORK_TOLD_GAMES";
+
+/// The program that plays has no editor to show what goes wrong. An error that comes again is
+/// only told once.
+#[test]
+fn problems_are_told_without_the_editor() {
+    if std::env::var_os(TOLD_GAMES).is_some() {
+        return play_told_games();
+    }
+    let program = std::env::current_exe().unwrap();
+    let output = Command::new(program)
+        .args(["--exact", "problems_are_told_without_the_editor"])
+        .arg("--nocapture")
+        .env(TOLD_GAMES, "1")
+        .output()
+        .unwrap();
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{told}");
+    for text in [
+        "no object of the scene has a `NetworkGame`",
+        "the script says hello",
+        "there is no object 99",
+    ] {
+        assert_eq!(told.matches(text).count(), 1, "{text}\n→ {told}");
+    }
+}
+
+/// Plays a game without a script, then one whose script talks and is wrong at each tick.
+fn play_told_games() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut server = game(folder.path(), Launch::Host(ANY_PORT.to_owned()));
+    let world = server.world_mut();
+    for entity in world.entities().collect::<Vec<_>>() {
+        world.despawn(entity);
+    }
+    for _ in 0..3 {
+        assert!(server.update(FRAME).is_empty());
+    }
+    let script = r#"
+        on_start("server", function() log("the script says hello") end)
+        on_tick("server", function() get(99, "scene.transform") end)
+    "#;
+    Party::new(script).run(20);
 }
