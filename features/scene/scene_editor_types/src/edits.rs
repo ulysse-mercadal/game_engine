@@ -180,7 +180,7 @@ pub fn move_to(
     entities: &[Entity],
     parent: Option<Entity>,
 ) {
-    let moved = without_children(world, entities).into_iter();
+    let moved = entities.iter().copied();
     let moved =
         moved.filter(|entity| Some(*entity) != parent && parent_of(world, *entity) != parent);
     let changes = moved.map(|entity| {
@@ -237,7 +237,7 @@ fn run_all<C: Command + 'static>(
 ///
 /// * `world` - The scene.
 /// * `entities` - The entities.
-fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
+pub fn without_children(world: WorldView, entities: &[Entity]) -> Vec<Entity> {
     let all: HashSet<_> = entities.iter().copied().collect();
     let is_below = |entity: &Entity| ancestors(world, *entity).any(|it| all.contains(&it));
     let tops = entities.iter().filter(|entity| !is_below(entity));

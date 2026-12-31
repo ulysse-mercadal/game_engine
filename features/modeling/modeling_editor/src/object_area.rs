@@ -13,6 +13,7 @@ use scene_editor_types::{Projection, ToolContext};
 use scene_types::{DrawnMeshes, GlobalTransform, Mesh, MeshInstance};
 
 /// Starts an area when the user drags the left button, or moves the object that they drag if they hold the tool for it.
+/// The effect that they chose for a mesh is not for objects, since nothing shows it here: only keys change it.
 ///
 /// # Arguments
 ///
@@ -26,7 +27,7 @@ pub fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
         return;
     }
     let pressed = ui.input(|input| input.pointer.press_origin());
-    let mode = ui.input(|input| Mode::of_box(input, state.effect));
+    let mode = ui.input(|input| Mode::of_box(input, Mode::Replace));
     if state.own_tool == OwnTool::Grab
         && let Some(under) = pressed.and_then(|at| (ctx.pick)(at))
     {
@@ -50,7 +51,7 @@ pub fn start(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
     });
 }
 
-/// Selects the objects that have a part in a zone.
+/// Selects the objects that have a part in a zone. They replace the selection unless they are added or removed.
 ///
 /// # Arguments
 ///
@@ -63,20 +64,13 @@ pub fn select(ctx: &mut ToolContext, zone: Zone, mode: Mode) {
     found.retain(|it| is_in(world, ctx.projection, *it, zone));
     let old = ctx.selection.entities().to_vec();
     let is_found = |it: &Entity| found.contains(it);
-    let is_new = |it: &Entity| !old.contains(it);
     let new: Vec<_> = match mode {
-        Mode::Replace => found,
         Mode::Remove => old.into_iter().filter(|it| !is_found(it)).collect(),
-        Mode::Intersect => old.into_iter().filter(is_found).collect(),
         Mode::Add => {
-            let added: Vec<_> = found.into_iter().filter(is_new).collect();
+            let added: Vec<_> = found.into_iter().filter(|it| !old.contains(it)).collect();
             old.into_iter().chain(added).collect()
         }
-        Mode::Toggle => {
-            let kept: Vec<_> = old.iter().copied().filter(|it| !is_found(it)).collect();
-            let added: Vec<_> = found.iter().copied().filter(is_new).collect();
-            kept.into_iter().chain(added).collect()
-        }
+        _ => found,
     };
     ctx.selection.select_all(new);
 }

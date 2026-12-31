@@ -484,7 +484,11 @@ fn move_to(ctx: &mut PanelContext, objects: &[Entity], parent: Option<Entity>) {
     let objects = objects.iter().copied();
     let objects: Vec<_> = objects.filter(|object| Some(*object) != parent).collect();
     if !objects.is_empty() {
-        ctx.commands.act(&MoveObjects { objects, parent });
+        ctx.commands.act(&MoveObjects {
+            objects,
+            parent,
+            ..MoveObjects::default()
+        });
     }
 }
 

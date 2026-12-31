@@ -230,12 +230,17 @@ pub fn run_on_objects(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, acti
             let mut objects = selected;
             objects.retain(|it| Some(*it) != parent);
             if !objects.is_empty() {
-                ctx.commands.act(&MoveObjects { objects, parent });
+                ctx.commands.act(&MoveObjects {
+                    objects,
+                    parent,
+                    ..MoveObjects::default()
+                });
             }
         }
         ObjectAction::Detach => ctx.commands.act(&MoveObjects {
             objects: selected,
             parent: None,
+            takes_apart: true,
         }),
         ObjectAction::Group => ctx.commands.act(&MakeGroup { objects: selected }),
         ObjectAction::Hide => ctx.commands.act(&ShowObjects {
@@ -263,11 +268,8 @@ pub fn run_on_objects(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, acti
         }
         ObjectAction::Add => Popup::open_id(ui.ctx(), add_window()),
         ObjectAction::Copy => {
-            let names = selected.iter().map(|it| name(ctx.world, *it));
-            ui.copy_text(names.collect::<Vec<_>>().join(
-                "
-",
-            ));
+            let names: Vec<_> = selected.iter().map(|it| name(ctx.world, *it)).collect();
+            ui.copy_text(names.join("\n"));
             ctx.commands.act(&KeepCopies { objects: selected });
         }
         ObjectAction::Paste => ctx.commands.act(&PasteCopies {}),
