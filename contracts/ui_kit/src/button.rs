@@ -116,7 +116,7 @@ impl<'a> Button<'a> {
             true => ui.available_width(),
             false => self.width(ui),
         };
-        let (area, response) = ui.allocate_exact_size(vec2(width, size::FIELD), Sense::click());
+        let (area, response) = ui.allocate_exact_size(vec2(width, self.height), Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, self.label));
         let (fill, ink) = self.colors(ui, &response);
@@ -442,4 +442,23 @@ pub fn tool_with_options(
         options(ui);
     });
     button.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Context, RawInput};
+
+    #[test]
+    fn a_large_button_is_taller() {
+        let ctx = Context::default();
+        crate::install(&ctx);
+        let mut heights = Vec::new();
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            let buttons = [Button::new("Play"), Button::new("Play").large()];
+            heights = buttons.map(|it| it.show(ui).rect.height()).to_vec();
+        });
+        output.textures_delta.clear();
+        assert_eq!(heights, [size::FIELD, size::LARGE_BUTTON]);
+    }
 }
