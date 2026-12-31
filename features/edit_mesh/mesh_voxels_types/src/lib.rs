@@ -68,5 +68,6 @@ pub fn remeshed(mesh: &EditMesh, voxels: &Voxels) -> Result<EditMesh, VoxelError
         return Ok(mesh.clone());
     }
     let samples = Samples::new(mesh, voxels.size)?;
-    Cells::new(mesh, &samples, voxels).surface()
+    let mesh = mesh.with_vertex_colors();
+    Cells::new(&mesh, &samples, voxels).surface()
 }

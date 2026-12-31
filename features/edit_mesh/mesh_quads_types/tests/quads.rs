@@ -1,5 +1,5 @@
 use edit_mesh_types::{Domain, EditMesh, names};
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec4};
 use mesh_quads_types::{QuadError, QuadSettings, squared};
 use mesh_testing::{assert_ball, assert_closed, ball, cube, grid, mesh, volume};
 use mesh_tools_types::{MeshRays, keep_faces};
@@ -301,4 +301,38 @@ fn a_very_thin_strip_does_not_have_many_more_faces() {
     let made = squared(&strip, &to(1000)).unwrap();
     let count = made.count(Domain::Face);
     assert!((500..2500).contains(&count), "{count}");
+}
+
+#[test]
+fn the_colors_of_corners_stay() {
+    let red = Vec4::new(1.0, 0.0, 0.0, 1.0);
+    let mut cube = cube();
+    cube.values_mut::<Vec4>(Domain::Corner, names::COLOR)
+        .fill(red);
+    let squares = squared(&cube, &to(200)).unwrap();
+    let paint = squares.paint().unwrap();
+    for corner in 0..squares.count(Domain::Corner) as u32 {
+        let color = paint.at(corner, squares.corner_vertex(corner));
+        assert!(color.distance(red) < 1e-4, "{color}");
+    }
+}
+
+/// Each closed part has some faces, however few are wanted.
+#[test]
+fn many_parts_cannot_make_too_many_faces() {
+    const SIDE: usize = 20;
+    let cubes = (0..SIDE.pow(3)).map(|index| {
+        let place = [index % SIDE, index / SIDE % SIDE, index / SIDE.pow(2)];
+        (cube(), Vec3::from(place.map(|it| it as f32 * 3.0)), 0.5)
+    });
+    let cubes = together(&cubes.collect::<Vec<_>>());
+    let settings = QuadSettings {
+        sharp: None,
+        ..to(4000)
+    };
+    let refused = squared(&cubes, &settings).map(|it| it.count(Domain::Face));
+    assert_eq!(
+        refused.map_err(|it| it.to_string()),
+        Err("there are too many faces".to_owned())
+    );
 }

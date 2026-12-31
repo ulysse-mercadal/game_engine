@@ -3,7 +3,7 @@ use crate::relief::Taken;
 use crate::{Attribute, Domain, EditMesh, Mix, Relief, Weight, Weights, names};
 use glam::{Affine3A, Vec3};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 impl EditMesh {
     /// Both meshes as a single one. The elements of the other one come after those of this one,
@@ -20,11 +20,13 @@ impl EditMesh {
         other.share_uv(self);
         let mut joined = self.clone();
         joined.share_materials(&mut other);
+        joined.share_colors(&mut other);
+        joined.share_painted(&mut other);
         let [vertices, edges, corners] =
             [Domain::Vertex, Domain::Edge, Domain::Corner].map(|it| self.count(it) as u32);
         joined.attributes = joined_attributes(&joined, &other);
         joined.weights = Arc::new(joined_weights(self, &other));
-        let reliefs = [self, &other].map(|it| (it.relief(), it.count(Domain::Corner)));
+        let reliefs = [&joined, &other].map(|it| (it.relief(), it.count(Domain::Corner)));
         joined.relief = Relief::joined(reliefs);
         Arc::make_mut(&mut joined.positions).extend(other.positions.iter());
         let ends = other
@@ -88,7 +90,7 @@ impl EditMesh {
         if self.values::<Vec3>(Domain::Corner, names::NORMAL).is_some() {
             let faces = 0..self.count(Domain::Face) as u32;
             let faces: Vec<_> = faces.map(Mix::copy).collect();
-            turned.take_normals(self, &mixes, &faces, &HashMap::new());
+            turned.take_normals(self, &OnceLock::new(), &mixes, &faces, &HashMap::new());
         }
         turned
     }
@@ -141,6 +143,82 @@ impl EditMesh {
         });
         let places: Vec<_> = places.collect();
         other.use_materials(|material| places.get(material).copied().unwrap_or(0));
+    }
+
+    /// Gives colors to the corners of both meshes if one of them has some there, because those of the vertices are not drawn
+    /// then.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The mesh that comes after this one.
+    fn share_colors(&mut self, other: &mut Self) {
+        let is_by_corner = |mesh: &Self| mesh.paint().is_some_and(|paint| paint.is_by_corner());
+        if is_by_corner(self) || is_by_corner(other) {
+            self.use_corner_colors();
+            other.use_corner_colors();
+        }
+    }
+
+    /// Paints on the details of each mesh what is painted on those of the other one. Otherwise, the values of its vertices
+    /// and of its faces are hidden by what is painted.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - The mesh that comes after this one.
+    fn share_painted(&mut self, other: &mut Self) {
+        let [own, others] = [&*self, &*other].map(|mesh| {
+            let painted = mesh.relief.iter().flat_map(Relief::all_painted);
+            let painted = painted.map(|(name, domain, _)| (name.to_owned(), domain));
+            painted.collect::<Vec<_>>()
+        });
+        self.paint_own_values(&others);
+        other.paint_own_values(&own);
+    }
+
+    /// Paints on the details what the vertices and the faces have. What is painted already stays, and flat details are
+    /// added if there are none.
+    ///
+    /// # Arguments
+    ///
+    /// * `wanted` - The names of the values, with what has them.
+    fn paint_own_values(&mut self, wanted: &[(String, Domain)]) {
+        if wanted.is_empty() {
+            return;
+        }
+        let colored = self.with_vertex_colors().into_owned();
+        let corners = self.count(Domain::Corner);
+        for (name, domain) in wanted {
+            let mut attributes = colored.attributes.iter();
+            let found = attributes.find(|it| (it.domain, &it.name) == (*domain, name));
+            if let Some(found) = found {
+                let values = found.values.mixed(&colored.first_squares(*domain));
+                let relief = self.relief.get_or_insert_with(|| Relief::flat(corners, 1));
+                relief.paint_missing(*domain, name, values);
+            }
+        }
+    }
+
+    /// What the squares of the first level are made from, one corner after the other.
+    ///
+    /// # Arguments
+    ///
+    /// * `domain` - Faces for the cells of the squares, or vertices for their points.
+    fn first_squares(&self, domain: Domain) -> Vec<Mix> {
+        let squares = (0..).zip(self.faces()).flat_map(|(index, face)| {
+            let vertices: Vec<_> = face.vertices().collect();
+            let count = vertices.len();
+            (0..count).flat_map(move |corner| match domain {
+                Domain::Face => vec![Mix::copy(index)],
+                _ => {
+                    let own = vertices[corner];
+                    let sides = [corner + 1, corner + count - 1].map(|side| vertices[side % count]);
+                    let [next, previous] = sides.map(|side| Mix::between(own, side, 0.5));
+                    let middle = Mix::average(vertices.iter().copied());
+                    vec![Mix::copy(own), next, previous, middle]
+                }
+            })
+        });
+        squares.collect()
     }
 
     /// Gives another material to each face.

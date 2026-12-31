@@ -3,10 +3,18 @@
 use crate::{Domain, EditMesh, Mix, Topology, names};
 use glam::{Affine3A, Mat3, Vec3};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 /// A new face keeps the directions of the one that it comes from if both look almost the same way, or
 /// the opposite one. This is how close they have to be, as a cosine.
 const SAME_WAY: f32 = 0.2;
+
+/// The directions that light sees at the corners of a mesh where the user chose some.
+pub(crate) struct ChosenNormals {
+    /// Whether the user chose the one of each corner.
+    is_chosen: Vec<bool>,
+    normals: Vec<Vec3>,
+}
 
 impl EditMesh {
     /// The direction that light sees at each corner: the one that was chosen, or the one that the
@@ -202,20 +210,27 @@ impl EditMesh {
     /// # Arguments
     ///
     /// * `source` - The mesh that this one is made from.
+    /// * `known` - The directions of the source, that are computed if they are not there yet. `None` if none was chosen.
     /// * `corners` - What each corner is made from.
     /// * `faces` - What each face is made from.
     /// * `turns` - How some faces turned.
     pub(crate) fn take_normals(
         &mut self,
         source: &Self,
+        known: &OnceLock<Option<ChosenNormals>>,
         corners: &[Mix],
         faces: &[Mix],
         turns: &HashMap<u32, Mat3>,
     ) {
-        let Some(is_chosen) = source.chosen_normals() else {
+        let known = known.get_or_init(|| {
+            Some(ChosenNormals {
+                is_chosen: source.chosen_normals()?,
+                normals: source.corner_normals(&Topology::new(source)),
+            })
+        });
+        let Some(ChosenNormals { is_chosen, normals }) = known else {
             return;
         };
-        let old = source.corner_normals(&Topology::new(source));
         let turns = (0..).zip(faces).map(|(face, from)| {
             let turn = turns
                 .get(&face)
@@ -230,7 +245,10 @@ impl EditMesh {
         let normals = (0..).zip(corners).map(|(corner, mix)| {
             let is_chosen = mix.parts().any(|(from, _)| is_chosen[from as usize]);
             let turn = turns[topology.corner_face(corner) as usize];
-            (corner, is_chosen.then(|| turn * mix.sum(|from| old[from])))
+            (
+                corner,
+                is_chosen.then(|| turn * mix.sum(|from| normals[from])),
+            )
         });
         let normals: Vec<_> = normals.collect();
         self.set_normals(&topology, normals);

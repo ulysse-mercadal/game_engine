@@ -57,9 +57,8 @@ pub fn keep(mesh: &mut EditMesh, plain: &EditMesh, sculpted: &EditMesh, squares:
     let Some(mut relief) = mesh.relief().cloned() else {
         return;
     };
-    let by_vertex = [plain, sculpted].map(by_vertex);
-    let plain = by_vertex[0].as_ref().unwrap_or(plain);
-    let sculpted = by_vertex[1].as_ref().unwrap_or(sculpted);
+    let by_vertex = [plain, sculpted].map(EditMesh::with_vertex_colors);
+    let [plain, sculpted] = by_vertex.each_ref().map(|mesh| &**mesh);
     let kept = [
         keep_points::<f32>(&mut relief, [plain, sculpted], squares, names::MASK),
         keep_points::<Vec4>(&mut relief, [plain, sculpted], squares, names::COLOR),
@@ -75,20 +74,6 @@ pub fn keep(mesh: &mut EditMesh, plain: &EditMesh, sculpted: &EditMesh, squares:
     }
     let fits = mesh.set_relief(Some(relief));
     fits.expect("the faces are the same");
-}
-
-/// The same mesh with a single color at each vertex. `None` if it is so already.
-///
-/// # Arguments
-///
-/// * `mesh` - The mesh.
-fn by_vertex(mesh: &EditMesh) -> Option<EditMesh> {
-    let colors = mesh.values::<Vec4>(Domain::Corner, names::COLOR)?;
-    let means = means(mesh, |corner| colors[corner as usize]);
-    let mut changed = mesh.clone();
-    changed.remove_values(Domain::Corner, names::COLOR);
-    store(&mut changed, Domain::Vertex, names::COLOR, means);
-    Some(changed)
 }
 
 /// Gives values to a mesh.
@@ -233,8 +218,17 @@ fn changed<T: Smooth>(old: &[T], change: Vec<T>) -> Vec<T> {
     new.collect()
 }
 
-/// Keeps what the faces of a level have. The small faces of those that changed all take the new value. Returns whether there
-/// is something.
+/// Whether faces have no other value than the default one.
+///
+/// # Arguments
+///
+/// * `values` - One for each face, if there are some.
+fn is_nothing<T: AttributeValue + PartialEq>(values: Option<&[T]>) -> bool {
+    values.is_none_or(|values| values.iter().all(|value| *value == T::default()))
+}
+
+/// Keeps what the faces of a level have. The small faces of those that changed all take the new value. What only finer levels
+/// show stays. Returns whether there is something.
 ///
 /// # Arguments
 ///
@@ -249,11 +243,14 @@ fn keep_faces<T: AttributeValue + PartialEq>(
     name: &str,
 ) -> bool {
     let [plain, new] = meshes.map(|mesh| mesh.values::<T>(Domain::Face, name));
+    let old = of_faces::<T>(relief, squares, name);
     let Some(new) = new else {
+        if old.is_some() && is_nothing(old.as_deref()) {
+            return true;
+        }
         relief.paint::<T>(Domain::Face, name, None);
         return false;
     };
-    let old = of_faces::<T>(relief, squares, name);
     if old.as_deref().or(plain) == Some(new) {
         return true;
     }
@@ -337,10 +334,13 @@ fn shrunk<T: Smooth>(values: &[T], level: u32, coarse: u32) -> Vec<T> {
 /// * `mesh` - The mesh.
 /// * `count` - How many levels it has then.
 pub fn with_level_count(mesh: &EditMesh, count: u32) -> EditMesh {
+    if count == 0 {
+        return base_of(mesh);
+    }
     let old = mesh.relief().cloned().unwrap_or_default();
     let mut relief = old.clone();
     relief.set_level_count(count, mesh.count(Domain::Corner));
-    if count > 0 && old.level_count() > 0 {
+    if old.level_count() > 0 {
         resize_points::<f32>(&old, &mut relief, names::MASK);
         resize_points::<Vec4>(&old, &mut relief, names::COLOR);
         resize_faces::<i32>(&old, &mut relief, names::GROUP);
@@ -399,8 +399,7 @@ fn resize_faces<T: AttributeValue>(old: &Relief, new: &mut Relief, name: &str) {
 /// * `vertices` - The vertex of the old mesh at each point of the last level.
 /// * `faces` - The face of the old mesh at each cell of the last level.
 pub fn taken_from(old: &EditMesh, mesh: EditMesh, vertices: &[u32], faces: &[u32]) -> EditMesh {
-    let by_vertex = by_vertex(old);
-    let old = by_vertex.as_ref().unwrap_or(old);
+    let old = &*old.with_vertex_colors();
     let Some(mut relief) = mesh.relief().cloned() else {
         return mesh;
     };
@@ -500,8 +499,7 @@ pub fn with_base(mesh: &EditMesh, sculpted: &EditMesh) -> EditMesh {
         return sculpted.clone();
     };
     let before = base_of(mesh);
-    let by_vertex = by_vertex(sculpted);
-    let after = by_vertex.as_ref().unwrap_or(sculpted);
+    let after = &*sculpted.with_vertex_colors();
     keep_base::<f32>(&mut relief, [&before, after], names::MASK);
     keep_base::<Vec4>(&mut relief, [&before, after], names::COLOR);
     keep_base_faces::<i32>(&mut relief, [&before, after], names::GROUP);
@@ -572,7 +570,10 @@ fn keep_base_faces<T: AttributeValue + PartialEq>(
     };
     let [before, after] = meshes.map(|mesh| mesh.values::<T>(Domain::Face, name));
     let Some(after) = after else {
-        return relief.paint::<T>(Domain::Face, name, None);
+        if !is_nothing(before) {
+            relief.paint::<T>(Domain::Face, name, None);
+        }
+        return;
     };
     if before == Some(after) {
         return;

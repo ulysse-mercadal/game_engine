@@ -47,7 +47,7 @@ pub fn collapse(
 #[derive(Clone)]
 struct Triangle {
     vertices: [u32; 3],
-    /// Where the attributes of each corner are, see [`Surface::corners`].
+    /// The one of the mesh that each corner comes from.
     corners: [u32; 3],
     /// The one of the mesh that it is a part of.
     face: u32,
@@ -130,7 +130,7 @@ impl<'a> Surface<'a> {
             vertices: (0..vertices as u32).map(Mix::copy).collect(),
             owners: (0..vertices as u32).collect(),
             around: vec![Vec::new(); vertices],
-            triangles: triangles(mesh, &corner_of),
+            triangles: triangles(mesh),
             corner_owners: (0..corners.len() as u32).collect(),
             corners,
             edges: (0..)
@@ -374,6 +374,11 @@ impl<'a> Surface<'a> {
         self.quadrics[kept as usize] += quadric;
         self.move_edges(kept, gone);
         self.join_corners(kept, gone, along);
+        if !stays[0] {
+            for index in &self.around[kept as usize] {
+                self.is_changed[self.triangles[*index as usize].face as usize] = true;
+            }
+        }
         let moved = std::mem::take(&mut self.around[gone as usize]);
         for index in &moved {
             let triangle = &mut self.triangles[*index as usize];
@@ -390,11 +395,6 @@ impl<'a> Surface<'a> {
             let place = triangle.vertices.iter_mut().find(|it| **it == gone);
             place.into_iter().for_each(|it| *it = kept);
             self.around[kept as usize].push(*index);
-        }
-        if !stays[0] {
-            for index in &self.around[kept as usize] {
-                self.is_changed[self.triangles[*index as usize].face as usize] = true;
-            }
         }
     }
 
@@ -432,7 +432,8 @@ impl<'a> Surface<'a> {
             let triangle = &self.triangles[*index as usize];
             let corner = |vertex: u32| {
                 let side = triangle.vertices.iter().position(|it| *it == vertex)?;
-                Some(last(&self.corner_owners, triangle.corners[side]))
+                let group = self.corner_of[triangle.corners[side] as usize];
+                Some(last(&self.corner_owners, group))
             };
             Some([corner(kept)?, corner(gone)?])
         });
@@ -491,6 +492,22 @@ impl<'a> Surface<'a> {
             .any(|other| self.is_open([vertex, other]))
     }
 
+    /// What a corner of the mesh becomes. It stays itself if its attributes did not change: those that it shares do not
+    /// tell the direction that was chosen for its light.
+    ///
+    /// # Arguments
+    ///
+    /// * `corner` - The corner in the mesh.
+    fn corner_mix(&self, corner: u32) -> Mix {
+        let group = self.corner_of[corner as usize];
+        let mix = &self.corners[last(&self.corner_owners, group) as usize];
+        let is_same = |from: u32| self.corner_of[from as usize] == group;
+        match mix.copied().is_some_and(is_same) {
+            true => Mix::copy(corner),
+            false => mix.clone(),
+        }
+    }
+
     /// Makes the mesh.
     ///
     /// # Arguments
@@ -522,8 +539,7 @@ impl<'a> Surface<'a> {
         }
         let corner = |vertex: u32, corner: u32| {
             let vertex = vertices[last(&self.owners, vertex) as usize]?;
-            let corner = last(&self.corner_owners, corner);
-            Some((vertex, self.corners[corner as usize].clone()))
+            Some((vertex, self.corner_mix(corner)))
         };
         let mut faces = Vec::with_capacity(self.alive);
         let is_kept =
@@ -533,8 +549,7 @@ impl<'a> Surface<'a> {
             if is_kept(&triangles[0]) {
                 let old = self.mesh.face(face);
                 let corners = old.vertices().zip(old.indices());
-                let corners =
-                    corners.filter_map(|(vertex, it)| corner(vertex, self.corner_of[it as usize]));
+                let corners = corners.filter_map(|(vertex, it)| corner(vertex, it));
                 faces.extend(builder.face(corners, Mix::copy(face)).map(|_| face));
                 continue;
             }
@@ -625,8 +640,7 @@ fn last(owners: &[u32], mut index: u32) -> u32 {
 /// # Arguments
 ///
 /// * `mesh` - The one with the faces.
-/// * `corner_of` - Where the attributes of each corner are.
-fn triangles(mesh: &EditMesh, corner_of: &[u32]) -> Vec<Triangle> {
+fn triangles(mesh: &EditMesh) -> Vec<Triangle> {
     let triangles = (0..).zip(mesh.faces()).flat_map(|(face, corners)| {
         let triangles = mesh.face_triangles(face).into_iter();
         let start = corners.indices().start;
@@ -634,7 +648,7 @@ fn triangles(mesh: &EditMesh, corner_of: &[u32]) -> Vec<Triangle> {
             let corners = sides.map(|side| start + side as u32);
             Triangle {
                 vertices: corners.map(|corner| mesh.corner_vertex(corner)),
-                corners: corners.map(|corner| corner_of[corner as usize]),
+                corners,
                 face,
                 is_alive: true,
             }
@@ -663,7 +677,7 @@ fn sorted(ends: [u32; 2]) -> [u32; 2] {
 }
 
 /// Mixes two mixes, without the parts that count almost nothing: there would be more and more of
-/// them.
+/// them. At an end it is the mix that is there.
 ///
 /// # Arguments
 ///
@@ -671,8 +685,11 @@ fn sorted(ends: [u32; 2]) -> [u32; 2] {
 /// * `along` - From the first one, 0, to the second one, 1.
 fn between(mixes: [Mix; 2], along: f32) -> Mix {
     let [one, other] = mixes;
-    if one == other {
+    if one == other || along <= 0.0 {
         return one;
+    }
+    if along >= 1.0 {
+        return other;
     }
     let mix = Mix::blend([(one, 1.0 - along), (other, along)]);
     let parts = mix.parts().filter(|(_, weight)| *weight >= SMALLEST_PART);

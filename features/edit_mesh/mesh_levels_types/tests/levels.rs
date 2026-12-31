@@ -2,7 +2,7 @@
 
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Relief, names};
 use glam::{Affine3A, Quat, Vec3, Vec4};
-use mesh_levels_types::{Levels, rebuilt, with_level_count};
+use mesh_levels_types::{Levels, base_of, rebuilt, with_base, with_level_count};
 use mesh_testing::{cube, grid};
 
 /// A mesh with a number of levels, and a bump on one of them.
@@ -309,4 +309,104 @@ fn a_face_with_the_corners_of_two_is_flat() {
     let first = mesh.face(last).indices().start as usize * points;
     let kept = &mesh.relief().unwrap().offsets(1)[first..first + 4 * points];
     assert_eq!(&offsets[6 * points..], kept);
+}
+
+const RED: Vec4 = Vec4::new(1.0, 0.0, 0.0, 1.0);
+const GREEN: Vec4 = Vec4::new(0.0, 1.0, 0.0, 1.0);
+
+/// A cube with a level, where it is red, masked and in a group.
+fn painted_cube() -> EditMesh {
+    let deep = with_level_count(&cube(), 1);
+    let levels = Levels::new(&deep, 1);
+    let mut sculpted = levels.raised(&deep, 1);
+    let colors = sculpted.values_mut::<Vec4>(Domain::Vertex, names::COLOR);
+    colors.fill(RED);
+    let mask = sculpted.values_mut::<f32>(Domain::Vertex, names::MASK);
+    mask.fill(1.0);
+    let groups = sculpted.values_mut::<i32>(Domain::Face, names::GROUP);
+    groups.fill(1);
+    levels.sculpted(&deep, 1, &sculpted)
+}
+
+/// Checks that one side of a mesh is red and in the first group at all its levels, and that the other one is green and in the
+/// second group.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh. The sides meet at 1.5 along X.
+/// * `is_red` - Whether the side with the lowest places is the red one.
+fn assert_halves(mesh: &EditMesh, is_red: bool) {
+    let last = mesh.relief().unwrap().level_count();
+    let levels = Levels::new(mesh, last);
+    let is_painted = |place: Vec3| (place.x < 1.5) == is_red;
+    for level in 0..=last {
+        let raised = levels.raised(mesh, level);
+        let colors = raised.values::<Vec4>(Domain::Vertex, names::COLOR).unwrap();
+        for (place, color) in raised.positions().iter().zip(colors) {
+            let wanted = if is_painted(*place) { RED } else { GREEN };
+            assert!(color.distance(wanted) < 1e-5, "{level}: {color}");
+        }
+        let groups = raised.values::<i32>(Domain::Face, names::GROUP).unwrap();
+        for (face, group) in (0..).zip(groups) {
+            let is_first = is_painted(raised.face_center(face));
+            assert_eq!(*group, if is_first { 1 } else { 2 }, "{level}");
+        }
+    }
+}
+
+#[test]
+fn a_mesh_without_levels_keeps_its_values_once_joined() {
+    let painted = painted_cube();
+    let aside = Affine3A::from_translation(Vec3::X * 3.0);
+    let domains = [Domain::Vertex, Domain::Corner];
+    for (domain, count) in domains.into_iter().flat_map(|it| [(it, 0), (it, 2)]) {
+        let mut green = with_level_count(&cube(), count);
+        let colors = green.values_mut::<Vec4>(domain, names::COLOR);
+        colors.fill(GREEN);
+        green.values_mut::<i32>(Domain::Face, names::GROUP).fill(2);
+        assert_halves(&painted.joined(&green, aside), true);
+        assert_halves(&green.joined(&painted, aside), false);
+    }
+}
+
+#[test]
+fn what_is_painted_stays_without_any_level() {
+    let mesh = with_level_count(&painted_cube(), 0);
+    assert!(mesh.relief().is_none());
+    let mask = mesh.values::<f32>(Domain::Vertex, names::MASK);
+    assert_eq!(mask, Some(&[1.0; 8][..]));
+    let colors = mesh.values::<Vec4>(Domain::Vertex, names::COLOR);
+    assert_eq!(colors, Some(&[RED; 8][..]));
+    let groups = mesh.values::<i32>(Domain::Face, names::GROUP);
+    assert_eq!(groups, Some(&[1; 6][..]));
+}
+
+/// Coarser levels only show the first of the small faces.
+#[test]
+fn faces_hidden_on_a_level_stay_hidden_after_a_coarser_one() {
+    let deep = with_level_count(&cube(), 2);
+    let levels = Levels::new(&deep, 2);
+    let plain = levels.raised(&deep, 2);
+    let hidden = |mesh: &EditMesh| {
+        let hidden = mesh.values::<bool>(Domain::Face, names::HIDDEN);
+        hidden.map(<[bool]>::to_vec)
+    };
+    for face in 0..plain.count(Domain::Face) {
+        let mut sculpted = plain.clone();
+        sculpted.values_mut::<bool>(Domain::Face, names::HIDDEN)[face] = true;
+        let kept = levels.sculpted(&deep, 2, &sculpted);
+        let again = levels.sculpted(&kept, 1, &levels.raised(&kept, 1));
+        assert_eq!(hidden(&levels.raised(&again, 2)), hidden(&sculpted));
+        let again = with_base(&kept, &base_of(&kept));
+        assert_eq!(hidden(&levels.raised(&again, 2)), hidden(&sculpted));
+    }
+    let mut sculpted = plain;
+    sculpted
+        .values_mut::<bool>(Domain::Face, names::HIDDEN)
+        .fill(true);
+    let kept = levels.sculpted(&deep, 2, &sculpted);
+    let mut coarse = levels.raised(&kept, 1);
+    coarse.remove_values(Domain::Face, names::HIDDEN);
+    let shown = levels.sculpted(&kept, 1, &coarse);
+    assert_eq!(hidden(&levels.raised(&shown, 2)), None);
 }
