@@ -35,6 +35,7 @@ impl ToolbarPart for ToolButtons {
             selection: ctx.selection,
             session: ctx.session,
             extensions: ctx.extensions,
+            looks: ctx.looks,
         };
         let is_kept = |key: Key| held.as_ref().is_some_and(|tool| reads(tool, &view, key));
         let pressed = tools.iter().rposition(|tool| {

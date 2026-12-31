@@ -9,7 +9,7 @@ mod mesh;
 mod paint;
 
 pub use components::{
-    Camera, DrawnMeshes, GlobalTransform, Hidden, MeshInstance, Name, Previewed, Transform,
+    Camera, DrawnMeshes, GlobalTransform, Hidden, LeftOut, MeshInstance, Name, Previewed, Transform,
 };
 pub use image::{Area, Filter, Image, ImageError, Wrap};
 pub use layers::{Layer, Layers, MAX_LAYERS};

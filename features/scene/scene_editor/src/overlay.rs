@@ -1,7 +1,6 @@
 //! What is drawn over the image of the scene.
 
 use crate::hierarchy::name;
-use crate::orbit::Side;
 use crate::picking::bounds;
 use editor_api::egui::{
     Align2, Color32, FontId, Id, Pos2, Rect, Role, Sense, Shape, Ui, UiBuilder, Vec2, WidgetInfo,
@@ -15,7 +14,7 @@ use editor_api::ui_kit::{
 use editor_api::{Level, Outline, PanelContext};
 use engine_api::ecs::{Entity, catch_panic};
 use glam::Vec3;
-use scene_editor_types::Projection;
+use scene_editor_types::{Projection, Side};
 
 /// A shape with round ends, behind a control.
 ///
@@ -40,7 +39,7 @@ pub enum Turn {
 /// The axes of the world, in the corner of the image. They turn the eye, for those who
 /// have a single button. Returns how the user turns it.
 ///
-/// The closest axis is drawn last.
+/// The closest end of an axis is drawn last.
 ///
 /// # Arguments
 ///
@@ -49,7 +48,13 @@ pub enum Turn {
 /// * `projection` - How the view shows the world.
 pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) -> Option<Turn> {
     const LENGTH: f32 = 22.0;
-    const SIDES: [Side; 3] = [Side::Right, Side::Top, Side::Front];
+    const RADIUS: f32 = 8.0;
+    /// The sides that each axis comes from: its end, then the opposite one.
+    const SIDES: [[Side; 2]; 3] = [
+        [Side::Right, Side::Left],
+        [Side::Top, Side::Bottom],
+        [Side::Front, Side::Back],
+    ];
     let center = area.right_top() + vec2(-44.0, 45.0);
     let place = Rect::from_center_size(center, Vec2::splat(LENGTH * 2.0 + 20.0));
     let id = ui.scope_id().with("orientation");
@@ -60,23 +65,32 @@ pub fn orientation(ui: &Ui, area: Rect, projection: &Projection) -> Option<Turn>
         ui.painter()
             .circle_filled(center, place.width() / 2.0, color);
     }
-    let axes = [Vec3::X, Vec3::Y, Vec3::Z].map(|axis| projection.direction(axis));
-    let mut order = [0, 1, 2];
-    order.sort_by(|a, b| axes[*a].z.total_cmp(&axes[*b].z));
+    let axes = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate();
+    let ends = axes.flat_map(|(index, axis)| {
+        let end = projection.direction(axis);
+        [(index, 0, end), (index, 1, -end)]
+    });
+    let mut ends: Vec<_> = ends.collect();
+    ends.sort_by(|(_, _, a), (_, _, b)| a.z.total_cmp(&b.z));
     let mut clicked = None;
-    for axis in order {
+    for (axis, way, place) in ends {
         let color = view::AXES[axis];
-        let end = center + vec2(axes[axis].x, -axes[axis].y) * LENGTH;
+        let end = center + vec2(place.x, -place.y) * LENGTH;
         let painter = ui.painter();
-        painter.line_segment([center, end], (2.0, color));
-        painter.circle_filled(end, 8.0, color);
-        let letter = ["X", "Y", "Z"][axis];
-        let font = semibold(10.0);
-        let area = Rect::from_center_size(end, vec2(16.0, 16.0));
-        line_text(ui, area, letter, font, view::ON_AXIS, Align2::CENTER_CENTER);
+        if way == 0 {
+            painter.line_segment([center, end], (2.0, color));
+            painter.circle_filled(end, RADIUS, color);
+            let letter = ["X", "Y", "Z"][axis];
+            let font = semibold(10.0);
+            let area = Rect::from_center_size(end, Vec2::splat(2.0 * RADIUS));
+            line_text(ui, area, letter, font, view::ON_AXIS, Align2::CENTER_CENTER);
+        } else {
+            let radius = RADIUS - 1.0;
+            painter.circle(end, radius, color.gamma_multiply(0.35), (1.0, color));
+        }
         let pointer = response.interact_pointer_pos();
-        if response.clicked() && pointer.is_some_and(|it| it.distance(end) <= 9.0) {
-            clicked = Some(Turn::To(SIDES[axis]));
+        if response.clicked() && pointer.is_some_and(|it| it.distance(end) <= RADIUS + 1.0) {
+            clicked = Some(Turn::To(SIDES[axis][way]));
         }
     }
     let dragged = response.dragged().then(|| Turn::By(response.drag_delta()));

@@ -1,25 +1,34 @@
 //! The row over the view: what the user can do on the left, and how they see the scene on the right.
 
-use crate::orbit::Side;
 use crate::picking::{all_drawn, bounds_of_all};
 use crate::viewport::{SceneView, in_order};
 use editor_api::egui::scroll_area::ScrollBarVisibility;
-use editor_api::egui::{Align, Frame, Key, Layout, Rect, ScrollArea, Sense, Ui, UiBuilder, vec2};
+use editor_api::egui::{
+    Align, Frame, Key, KeyboardShortcut, Layout, Modifiers, Rect, ScrollArea, Sense, Ui, UiBuilder,
+    vec2,
+};
 use editor_api::ui_kit::{
-    Entry, Icon, Theme, menu, menu_at_pointer, menu_that_stays, tool_toggle, tr,
+    Entry, Icon, Theme, keypad_text, menu, menu_at_pointer, menu_that_stays, shortcut_text,
+    tool_toggle, tr,
 };
 use editor_api::{GameState, PanelContext};
 use engine_api::ecs::Entity;
 use scene_editor_types::{
-    FOCUS, RENDER, ViewBar, ViewButton, ViewButtons, ViewDisplays, ViewMode, ViewModeUse,
-    ViewModes, ViewOverlays, view_list, view_menu,
+    AskedView, RENDER, Side, ViewBar, ViewButton, ViewButtons, ViewDisplays, ViewMenuParts,
+    ViewMode, ViewModeUse, ViewModes, ViewOverlays, action_list, ancestors, view_list,
 };
 use scene_render_types::camera_viewpoint;
+use scene_types::{LeftOut, Transform};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// Shows the whole scene.
 pub const FRAME_ALL: Key = Key::Home;
+/// Only shows the selected objects, or everything again. Some keyboards only have the second one.
+pub const ISOLATE: [Key; 2] = [Key::Slash, Key::Colon];
 
+/// The same key, for the menu.
+const ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, FRAME_ALL);
 /// The way to draw of the project.
 const PROJECT_MODE: &str = "Lit";
 
@@ -65,17 +74,6 @@ pub enum Camera {
     Game,
 }
 
-impl Camera {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Perspective => tr("Perspective"),
-            Self::Plan(None) => tr("Orthographic"),
-            Self::Plan(Some(side)) => side.label(),
-            Self::Game => tr("Camera of the game"),
-        }
-    }
-}
-
 impl SceneView {
     /// Goes to where some objects are seen whole.
     ///
@@ -95,7 +93,7 @@ impl SceneView {
     ///
     /// * `ctx` - What the panel can read and change.
     /// * `objects` - The objects.
-    fn go_to(&mut self, ctx: &PanelContext, objects: &[Entity]) {
+    pub fn go_to(&mut self, ctx: &PanelContext, objects: &[Entity]) {
         let is_seen = bounds_of_all(ctx.world, ctx.extensions, objects).is_some();
         if self.uses_scene_camera
             && is_seen
@@ -193,49 +191,127 @@ impl SceneView {
         self.mode = (label != PROJECT_MODE).then(|| label.to_owned());
     }
 
-    /// The list of what changes where the scene is seen from: what to look at, and the cameras.
+    /// The menu of where the scene is seen from, how it is drawn, and what is shown.
     ///
     /// # Arguments
     ///
     /// * `ui` - Where to draw it.
     /// * `ctx` - What the panel can read and change.
-    fn view_menu(&mut self, ui: &mut Ui, ctx: &PanelContext) {
-        let current = self.camera();
-        let button = view_menu(ui, tr("Viewpoint"), current.label());
-        menu(&button, |ui| {
-            let selected = ctx.selection.entities();
-            let keys = FOCUS[0].symbol_or_name();
-            let entry = Entry::new(tr("Look at the selection")).shortcut(keys);
-            if entry.enabled(!selected.is_empty()).show(ui).clicked() {
-                self.go_to(ctx, selected);
-            }
-            let entry = Entry::new(tr("Look at everything")).shortcut(FRAME_ALL.name());
+    fn view_menu(&mut self, ui: &mut Ui, ctx: &mut PanelContext) {
+        menu(&action_list(ui, tr("Viewpoint")), |ui| {
+            let has_selection = !ctx.selection.entities().is_empty();
+            let entry = Entry::new(tr("Look at the selection")).icon(Icon::Search);
+            let entry = entry
+                .shortcut(keypad_text(".", false))
+                .enabled(has_selection);
             if entry.show(ui).clicked() {
-                self.go_to(ctx, &all_drawn(ctx.world));
+                self.change(AskedView::Selection, ctx);
+            }
+            let entry = Entry::new(tr("Look at everything")).icon(Icon::Visible);
+            if entry.shortcut(shortcut_text(ui, &ALL)).show(ui).clicked() {
+                self.change(AskedView::Everything, ctx);
+            }
+            let is_isolated = ctx.session.get::<LeftOut>().is_some();
+            let entry = Entry::new(tr("Isolate the selection")).icon(Icon::SeeThrough);
+            let entry = entry.shortcut(ISOLATE[0].symbol_or_name());
+            let entry = entry.enabled(has_selection || is_isolated);
+            if entry.toggle(is_isolated).show(ui).clicked() {
+                self.change(AskedView::Isolated, ctx);
             }
             Entry::separator(ui);
-            self.camera_entries(ui, &[Camera::Perspective, Camera::Plan(None)]);
+            let current = self.camera();
+            let sides = Entry::new(tr("Look from")).icon(Icon::Camera);
+            sides.show_menu(ui, |ui| {
+                for side in Side::ALL {
+                    let entry = Entry::new(side.label())
+                        .icon(Icon::Camera)
+                        .shortcut(side.keys());
+                    let is_current = current == Camera::Plan(Some(side));
+                    if entry.checked(is_current).show(ui).clicked() {
+                        self.change(AskedView::From(side), ctx);
+                    }
+                }
+            });
+            if Entry::new(tr("Free view"))
+                .icon(Icon::Camera)
+                .show(ui)
+                .clicked()
+            {
+                self.uses_scene_camera = false;
+                self.orbit.look_freely();
+            }
+            let is_flat = matches!(current, Camera::Plan(_));
+            let entry = Entry::new(tr("Without perspective"))
+                .icon(Icon::Camera)
+                .shortcut(keypad_text("5", false));
+            if entry.toggle(is_flat).show(ui).clicked() {
+                self.uses_scene_camera = false;
+                self.orbit.is_orthographic = !is_flat;
+            }
+            let entry = Entry::new(tr("Camera of the game")).icon(Icon::Play);
+            let is_game = current == Camera::Game;
+            if entry.toggle(is_game).show(ui).clicked() {
+                self.uses_scene_camera = !is_game;
+            }
             Entry::separator(ui);
-            self.camera_entries(ui, &Side::ALL.map(|side| Camera::Plan(Some(side))));
-            Entry::separator(ui);
-            self.camera_entries(ui, &[Camera::Game]);
+            let modes = modes(ctx);
+            if modes.len() > 1 {
+                let entry = Entry::new(tr("Render")).icon(Icon::Sphere);
+                entry.show_menu(ui, |ui| self.mode_lines(ui, &modes));
+            }
+            if ctx.game == GameState::Stopped {
+                let parts = ctx.extensions.get::<ViewMenuParts>();
+                for part in in_order(ctx, parts, |it| (it.workspace(), it.order())) {
+                    part.call(|part| part.ui(ui, ctx));
+                }
+            }
         });
     }
 
-    /// Entries that go to a camera.
+    /// Does what a menu or a key asks to the view.
     ///
     /// # Arguments
     ///
-    /// * `ui` - The list.
-    /// * `cameras` - The cameras.
-    fn camera_entries(&mut self, ui: &mut Ui, cameras: &[Camera]) {
-        let current = self.camera();
-        for camera in cameras {
-            let entry = Entry::new(camera.label()).checked(*camera == current);
-            if entry.show(ui).clicked() {
-                self.use_camera(*camera);
+    /// * `asked` - What to do.
+    /// * `ctx` - What the panel can read and change.
+    pub fn change(&mut self, asked: AskedView, ctx: &mut PanelContext) {
+        match asked {
+            AskedView::Selection => self.go_to(ctx, ctx.selection.entities()),
+            AskedView::Everything => {
+                let left_out = ctx.session.get::<LeftOut>().cloned();
+                self.go_to(ctx, &all_drawn(ctx.world, &left_out.unwrap_or_default()));
+            }
+            AskedView::Isolated => self.isolate(ctx),
+            AskedView::From(side) => {
+                self.uses_scene_camera = false;
+                self.orbit.look_from(side);
             }
         }
+    }
+
+    /// Only shows the selected objects and what is below them, and goes to them. Shows everything again if some objects
+    /// are left out already.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the panel can read and change.
+    pub fn isolate(&mut self, ctx: &mut PanelContext) {
+        let world = ctx.world;
+        let selected = ctx.selection.entities();
+        if ctx.session.remove::<LeftOut>().is_none() {
+            if selected.is_empty() {
+                return;
+            }
+            let is_kept = |it: Entity| {
+                let mut line = ancestors(world, it).chain([it]);
+                line.any(|it| selected.contains(&it))
+            };
+            let objects = world.query::<(Entity, &Transform)>();
+            let objects = objects.iter().map(|(entity, _)| entity);
+            let left_out = objects.filter(|it| !is_kept(*it)).collect();
+            ctx.session.insert(LeftOut(Arc::new(left_out)));
+        }
+        self.go_to(ctx, selected);
     }
 
     fn camera(&self) -> Camera {
@@ -243,21 +319,6 @@ impl SceneView {
             (true, _) => Camera::Game,
             (false, true) => Camera::Plan(self.orbit.side()),
             (false, false) => Camera::Perspective,
-        }
-    }
-
-    /// Goes to a camera.
-    ///
-    /// # Arguments
-    ///
-    /// * `camera` - The camera.
-    fn use_camera(&mut self, camera: Camera) {
-        self.uses_scene_camera = camera == Camera::Game;
-        match camera {
-            Camera::Game => {}
-            Camera::Perspective => self.orbit.is_orthographic = false,
-            Camera::Plan(None) => self.orbit.is_orthographic = true,
-            Camera::Plan(Some(side)) => self.orbit.look_from(side),
         }
     }
 
@@ -321,7 +382,7 @@ impl SceneView {
     /// * `shown` - The label of the current one.
     fn mode_entries(&mut self, ui: &mut Ui, modes: &[ModeLine], usage: ViewModeUse, shown: &str) {
         for mode in modes.iter().filter(|mode| mode.usage == usage) {
-            let entry = Entry::new(tr(mode.label));
+            let entry = Entry::new(tr(mode.label)).icon(mode.icon);
             if entry.checked(mode.label == shown).show(ui).clicked() {
                 self.draw_with(mode.label);
             }

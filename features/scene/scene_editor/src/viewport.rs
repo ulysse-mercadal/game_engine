@@ -2,26 +2,26 @@ use crate::drop::drop_in_view;
 use crate::marks::Marks;
 use crate::orbit::Orbit;
 use crate::overlay::{self, Repair, Turn};
-use crate::picking::{all_drawn, hit, pick};
+use crate::picking::{Seen, all_drawn, hit, pick};
 use crate::tools::{self, Item};
-use crate::view_bar::FRAME_ALL;
+use crate::view_bar::{FRAME_ALL, ISOLATE};
 use editor_api::egui::{
     Align2, Area, Context, Frame, Image, Key, Order, PointerButton, Pos2, Rect, Response,
     ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
 };
 use editor_api::ui_kit::{Icon, Theme, size};
 use editor_api::{
-    GameState, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, WorldView, is_shortcut_pressed,
+    GameState, KeypadKey, Panel, PanelContext, Scroll, ViewRequest, Viewpoint, is_shortcut_pressed,
 };
 use engine_api::Extension;
 use engine_api::ecs::Entity;
 use glam::Vec2;
 use scene_editor_types::{
-    BoxSide, FOCUS, Projection, RENDER, ToolContext, ToolSettings, ToolView, ViewBar, ViewBox,
-    ViewBoxes, ViewModes, ViewOverlays,
+    AskedView, BoxSide, FOCUS, Projection, RENDER, Side, ToolContext, ToolSettings, ToolView,
+    ViewBar, ViewBox, ViewBoxes, ViewModes, ViewOverlays, corner_height,
 };
 use scene_render_types::{Highlight, OpaqueView, camera_viewpoint};
-use scene_types::Camera as SceneCamera;
+use scene_types::{Camera as SceneCamera, LeftOut};
 use std::collections::HashSet;
 
 /// The scene as it is drawn, seen from a free camera or from the one of the game.
@@ -105,14 +105,17 @@ impl Panel for SceneView {
         let is_free = !is_still && response.contains_pointer();
         let opens = is_free && is_pressed(ui, ctx, tool, RENDER);
         self.mode_menu_at_pointer(ui, opens, ctx);
+        let mut isolates = ISOLATE.into_iter();
+        let isolates = isolates.any(|key| is_free && is_pressed(ui, ctx, tool, key));
+        if isolates && !ui.ctx().egui_wants_keyboard_input() {
+            self.isolate(ctx);
+        }
+        if let Some(asked) = ctx.session.remove::<AskedView>() {
+            self.change(asked, ctx);
+        }
         let mut request = self.request(ui, area, viewpoint, ctx);
         if let Some(tool) = tool.filter(|_| ctx.game == GameState::Stopped) {
-            let view = ToolView {
-                world: ctx.world,
-                selection: ctx.selection,
-                session: ctx.session,
-                extensions: ctx.extensions,
-            };
+            let view = ToolView::of(ctx);
             tool.call(|tool| tool.view_settings(&view, &mut request.settings));
         }
         draw(ui, area, request, ctx);
@@ -237,12 +240,45 @@ impl SceneView {
                 false => self.orbit.turn(fingers),
             }
             self.orbit.zoom(scrolled.closer);
+            self.keypad(ui, ctx, tool);
             let mut keys = FOCUS.into_iter();
             if keys.any(|key| is_pressed(ui, ctx, tool, key)) {
                 self.frame(ctx, ctx.selection.entities());
             }
             if is_pressed(ui, ctx, tool, FRAME_ALL) {
-                self.frame(ctx, &all_drawn(ctx.world));
+                self.go_to(ctx, &all_drawn(ctx.world, &self.seen(ctx).left_out));
+            }
+        }
+    }
+
+    /// Turns the eye with the numeric keypad: 1, 3 and 7 look from a side, or from the other one with the command key,
+    /// 5 removes the perspective, the arrows turn around the scene, and the point shows what is selected.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    /// * `ctx` - What the panel can read.
+    /// * `tool` - The current tool. `None` to select.
+    fn keypad(&mut self, ui: &Ui, ctx: &PanelContext, tool: Option<&Item>) {
+        /// In points of the mouse.
+        const STEP: f32 = 33.0;
+        let is_busy = tool.and_then(|tool| tool.call(|tool| tool.is_busy(ctx.session)));
+        if is_busy == Some(true) || ui.ctx().text_edit_focused() {
+            return;
+        }
+        for (key, modifiers) in KeypadKey::pressed(ui) {
+            let side = |side, other| if modifiers.command { other } else { side };
+            match key {
+                KeypadKey::Digit(1) => self.orbit.look_from(side(Side::Front, Side::Back)),
+                KeypadKey::Digit(3) => self.orbit.look_from(side(Side::Right, Side::Left)),
+                KeypadKey::Digit(7) => self.orbit.look_from(side(Side::Top, Side::Bottom)),
+                KeypadKey::Digit(5) => self.orbit.is_orthographic ^= true,
+                KeypadKey::Digit(4) => self.orbit.turn(Vec2::new(STEP, 0.0)),
+                KeypadKey::Digit(6) => self.orbit.turn(Vec2::new(-STEP, 0.0)),
+                KeypadKey::Digit(8) => self.orbit.turn(Vec2::new(0.0, STEP)),
+                KeypadKey::Digit(2) => self.orbit.turn(Vec2::new(0.0, -STEP)),
+                KeypadKey::Point => self.frame(ctx, ctx.selection.entities()),
+                KeypadKey::Digit(_) => {}
             }
         }
     }
@@ -290,6 +326,9 @@ impl SceneView {
             hovered: ctx.selection.hovered().filter(is_alive),
             without: None,
         });
+        if let Some(left_out) = ctx.session.get::<LeftOut>() {
+            request.settings.insert(left_out.clone());
+        }
         request
     }
 
@@ -316,8 +355,8 @@ impl SceneView {
     ) {
         let area = response.rect;
         let projection = Projection::new(eye, area);
-        let layers = self.layers(ctx.world);
-        let is_taken = use_tool(ui, response, &projection, tool, &layers, ctx);
+        let seen = self.seen(ctx);
+        let is_taken = use_tool(ui, response, &projection, tool, &seen, ctx);
         let is_free = !is_taken && ui.input(|input| !input.pointer.any_down());
         let is_clicked = response.clicked() && !is_taken;
         let pointer = response.hover_pos().filter(|_| is_free || is_clicked);
@@ -342,7 +381,7 @@ impl SceneView {
             }
             self.show_axes(ui, area, eye, &projection);
         }
-        self.drop_file(ui, response, &projection, &layers, ctx);
+        self.drop_file(ui, response, &projection, &seen, ctx);
         let is_new =
             |entity: &Entity| ctx.world.is_alive(*entity) && !ctx.selection.contains(*entity);
         if let Some(entity) = ctx.selection.hovered().filter(is_new) {
@@ -380,38 +419,40 @@ impl SceneView {
     /// * `ui` - The view.
     /// * `response` - The view, with what the mouse does in it.
     /// * `projection` - How the view shows the world.
-    /// * `layers` - The names of the layers that the view shows. Empty for all of them.
+    /// * `seen` - What the view shows.
     /// * `ctx` - What the panel can read and change.
     fn drop_file(
         &self,
         ui: &Ui,
         response: &Response,
         projection: &Projection,
-        layers: &[String],
+        seen: &Seen,
         ctx: &mut PanelContext,
     ) {
         let (world, extensions) = (ctx.world, ctx.extensions);
         let steps = ctx.session.get_or_default::<ToolSettings>().steps();
         let step = steps.map(|steps| steps.distance);
-        let distance = |ray| hit(world, extensions, layers, ray).map(|(_, distance)| distance);
+        let distance = |ray| hit(world, extensions, seen, ray).map(|(_, distance)| distance);
         let ahead = self.orbit.distance;
         drop_in_view(ui, response, projection, ctx, step, ahead, distance);
     }
 }
 
 impl SceneView {
-    /// The names of the layers that the view shows, or nothing for all of them. Only the camera
-    /// of the scene leaves some out.
+    /// The objects that the view shows. Only the camera of the scene leaves some layers out.
     ///
     /// # Arguments
     ///
-    /// * `world` - The scene.
-    fn layers(&self, world: WorldView) -> Vec<String> {
+    /// * `ctx` - What the panel can read.
+    fn seen(&self, ctx: &PanelContext) -> Seen {
         let camera = self.uses_scene_camera.then(|| {
-            let (camera, _) = SceneCamera::active(&world.query())?;
+            let (camera, _) = SceneCamera::active(&ctx.world.query())?;
             Some(camera.layers)
         });
-        camera.flatten().unwrap_or_default()
+        Seen {
+            layers: camera.flatten().unwrap_or_default(),
+            left_out: ctx.session.get::<LeftOut>().cloned().unwrap_or_default(),
+        }
     }
 
     /// What is under the mouse. It is only looked for when the mouse or the eye moved.
@@ -433,9 +474,9 @@ impl SceneView {
         if let Some(known) = known.filter(|it| it.pointer == pointer && it.eye == *eye) {
             return known.entity.filter(|entity| ctx.world.is_alive(*entity));
         }
-        let layers = self.layers(ctx.world);
+        let seen = self.seen(ctx);
         let ray = projection.ray(pointer);
-        let entity = pick(ctx.world, ctx.extensions, &layers, ray);
+        let entity = pick(ctx.world, ctx.extensions, &seen, ray);
         self.under = Some(Under {
             pointer,
             eye: *eye,
@@ -453,14 +494,14 @@ impl SceneView {
 /// * `response` - The view, with what the mouse does in it.
 /// * `projection` - How the view shows the world.
 /// * `tool` - The current tool. `None` to select.
-/// * `layers` - The names of the layers that the view shows. Empty for all of them.
+/// * `seen` - What the view shows.
 /// * `ctx` - What the panel can read and change.
 fn use_tool(
     ui: &mut Ui,
     response: &Response,
     projection: &Projection,
     tool: Option<&Item>,
-    layers: &[String],
+    seen: &Seen,
     ctx: &mut PanelContext,
 ) -> bool {
     let (world, extensions) = (ctx.world, ctx.extensions);
@@ -470,12 +511,13 @@ fn use_tool(
         selection: ctx.selection,
         session: ctx.session,
         extensions,
+        looks: ctx.looks,
         projection,
         view: response,
-        pick: &|place| pick(world, extensions, layers, projection.ray(place)),
+        pick: &|place| pick(world, extensions, seen, projection.ray(place)),
         surface: &|place| {
             let ray = projection.ray(place);
-            let (_, distance) = hit(world, extensions, layers, ray)?;
+            let (_, distance) = hit(world, extensions, seen, ray)?;
             Some(ray.origin + ray.direction * distance)
         },
     };
@@ -528,7 +570,6 @@ fn plugin_boxes(ui: &Ui, area: Rect, ctx: &mut PanelContext) {
         Some((side, it))
     });
     let boxes: Vec<_> = boxes.collect();
-    let area = area.with_min_y(area.top() + ViewBar::HEIGHT + ViewBar::AXES);
     let is_used = |side| boxes.iter().any(|(of, _)| *of == side);
     let both = width_of(BoxSide::Left) + width_of(BoxSide::Right) + 3.0 * BOX_MARGIN;
     let is_narrow = area.width() < both && is_used(BoxSide::Right);
@@ -562,22 +603,27 @@ fn width_of(side: BoxSide) -> f32 {
 /// # Arguments
 ///
 /// * `ui` - The view.
-/// * `area` - Where they can be.
+/// * `view` - Where the view is.
 /// * `ctx` - What they can read and change.
 /// * `side` - The corner.
 /// * `boxes` - The boxes, from top to bottom.
 fn side_boxes(
     ui: &Ui,
-    area: Rect,
+    view: Rect,
     ctx: &mut PanelContext,
     side: BoxSide,
     boxes: &[&Extension<dyn ViewBox>],
 ) {
     const INSIDE: f32 = 6.0;
     const SMALLEST: f32 = 40.0;
+    let area = view.with_min_y(view.top() + ViewBar::HEIGHT + ViewBar::AXES);
     let (pivot, corner, below) = match side {
-        BoxSide::Left => (Align2::LEFT_BOTTOM, area.left_bottom(), ViewBar::LINES),
-        BoxSide::Right => (Align2::RIGHT_BOTTOM, area.right_bottom(), ViewBar::HINT),
+        BoxSide::Left => (
+            Align2::LEFT_BOTTOM,
+            area.left_bottom(),
+            corner_height(ui, view),
+        ),
+        BoxSide::Right => (Align2::RIGHT_BOTTOM, area.right_bottom(), BOX_MARGIN),
     };
     let space = vec2(
         width_of(side).min(area.width() - 2.0 * BOX_MARGIN),
@@ -601,6 +647,10 @@ fn side_boxes(
         let scroll = ScrollArea::vertical().max_height(space.y);
         scroll.min_scrolled_height(0.0).show(ui, |ui| {
             for it in boxes {
+                if it.call(|it| it.has_panel(ctx)) == Some(false) {
+                    it.call(|it| it.ui(ui, ctx));
+                    continue;
+                }
                 frame.show(ui, |ui| {
                     ui.set_width(space.x - 2.0 * INSIDE);
                     it.call(|it| it.ui(ui, ctx));
@@ -636,12 +686,7 @@ fn select_clicked(ui: &Ui, ctx: &mut PanelContext, under: Option<Entity>) {
 /// * `tool` - The current tool. `None` to select.
 /// * `key` - The key.
 fn is_pressed(ui: &Ui, ctx: &PanelContext, tool: Option<&Item>, key: Key) -> bool {
-    let view = ToolView {
-        world: ctx.world,
-        selection: ctx.selection,
-        session: ctx.session,
-        extensions: ctx.extensions,
-    };
+    let view = ToolView::of(ctx);
     is_shortcut_pressed(ui, key) && !tool.is_some_and(|tool| tools::reads(tool, &view, key))
 }
 

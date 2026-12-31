@@ -36,6 +36,15 @@ pub trait ViewBox: Send + Sync {
     /// * `ctx` - What the box can read.
     fn is_shown(&self, ctx: &PanelContext) -> bool;
 
+    /// Whether it is on a panel now, as wide as the other ones. Otherwise only what it draws is there.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - What the box can read.
+    fn has_panel(&self, _ctx: &PanelContext) -> bool {
+        true
+    }
+
     /// Draws it, at each frame where it is shown.
     ///
     /// # Arguments

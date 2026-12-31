@@ -4,6 +4,8 @@ use editor_api::egui::{
 use editor_api::ui_kit::{Theme, semibold};
 
 const MARGIN: f32 = 10.0;
+/// Above what is in the corner.
+const GAP: f32 = 6.0;
 
 /// The room of what is in the corner of the view, and the pass that drew it.
 #[derive(Clone, Copy)]
@@ -20,6 +22,19 @@ struct Corner {
 fn corner_id(area: Rect) -> Id {
     let place = [area.left(), area.top()].map(f32::to_bits);
     Id::unique(("view_corner", place))
+}
+
+/// How high what is in the [corner](view_corner) goes, with the margin around it.
+///
+/// # Arguments
+///
+/// * `ui` - What draws in the view.
+/// * `area` - The whole view.
+pub fn corner_height(ui: &Ui, area: Rect) -> f32 {
+    let pass = ui.ctx().cumulative_pass_nr();
+    let corner = ui.data(|data| data.get_temp::<Corner>(corner_id(area)));
+    let corner = corner.filter(|corner| corner.pass + 1 >= pass);
+    MARGIN + corner.map_or(0.0, |corner| corner.height + GAP)
 }
 
 /// Writes lines in the bottom left corner of the view, such as how many elements a mesh has.
@@ -61,13 +76,8 @@ pub fn view_corner(ui: &mut Ui, area: Rect, text: &str) {
 /// * `ink` - The color of `help`, for errors to be seen.
 pub fn view_hint(ui: &mut Ui, area: Rect, text: &str, help: &str, ink: Color32) {
     const HEIGHT: f32 = 26.0;
-    const GAP: f32 = 6.0;
     let theme = Theme::of(ui);
-    let id = corner_id(area);
-    let pass = ui.ctx().cumulative_pass_nr();
-    let corner = ui.data(|data| data.get_temp::<Corner>(id));
-    let corner = corner.filter(|corner| corner.pass + 1 >= pass);
-    let below = MARGIN + corner.map_or(0.0, |corner| corner.height + GAP);
+    let below = corner_height(ui, area);
     let space = vec2(area.width() - 2.0 * MARGIN, HEIGHT);
     let place = area.left_bottom() + vec2(MARGIN, -below - HEIGHT);
     let place = Rect::from_min_size(place, space);

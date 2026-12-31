@@ -3,6 +3,7 @@
 use crate::edit::KeyChange;
 use animation_types::Extrapolation;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Ui};
+use editor_api::ui_kit;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
@@ -92,7 +93,7 @@ pub fn shortcut_text(ui: &Ui, action: &Do) -> String {
     let mut all = SHORTCUTS.iter();
     let found = all.find(|(_, _, other)| other == action);
     found.map_or_else(String::new, |(modifiers, key, _)| {
-        ui.format_shortcut(&KeyboardShortcut::new(*modifiers, *key))
+        ui_kit::shortcut_text(ui, &KeyboardShortcut::new(*modifiers, *key))
     })
 }
 
