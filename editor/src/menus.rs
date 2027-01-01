@@ -55,6 +55,9 @@ pub enum Choice {
     /// Goes to the one with this id.
     Workspace(&'static str),
     TogglePanel(String),
+    /// Gives the place of the column on the left to the center, or takes it back.
+    ShrinkLeft,
+    HideRight,
     ResetLayout,
     ShowExtensions,
     ShowAssistant,
@@ -85,6 +88,8 @@ impl Choice {
             Self::Typeface(typeface) => return format!("typeface.{}", typeface.name()),
             Self::Workspace(id) => return format!("workspace.{id}"),
             Self::TogglePanel(panel) => return format!("panel.{panel}"),
+            Self::ShrinkLeft => "shrink_left",
+            Self::HideRight => "hide_right",
             Self::ResetLayout => "reset_layout",
             Self::ShowExtensions => "extensions",
             Self::ShowAssistant => "assistant",
@@ -111,6 +116,8 @@ impl Choice {
                 | Self::Typeface(_)
                 | Self::Workspace(_)
                 | Self::TogglePanel(_)
+                | Self::ShrinkLeft
+                | Self::HideRight
         )
     }
 }
@@ -187,17 +194,6 @@ impl Item {
     }
 }
 
-/// The keys of a shortcut, as they are called on the keyboard.
-///
-/// # Arguments
-///
-/// * `ui` - Any part of the window.
-/// * `shortcut` - The shortcut.
-pub fn shortcut_text(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
-    let text = ui.ctx().format_shortcut(shortcut);
-    text.replace("Delete", tr("Del"))
-}
-
 impl Editor {
     /// The shortcuts of the menus, with what the user reads there for each one.
     pub fn menu_shortcuts(&mut self) -> Vec<(KeyboardShortcut, String)> {
@@ -223,7 +219,10 @@ impl Editor {
             ),
             menu(
                 tr("Help"),
-                [Item::new(tr("Shortcuts"), Choice::ShowShortcuts).icon(Icon::Info)],
+                [self.key_of_menu(
+                    Item::new(tr("Shortcuts"), Choice::ShowShortcuts).icon(Icon::Info),
+                    Key::F1,
+                )],
             ),
         ]
     }
@@ -314,6 +313,15 @@ impl Editor {
         });
         let mut menu = menu(tr("View"), workspaces);
         menu.lines.push(Line::Separator);
+        let layout = self.workspaces.layout_of(&self.workspace());
+        let (is_small, is_hidden) =
+            layout.map_or((false, false), |it| (it.is_left_small, it.is_right_hidden));
+        let left = Item::new(tr("Small column on the left"), Choice::ShrinkLeft);
+        let right = Item::new(tr("Hide the column on the right"), Choice::HideRight);
+        let left = self.key_of_menu(left.checked(is_small), Key::T);
+        let right = self.key_of_menu(right.checked(is_hidden), Key::N);
+        menu.lines.extend([left, right].map(Line::Item));
+        menu.lines.push(Line::Separator);
         let themes = [(tr("Dark theme"), true), (tr("Light theme"), false)];
         let themes = themes.map(|(label, is_dark)| Line::Item(theme(label, is_dark)));
         menu.lines.extend(themes);
@@ -334,6 +342,19 @@ impl Editor {
         let reset = Item::new(tr("Reset the layout"), Choice::ResetLayout);
         menu.lines.push(Line::Item(reset));
         menu
+    }
+
+    /// Adds a key without modifiers to an item. The game has all of them while it runs.
+    ///
+    /// # Arguments
+    ///
+    /// * `item` - The item.
+    /// * `key` - The key.
+    fn key_of_menu(&self, item: Item, key: Key) -> Item {
+        match self.game {
+            None => item.shortcut(KeyboardShortcut::new(Modifiers::NONE, key)),
+            Some(_) => item,
+        }
     }
 
     /// Does what an item of a menu is for.
@@ -377,6 +398,14 @@ impl Editor {
                 true => self.close_panel(&panel),
                 false => self.show_panel(&panel),
             },
+            Choice::ShrinkLeft => {
+                let workspace = self.workspace();
+                self.workspaces.layout(&workspace).is_left_small ^= true;
+            }
+            Choice::HideRight => {
+                let workspace = self.workspace();
+                self.workspaces.layout(&workspace).is_right_hidden ^= true;
+            }
             Choice::ResetLayout => self.reset_layout(),
             Choice::ShowExtensions => self.dialog = Some(crate::dialogs::Dialog::Extensions),
             Choice::ShowAssistant => self.dialog = Some(crate::dialogs::Dialog::Assistant),

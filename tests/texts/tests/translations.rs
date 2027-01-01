@@ -110,6 +110,17 @@ impl Shown {
         variants
     }
 
+    /// The lines of a menu that the code puts in order. Another crate can bring them, with their translation.
+    fn placed(&self) -> BTreeSet<String> {
+        let mut placed = BTreeSet::new();
+        for source in &self.sources {
+            visit(source, &mut |tokens| {
+                placed.extend((0..tokens.len()).filter_map(|at| placed_at(tokens, at)));
+            });
+        }
+        placed
+    }
+
     /// The texts that the code asks to translate.
     fn translated(&self) -> BTreeSet<String> {
         let mut translated = BTreeSet::new();
@@ -278,6 +289,22 @@ fn variant_at(tokens: &[TokenTree], at: usize) -> Option<String> {
     }
 }
 
+/// The name of a line in the order of a menu, such as `Line("Extrude")` or `In(menu, "Extrude")`.
+///
+/// # Arguments
+///
+/// * `tokens` - The code.
+/// * `at` - The position where it starts.
+fn placed_at(tokens: &[TokenTree], at: usize) -> Option<String> {
+    if !["Line", "In"].iter().any(|it| is_name(&tokens[at], it)) {
+        return None;
+    }
+    let TokenTree::Group(group) = tokens.get(at + 1)? else {
+        return None;
+    };
+    text_of(&group.stream().into_iter().last()?)
+}
+
 /// Names, which are the same in every language, and what is not for the user: code, the name
 /// that egui gives to a key, what is said to an AI, and the names of objects and materials
 /// without one, that are saved in files.
@@ -345,8 +372,9 @@ fn every_text_is_translated() {
         assert!(!shown.files.is_empty(), "{folder} has no text");
         for (file, texts) in &shown.files {
             let literals = shown.literals().into_iter();
-            let variants = shown.variants();
-            let literals = literals.filter(|text| !variants.contains(text));
+            let mut others = shown.variants();
+            others.extend(shown.placed());
+            let literals = literals.filter(|text| !others.contains(text));
             let mut needed = shown.translated();
             needed.extend(literals.filter(|text| is_for_users(text)));
             let missing = needed.into_iter();
@@ -356,12 +384,14 @@ fn every_text_is_translated() {
     }
 }
 
-/// What fails has no texts itself: they are in a crate that shows it.
+/// What fails has no texts itself: they are in a crate that shows it. The lines of a menu are in the one that brings
+/// them.
 #[test]
-fn every_error_is_translated() {
-    let errors = errors();
+fn every_error_and_every_line_of_a_menu_is_translated() {
+    let mut errors = errors();
     let shown = shown();
     assert!(!errors.is_empty());
+    errors.extend(shown.iter().flat_map(Shown::placed));
     let mut languages: BTreeMap<_, BTreeSet<&String>> = BTreeMap::new();
     for (file, texts) in shown.iter().flat_map(|it| &it.files) {
         let language = languages.entry(file.file_name().unwrap()).or_default();

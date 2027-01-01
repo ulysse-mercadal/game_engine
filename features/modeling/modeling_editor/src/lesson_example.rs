@@ -1,7 +1,7 @@
 //! What the example of a tool needs from it: its operation, its handles, and how to read what they give.
 
 use crate::held_tool::Tool;
-use crate::operation_handles::{Anchor, Around, OnEdge, Seen, handles, on_edge, value};
+use crate::operation_handles::{Anchor, Around, OnEdge, handles, on_edge, value};
 use crate::operations::{Choice, apply, axes_of_view, follow, set};
 use crate::own_tool::OwnTool;
 use crate::state::Modeling;
@@ -51,20 +51,32 @@ pub struct Held {
 }
 
 impl<'a> Example<'a> {
-    /// The one of the tool that the user holds. `None` if they only select, or if there is nothing to show.
+    /// The one of the operation that the user started with a key and that follows the mouse, or else of the tool that
+    /// they hold. `None` if they only select, or if there is nothing to show.
     ///
     /// # Arguments
     ///
     /// * `ctx` - What the editor gives to a box.
-    pub fn of_held(ctx: &PanelContext<'a>) -> Option<Self> {
+    pub fn of_used(ctx: &PanelContext<'a>) -> Option<Self> {
         let state = ctx.session.get::<Modeling>()?;
-        let held = *ctx.session.get::<HeldTool>()?;
-        held.id?;
+        let held = ctx.session.get::<HeldTool>().copied();
+        let held = held.unwrap_or_default();
+        let running = state.running();
+        if running.is_none() && held.id.is_none() {
+            return None;
+        }
         let work_on = match state.edited(ctx.world, ctx.selection.main()) {
             Some(_) => WorkOn::Mesh,
             None => WorkOn::Objects,
         };
         let tools = Tool::all(ctx.world, ctx.extensions, work_on);
+        let started = running.and_then(|running| {
+            let mut tools = tools.iter();
+            tools.find_map(|tool| Self::of(ctx, tool, tool.way_of(ctx.extensions, running)?))
+        });
+        if started.is_some() || held.id.is_none() {
+            return started;
+        }
         let tool = tools.iter().find(|tool| tool.is_held(held))?;
         let way = ctx.session.get::<ToolChoices>();
         let way = way.and_then(|choices| choices.way(tool.look.id));
@@ -114,6 +126,12 @@ impl<'a> Example<'a> {
     /// The keys that change the settings of its operation while the mouse moves.
     pub fn switches(&self) -> &'static [Switch] {
         self.choice.as_ref().map_or(&[], |it| it.entry.switches)
+    }
+
+    /// Whether the view has handles for this tool. Those of the other operations only tell where the mouse starts.
+    pub fn shows_handles(&self) -> bool {
+        let kind = self.choice.as_ref().and_then(|it| it.entry.handle);
+        kind.is_none_or(|kind| kind == MotionHandle::Stem)
     }
 
     /// What the mouse pulls. `None` if it is not there, or if the plugin of the operation is gone.
@@ -216,22 +234,18 @@ impl<'a> Example<'a> {
             kind.unwrap_or(MotionHandle::Middle),
         )?;
         if let Some(kind) = kind {
-            let seen = Seen {
-                projection,
-                is_local: false,
-                size: SIZE,
-            };
-            return Some((anchor.center(), handles(seen, kind, &place, &anchor)));
+            let handles = handles(projection, SIZE, kind, &place, &anchor);
+            return Some((anchor.center(), handles));
         }
         let cursor = self.lesson.cursor.map(Vec3::from);
         let center = cursor.unwrap_or_else(|| anchor.center());
         let gizmo = Gizmo {
             center,
-            place,
+            axes: place,
+            object: None,
             eye: -projection.forward(),
             unit: projection.length_at(center)? * SIZE,
             is_local: false,
-            grows_local: false,
         };
         let bounds = bounds(mesh)?;
         let handles = self.with_tool(|tool| tool.handles(&gizmo, bounds));

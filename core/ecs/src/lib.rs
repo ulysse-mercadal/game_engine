@@ -43,6 +43,7 @@ pub use component::{
     Component, ComponentDescriptor, MigrationError, Value, component_from, value_of,
 };
 pub use components::PreparedComponents;
+pub use copy::CopiedEntities;
 pub use deferred::Deferred;
 pub use ecs_derive::{Component, Event, Resource, unique_token};
 pub use entity::Entity;

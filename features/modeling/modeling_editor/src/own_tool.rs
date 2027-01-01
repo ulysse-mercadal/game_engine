@@ -41,34 +41,22 @@ impl OwnTool {
                 .taught_by(own_lessons::lesson(self))
         };
         match self {
-            Self::Select if work_on == WorkOn::Objects => {
-                look("modeling.select", BY_CLICK, Icon::Select, 0).taught_by(own_lessons::CLICK)
-            }
             Self::Select => look("modeling.select", "Box", Icon::SelectBox, 10),
-            Self::Grab => look("modeling.grab", BY_CLICK, Icon::Select, 0).only_on(WorkOn::Mesh),
+            Self::Grab => {
+                let look = look("modeling.grab", BY_CLICK, Icon::Select, 0);
+                match work_on {
+                    WorkOn::Objects => look.taught_by(own_lessons::CLICK),
+                    WorkOn::Mesh => look,
+                }
+            }
             Self::Circle => {
                 look("modeling.circle", "Circle", Icon::SelectCircle, 20).only_on(WorkOn::Mesh)
             }
-            Self::Lasso => look("modeling.lasso", "Lasso", Icon::Lasso, 30).only_on(WorkOn::Mesh),
+            Self::Lasso => look("modeling.lasso", "Lasso", Icon::Lasso, 30),
             Self::Cursor => {
                 let (label, icon) = ("3D cursor", Icon::Cursor);
                 MeshToolLook::new("modeling.cursor", label, icon, &sections::SELECT, 40)
                     .taught_by(own_lessons::lesson(self))
-            }
-        }
-    }
-
-    /// How to use it, in English. `None` for what the user has without a tool.
-    pub fn help(self) -> Option<&'static str> {
-        match self {
-            Self::Select => None,
-            Self::Grab => Some("Click to select, or drag something to move it."),
-            Self::Circle => Some(
-                "Drag to select: Shift adds, Ctrl removes. The wheel changes the size meanwhile.",
-            ),
-            Self::Lasso => Some("Drag around what to select: Shift adds, Ctrl removes."),
-            Self::Cursor => {
-                Some("Click to place the cursor. Shift and a right click do it without the tool.")
             }
         }
     }

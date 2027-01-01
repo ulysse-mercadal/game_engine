@@ -40,7 +40,13 @@ engine_api::extension_point! {
     pub ViewDisplays("scene.view_displays"): dyn ViewDisplay
 }
 
-/// Entries of the list of what is drawn over the scene. The list stays open while the user clicks in it.
+engine_api::extension_point! {
+    /// Entries at the end of the menu of the view, such as what hides objects.
+    pub ViewMenuParts("scene.view_menu_parts"): dyn ViewDisplay
+}
+
+/// Entries of the list of what is drawn over the scene, which stays open while the user clicks in it, or of the menu of
+/// the view, which closes.
 pub trait ViewDisplay: Send + Sync {
     /// The one with the smallest number comes first.
     fn order(&self) -> i32;
@@ -67,10 +73,6 @@ impl ViewBar {
     pub const HEIGHT: f32 = 46.0;
     /// The room that the axes of the view take on the right.
     pub const AXES: f32 = 80.0;
-    /// The room of what [tools say](crate::view_hint) at the bottom of the view.
-    pub const HINT: f32 = 44.0;
-    /// The same with a line above it on the left, such as how many elements a mesh has.
-    pub const LINES: f32 = 72.0;
 }
 
 /// A small button over the view that opens a list of ways to see the scene, which the caller shows.
@@ -96,19 +98,6 @@ pub fn view_list(ui: &mut Ui, icon: Option<Icon>, name: &str, value: &str) -> Re
     }
     describe(&button, name, value);
     button.on_hover_text(name)
-}
-
-/// A name over the view that opens a list of ways to see the scene, which the caller shows.
-///
-/// # Arguments
-///
-/// * `ui` - Where to draw it.
-/// * `name` - What is written on it.
-/// * `value` - The current choice, for screen readers.
-pub fn view_menu(ui: &mut Ui, name: &str, value: &str) -> Response {
-    let button = named_button(ui, name);
-    describe(&button, name, value);
-    button
 }
 
 /// A name over the view that opens a list of things to do, which the caller shows.

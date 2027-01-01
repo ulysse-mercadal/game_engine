@@ -13,6 +13,8 @@ pub struct Tab {
     pub errors: usize,
     pub warnings: usize,
     pub has_failed: bool,
+    /// See `Panel::can_be_narrow`.
+    pub can_be_narrow: bool,
 }
 
 /// Around the tabs, and around the text of each one.
@@ -62,6 +64,22 @@ pub(super) fn ui(
     if let Some(target) = drag::targets(ui, area, bar, stack) {
         changes.target = Some((stack.panels[0].clone(), target));
     }
+}
+
+/// Draws a panel in a narrow column, without its tab.
+///
+/// # Arguments
+///
+/// * `ui` - The window.
+/// * `area` - Where the column is.
+/// * `panel` - The id of the panel.
+/// * `contents` - What draws the panels.
+pub(super) fn narrow(ui: &mut Ui, area: Rect, panel: &str, contents: &mut Contents) {
+    let radius = f32::from(size::PANEL_RADIUS);
+    ui.painter().rect_filled(area, radius, Theme::of(ui).panel);
+    let id = Id::unique(("panel", panel));
+    let content = area.with_min_y(area.top() + MARGIN);
+    (contents.draw)(panel, &mut inside(ui, id, content));
 }
 
 /// Draws the tabs of a stack. Those that do not fit are in a menu. The menu of the panel leaves its
@@ -125,6 +143,7 @@ fn tab(panel: &str, contents: &Contents) -> Tab {
         errors: 0,
         warnings: 0,
         has_failed: false,
+        can_be_narrow: false,
     })
 }
 

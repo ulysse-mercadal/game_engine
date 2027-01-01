@@ -1,4 +1,5 @@
-use egui::{Context, Id, Key, Ui};
+use crate::KeypadKey;
+use egui::{Context, Event, Id, Key, Ui};
 
 /// Tells whether a panel [is busy](crate::Panel::is_busy). For the editor, at each frame.
 ///
@@ -24,7 +25,8 @@ fn busy_id() -> Id {
 }
 
 /// Whether the user just pressed a key that is a shortcut by itself. Not while writing,
-/// holding the mouse, with a dialog in front, or while a panel is busy.
+/// holding the mouse, with a dialog in front, or while a panel is busy. The digits and the point of the [numeric
+/// keypad](KeypadKey) do not count.
 ///
 /// # Arguments
 ///
@@ -35,7 +37,12 @@ pub fn is_shortcut_pressed(ui: &Ui, key: Key) -> bool {
         || ui.ctx().text_edit_focused()
         || ui.memory(|it| it.top_modal_layer().is_some());
     let is_pressed = |input: &egui::InputState| {
-        input.key_pressed(key) && input.modifiers.is_none() && !input.pointer.any_down()
+        let is_it = |event: &Event| {
+            let is_key = matches!(event, Event::Key { key: it, pressed: true, .. } if *it == key);
+            is_key && KeypadKey::of(event).is_none()
+        };
+        let is_pressed = input.events.iter().any(is_it);
+        is_pressed && input.modifiers.is_none() && !input.pointer.any_down()
     };
     !is_busy && ui.input(is_pressed)
 }

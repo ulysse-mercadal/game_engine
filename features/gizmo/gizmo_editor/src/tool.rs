@@ -67,7 +67,7 @@ impl ViewTool for TransformTool {
     fn ui(&self, ui: &mut Ui, ctx: &mut ToolContext) -> bool {
         let settings = ctx.session.get_or_default::<ToolSettings>().clone();
         let held = self.go_on(ui, ctx, &settings);
-        let is_local = settings.is_local || self.0 == GizmoKind::Scale;
+        let is_local = settings.axes.is_local() || self.0 == GizmoKind::Scale;
         let place = ctx.selection.main();
         let place = place.and_then(|entity| ctx.world.get::<GlobalTransform>(entity));
         let gizmo = place.and_then(|place| Gizmo::on(&place.affine, is_local, ctx.projection));

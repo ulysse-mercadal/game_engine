@@ -3,9 +3,9 @@
 use crate::modeling::edit_cube;
 use crate::window::*;
 use editor::Editor;
-use editor_api::WorldView;
 use editor_api::egui::os::OperatingSystem;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Shape};
+use editor_api::{Looks, WorldView};
 use scene_editor_types::{RENDER, ToolKey, ToolView, ViewTool, ViewTools};
 use std::collections::{HashMap, HashSet};
 
@@ -18,8 +18,14 @@ const LEFT_TO_THE_MESH: [&str; 6] = [
     "Insérer des clés",
     "Attacher aux os",
 ];
-/// What the menus do to objects, and that the workspace of modeling does by itself.
-const SAME_IN_MODELING: [&str; 3] = ["Supprimer", "Grouper", "Masquer ou afficher"];
+/// What the menus do to objects, and that the workspace of modeling does by itself, or gives to its own menus: there,
+/// Ctrl+P puts an object below another one.
+const SAME_IN_MODELING: [&str; 4] = [
+    "Supprimer",
+    "Grouper",
+    "Masquer ou afficher",
+    "Attacher aux os",
+];
 
 /// What the menus do to objects, and that the keys do to the faces of a sculpture.
 const LEFT_TO_THE_SCULPTURE: [&str; 1] = ["Masquer ou afficher"];
@@ -40,6 +46,7 @@ fn keys_of_tools(editor: &mut Editor) -> Vec<(&'static str, Vec<ToolKey>)> {
         selection: &selection,
         session: &session,
         extensions,
+        looks: &Looks::default(),
     };
     let read = |tool: &dyn ViewTool| {
         let to_take = tool.key().filter(|_| tool.workspace().is_none());
@@ -71,10 +78,11 @@ fn keys_of_tools(editor: &mut Editor) -> Vec<(&'static str, Vec<ToolKey>)> {
 ///
 /// * `keys` - What a tool reads.
 fn conflicts(keys: &[ToolKey]) -> Vec<String> {
-    let view = [
-        ToolKey::new(Modifiers::NONE, RENDER, "How the scene is drawn"),
-        ToolKey::new(Modifiers::NONE, Key::Period, "Show the selection"),
-    ];
+    let view = [ToolKey::new(
+        Modifiers::NONE,
+        RENDER,
+        "How the scene is drawn",
+    )];
     let mut by_shortcut: HashMap<KeyboardShortcut, Vec<&str>> = HashMap::new();
     for key in keys.iter().chain(&view) {
         by_shortcut.entry(key.shortcut).or_default().push(key.label);

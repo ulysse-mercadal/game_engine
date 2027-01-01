@@ -7,11 +7,12 @@ use crate::last_operation::hold_shortcuts;
 use crate::lesson_example::Example;
 use crate::lesson_play::{Frame, Play};
 use crate::pipeline;
+use crate::wrap::arrow;
 use edit_mesh_types::{Domain, EditMesh, EditableMesh, StoredMesh};
 use editor_api::egui::epaint::RectShape;
 use editor_api::egui::{
-    Align, Color32, Label, Layout, Pos2, Rect, RichText, Role, Sense, Shape, Stroke, Ui,
-    WidgetInfo, pos2, vec2,
+    Align, Color32, Label, Layout, Rect, RichText, Role, Sense, Shape, Stroke, Ui, WidgetInfo,
+    pos2, vec2,
 };
 use editor_api::ui_kit::{Icon, Theme, icon_button, key_cap, semibold, size, tr};
 use editor_api::{PanelContext, ViewRequest};
@@ -45,8 +46,9 @@ impl Default for LessonCard {
     }
 }
 
-/// Plays the [`Lesson`] of the tool that the user holds, until they close it. It hides while the one of another
-/// tool is beside the list of the tools.
+/// Plays the [`Lesson`] of the tool that the user holds, or of the operation that they started with a key, until
+/// they close it. A round button is then there instead, to open it again. It hides while the one of another tool is
+/// beside the list of the tools.
 pub struct LessonBox(pub LessonCard);
 
 impl ViewBox for LessonBox {
@@ -59,14 +61,23 @@ impl ViewBox for LessonBox {
     }
 
     fn is_shown(&self, ctx: &PanelContext) -> bool {
-        let display = ctx.session.get::<Display>();
-        let is_wanted = display.is_some_and(|display| display.lessons);
         let beside = ctx.session.get::<LessonBeside>();
-        is_wanted && beside.is_none_or(|beside| !beside.0) && Example::of_held(ctx).is_some()
+        beside.is_none_or(|beside| !beside.0) && Example::of_used(ctx).is_some()
+    }
+
+    fn has_panel(&self, ctx: &PanelContext) -> bool {
+        let display = ctx.session.get::<Display>();
+        display.is_some_and(|display| display.lessons)
     }
 
     fn ui(&self, ui: &mut Ui, ctx: &mut PanelContext) {
-        let Some(example) = Example::of_held(ctx) else {
+        if !self.has_panel(ctx) {
+            if help_button(ui) {
+                show_lessons(ui, ctx, true);
+            }
+            return;
+        }
+        let Some(example) = Example::of_used(ctx) else {
             return;
         };
         if self.0.show(ui, ctx, &example, true) {
@@ -76,6 +87,27 @@ impl ViewBox for LessonBox {
             hold_shortcuts(ctx);
         }
     }
+}
+
+/// A round button that opens the example of the tool. Returns whether the user clicks it.
+///
+/// # Arguments
+///
+/// * `ui` - Where to draw.
+fn help_button(ui: &mut Ui) -> bool {
+    const SIZE: f32 = 40.0;
+    const ICON: f32 = 20.0;
+    let theme = Theme::of(ui);
+    let name = tr("Show how the tool works");
+    let (area, response) = ui.allocate_exact_size(vec2(SIZE, SIZE), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    let fill = match response.hovered() {
+        true => theme.green_hover,
+        false => theme.green,
+    };
+    ui.painter().circle_filled(area.center(), SIZE / 2.0, fill);
+    Icon::Help.paint(ui, area.center(), ICON, theme.on_green);
+    response.on_hover_text(name).clicked()
 }
 
 impl LessonCard {
@@ -335,23 +367,5 @@ fn show(ui: &Ui, area: Rect, frame: &Frame) {
         let ring = Stroke::new(2.0, Sketch::DRAWN);
         painter.circle_stroke(frame.pointer, 8.0, ring);
     }
-    painter.extend(mouse(frame.pointer));
-}
-
-/// The arrow of a mouse. It is not a single shape because it has a hollow.
-///
-/// # Arguments
-///
-/// * `tip` - What it points at.
-fn mouse(tip: Pos2) -> [Shape; 3] {
-    let [low, hollow, right] = [(0.0, 15.0), (4.2, 11.3), (10.6, 10.6)];
-    let [low, hollow, right] = [low, hollow, right].map(|(x, y)| tip + vec2(x, y));
-    let part =
-        |corners: [Pos2; 3]| Shape::convex_polygon(corners.to_vec(), Color32::WHITE, Stroke::NONE);
-    let around = vec![tip, low, hollow, right];
-    [
-        part([tip, low, hollow]),
-        part([tip, hollow, right]),
-        Shape::closed_line(around, Stroke::new(1.2, Color32::BLACK)),
-    ]
+    painter.extend(arrow(frame.pointer));
 }

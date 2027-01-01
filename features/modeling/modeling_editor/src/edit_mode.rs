@@ -4,20 +4,23 @@ use crate::add_mesh::add_by_key;
 use crate::aimed::show_aimed;
 use crate::area::{Area, Mode, draw_circle, selected};
 use crate::drag::Drag;
+use crate::held_tool::take;
 use crate::keys::{is_key_pressed, is_pressed, leave_controls, pressed_at};
-use crate::menus::{self as lists, Line, menus_at_pointer, right_click_entries, shortcuts};
+use crate::menu_layout::{ON_EDGES, ON_FACES, ON_VERTICES};
+use crate::menus::{self as lists, Line, entries_of, menus_at_pointer, shortcuts};
 use crate::mesh_actions::{Parts, SelectElements, SetMode};
 use crate::operations::{Choice, apply, choices, given, set};
 use crate::own_tool::OwnTool;
 use crate::pick::Picker;
 use crate::search::show_search;
 use crate::state::{Awaited, Edited, Modeling};
+use crate::wrap::mouse;
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, PointerButton, Popup, Pos2, Ui};
-use editor_api::ui_kit::{context_menu, is_pressed_on};
+use editor_api::ui_kit::{Entry, Icon, context_menu, is_pressed_on, tr, tr_with};
 use mesh_tools_types::{Selection, active};
-use modeling_editor_types::{KeptSettings, LastOperation, Operate, menus};
+use modeling_editor_types::{HeldTool, KeptSettings, LastOperation, Operate, WorkOn, menus};
 use scene_editor_types::{ToolContext, ToolKey, ToolView};
 
 /// What each key selects.
@@ -28,9 +31,9 @@ pub const DOMAINS: [(Key, Domain); 3] = [
 ];
 
 /// Starts a box to select with.
-const BOX: Key = Key::B;
+pub const BOX: Key = Key::B;
 /// Selects what a circle goes over.
-const CIRCLE: Key = Key::C;
+pub const CIRCLE: Key = Key::C;
 
 /// Selects in the mesh, and starts operations on it, from the lists, the keys, the menus
 /// or a click.
@@ -65,7 +68,7 @@ pub fn edit(
         pointer(ui, ctx, state, edited, &lines, &mut chosen);
         if chosen.is_none() || !ctx.view.secondary_clicked() {
             context_menu(ctx.view, |ui| {
-                chosen = right_click_entries(ui, &lines, Some(state.selects)).or(chosen.take());
+                chosen = right_click(ui, ctx, edited, state.selects, &lines).or(chosen.take());
             });
         }
     }
@@ -75,8 +78,49 @@ pub fn edit(
             start(ui, ctx, state, edited, *choice);
         }
         Some(Line::Action(action)) => ctx.commands.request(action.request),
+        Some(Line::Tool(tool)) => take(
+            ctx.world,
+            ctx.extensions,
+            ctx.session,
+            &tool,
+            HeldTool::default(),
+        ),
         Some(Line::Object(_)) | None => {}
     }
+}
+
+/// Shows what can be done to the selected elements. Returns the line that the user clicks.
+///
+/// # Arguments
+///
+/// * `ui` - The menu.
+/// * `ctx` - What the tool can read.
+/// * `edited` - The mesh that the user changes.
+/// * `selects` - The kind of the elements.
+/// * `lines` - What can be done.
+fn right_click(
+    ui: &mut Ui,
+    ctx: &ToolContext,
+    edited: &Edited,
+    selects: Domain,
+    lines: &[Line],
+) -> Option<Line> {
+    let (icon, name, parts) = match selects {
+        Domain::Face => (Icon::Face, "Faces", ON_FACES),
+        Domain::Edge => (Icon::Edge, "Edges", ON_EDGES),
+        _ => (Icon::Vertex, "Vertices", ON_VERTICES),
+    };
+    let count = Selection::of(&edited.mesh);
+    let count = count.list(selects).iter().filter(|it| **it).count();
+    let detail = match count {
+        0 => tr("nothing is selected").to_owned(),
+        1 => tr("1 selected").to_owned(),
+        _ => tr_with("{count} selected", &[("count", &count)]),
+    };
+    Entry::title(ui, icon, tr(name), &detail);
+    let tools = Line::of_tools(ctx.world, ctx.extensions, WorkOn::Mesh);
+    let lines: Vec<_> = lines.iter().cloned().chain(tools).collect();
+    entries_of(ui, &lines, parts)
 }
 
 /// Selects with the mouse, or starts the operation of a click.
@@ -420,7 +464,7 @@ pub fn start(
     let Some(mut settings) = choice.settings(ctx.world, Some(kept)) else {
         return;
     };
-    let pointer = ui.input(|input| input.pointer.latest_pos());
+    let pointer = mouse(ui.ctx());
     let pointer = pointer.unwrap_or(ctx.view.rect.center());
     for (name, wanted) in &choice.entry.given {
         set(&mut settings, name, given(*wanted, ctx, edited, pointer));

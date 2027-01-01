@@ -78,7 +78,7 @@ pub fn looks() -> Vec<OperationLook> {
         inset(),
         extrude_faces(),
         OperationLook::new("mesh.triangulate")
-            .entry(face("Triangulate").shortcut(Modifiers::COMMAND, Key::T)),
+            .entry(face("Convert to triangles").shortcut(Modifiers::COMMAND, Key::T)),
     ]);
     looks.extend(extrude_parts());
     looks
@@ -175,6 +175,7 @@ fn rotate() -> OperationLook {
         .field(angle.unit("°").decimals(1))
         .field(FieldLook::new("axis", "Axis").decimals(3))
         .field(length("center", "Center"))
+        .field(FieldLook::new("is_each_alone", "Each on its own"))
         .field(FieldLook::new("stretch", "Stretch of the object").closed())
         .entry(entry.follows_mouse())
 }
@@ -186,6 +187,7 @@ fn resize() -> OperationLook {
     OperationLook::new("mesh.resize")
         .field(FieldLook::new("factors", "Factors").decimals(3))
         .field(length("center", "Center"))
+        .field(FieldLook::new("is_each_alone", "Each on its own"))
         .entry(entry.follows_mouse())
 }
 
@@ -202,7 +204,7 @@ fn push() -> OperationLook {
     let entry = OperationEntry::hidden("Push along the normals")
         .shortcut(Modifiers::ALT, Key::S)
         .held_as(tool)
-        .handle(MotionHandle::Size)
+        .handle(MotionHandle::Stem)
         .switched_by(PUSH_KEYS)
         .by_mouse(&["distance"]);
     let look = OperationLook::new("mesh.push_along_normals")
@@ -218,7 +220,7 @@ fn extrude() -> OperationLook {
     let entry = OperationEntry::hidden("Extrude")
         .key(Key::E)
         .held_as(tool)
-        .handle(MotionHandle::Pull)
+        .handle(MotionHandle::Stem)
         .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude")
         .field(length("offset", "Distance"))
@@ -241,7 +243,7 @@ fn extrude_parts() -> [OperationLook; 2] {
     .map(|(operation, label)| {
         let entry = OperationEntry::new(label, &menus::EXTRUDE)
             .way_of(EXTRUDE)
-            .handle(MotionHandle::Pull)
+            .handle(MotionHandle::Stem)
             .by_mouse(&["offset"]);
         OperationLook::new(operation)
             .field(length("offset", "Distance"))
@@ -466,7 +468,7 @@ fn inset() -> OperationLook {
 fn extrude_faces() -> OperationLook {
     let entry = OperationEntry::new("Extrude each face", &menus::EXTRUDE)
         .way_of(EXTRUDE)
-        .handle(MotionHandle::Out)
+        .handle(MotionHandle::Stem)
         .by_mouse(&["distance"]);
     OperationLook::new("mesh.extrude_faces")
         .field(length("distance", "Distance"))

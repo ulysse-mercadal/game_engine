@@ -1,7 +1,7 @@
 //! The menu bar and the toolbar.
 
 use crate::Editor;
-use crate::menus::{Choice, Line, Menu, SAVE, shortcut_text};
+use crate::menus::{Choice, Line, Menu, SAVE};
 use editor_api::egui::scroll_area::{ScrollBarVisibility, ScrollSource};
 use editor_api::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use editor_api::egui::{
@@ -9,8 +9,8 @@ use editor_api::egui::{
     WidgetInfo, pos2, vec2,
 };
 use editor_api::ui_kit::{
-    Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, size, tool_button, tr,
-    tr_with,
+    Button, ButtonKind, Entry, Icon, TOOL_BUTTON, Theme, line_top, menu, shortcut_text, size,
+    tool_button, tr, tr_with,
 };
 use editor_api::{FooterPart, FooterParts, GameState, ToolbarPart, ToolbarParts};
 

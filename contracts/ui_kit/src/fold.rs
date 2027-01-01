@@ -129,6 +129,18 @@ pub fn unfold(ui: &Ui, id: Id) {
     state.store(ui.ctx());
 }
 
+/// Opens a group or a block that starts open, or closes it, for a key.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+/// * `id` - The one of the group.
+pub fn swap_fold(ui: &Ui, id: Id) {
+    let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, true);
+    state.toggle(ui);
+    state.store(ui.ctx());
+}
+
 /// A group of properties that can be folded, and that starts open.
 ///
 /// # Arguments

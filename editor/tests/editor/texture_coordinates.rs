@@ -300,7 +300,7 @@ fn a_gesture_keeps_the_mouse_and_the_keys() {
     window.run_steps(2);
     press(&mut window, Modifiers::NONE, Key::Num2);
     let menu = window.get_by_role_and_label(Role::ComboBox, "Rendu");
-    assert_eq!(menu.value().unwrap(), "Éclairé");
+    assert_eq!(menu.value().unwrap(), "Rendu");
     click_at(&mut window, outside);
     assert_ne!(places(&window), before);
     assert_eq!(window.state_mut().selection().main(), object);

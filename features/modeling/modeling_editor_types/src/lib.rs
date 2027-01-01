@@ -1,6 +1,7 @@
 //! What the plugins that bring modifiers and operations tell to the workspace of modeling.
 
 mod actions;
+mod axes;
 mod binding;
 mod check_look;
 mod cursor;
@@ -11,7 +12,6 @@ mod last;
 mod lesson;
 mod magnet_option;
 mod menu_action;
-mod menu_head;
 mod mesh;
 mod mesh_tool;
 mod modifier;
@@ -33,17 +33,17 @@ mod tool_section;
 mod vertex_groups;
 
 pub use actions::MakeMeshEditable;
+pub use axes::{Facing, chosen_axes};
 pub use binding::{BindTarget, BoundModifier, ModifierBinding, ModifierBindings, with_settings};
 pub use check_look::{CheckLook, CheckLooks};
 pub use cursor::{CopiedNormal, Cursor};
 pub use gizmo::Gizmo;
-pub use handle::{Handle, Shape, along, color_of, on_screen, ring, use_handles};
+pub use handle::{Handle, Shape, ShownHandles, along, color_of, on_screen, ring, use_handles};
 pub use kept::KeptSettings;
 pub use last::LastOperation;
 pub use lesson::{Drawn, Grab, Lesson};
 pub use magnet_option::{MagnetOption, MagnetOptions};
 pub use menu_action::{MenuAction, MenuActions, WorkOn};
-pub use menu_head::{MenuHead, MenuHeads};
 pub use mesh::MeshToChange;
 pub use mesh_tool::{
     Aimed, HeldTool, MeshInView, MeshSight, MeshTool, MeshToolContext, MeshToolLook, MeshTools,
@@ -57,7 +57,7 @@ pub use operate::{
 };
 pub use operation::{
     Carried, Given, MotionHandle, OperationEntry, OperationLook, OperationLooks, OperationMenu,
-    RightClick, Target, menus,
+    Target, menus,
 };
 pub use pivot::{Pivot, active_place};
 pub use quiet::Quiet;

@@ -176,6 +176,7 @@ impl Editor {
         let mut contents = Contents {
             tab: &tab,
             draw: &mut |id, ui| frame.show(id, ui),
+            center: workspace.center(),
         };
         layout.ui(ui, area, &mut contents);
         frame.follow_hidden(ui.ctx());
@@ -208,6 +209,7 @@ impl Editor {
             errors: count(Level::Error),
             warnings: count(Level::Warning),
             has_failed: panel.failure().is_some(),
+            can_be_narrow: panel.can_be_narrow,
         }
     }
 

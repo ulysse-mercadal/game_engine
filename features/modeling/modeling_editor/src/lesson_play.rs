@@ -141,7 +141,9 @@ impl Play {
                 frame.mesh = self.result(example, &held.start)?;
             }
             frame.lit = held.handle.filter(|_| is_there);
-            frame.handles = held.handles;
+            if example.shows_handles() {
+                frame.handles = held.handles;
+            }
             return Some(frame);
         }
         let gesture = motion.gesture(&projection, &Affine3A::IDENTITY, None);
@@ -152,7 +154,7 @@ impl Play {
             frame.on_edge = example.on_edge(&settings, &self.cube);
             let place = frame.pointer + beside(grip + Vec2::from(lesson.pull), area);
             frame.value = example.value(&settings).map(|value| (place, value));
-        } else if held.handle.is_some() {
+        } else if held.handle.is_some() && example.shows_handles() {
             (_, frame.handles) = example.handles(&frame.mesh, &projection)?;
         }
         Some(frame)

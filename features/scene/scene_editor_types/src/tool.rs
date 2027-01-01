@@ -1,7 +1,9 @@
 use crate::Projection;
+use bevy_reflect::Reflect;
+use bevy_reflect::std_traits::ReflectDefault;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, PointerButton, Pos2, Response, Ui};
 use editor_api::ui_kit::Icon;
-use editor_api::{Commands, Selection, WorldView};
+use editor_api::{Commands, Looks, PanelContext, Selection, WorldView};
 use engine_api::ecs::{Entity, Resource};
 use engine_api::{Command, Extensions, ResourceMap};
 use glam::Vec3;
@@ -144,6 +146,24 @@ pub struct ToolView<'a> {
     pub selection: &'a Selection,
     pub session: &'a ResourceMap,
     pub extensions: &'a Extensions,
+    pub looks: &'a Looks,
+}
+
+impl<'a> ToolView<'a> {
+    /// What a panel can read.
+    ///
+    /// # Arguments
+    ///
+    /// * `ctx` - The one of the panel.
+    pub fn of(ctx: &'a PanelContext) -> Self {
+        Self {
+            world: ctx.world,
+            selection: ctx.selection,
+            session: ctx.session,
+            extensions: ctx.extensions,
+            looks: ctx.looks,
+        }
+    }
 }
 
 /// Everything a tool has access to.
@@ -155,6 +175,7 @@ pub struct ToolContext<'a> {
     pub session: &'a mut ResourceMap,
     /// See [`PanelContext::extensions`](editor_api::PanelContext::extensions).
     pub extensions: &'a Extensions,
+    pub looks: &'a Looks,
     /// Where the points of the world are on the screen.
     pub projection: &'a Projection,
     /// The whole image. It can be clicked and dragged.
@@ -166,8 +187,56 @@ pub struct ToolContext<'a> {
     pub surface: &'a dyn Fn(Pos2) -> Option<Vec3>,
 }
 
+impl ToolContext<'_> {
+    /// The same, only to read.
+    pub fn to_read(&self) -> ToolView<'_> {
+        ToolView {
+            world: self.world,
+            selection: self.selection,
+            session: self.session,
+            extensions: self.extensions,
+            looks: self.looks,
+        }
+    }
+}
+
 /// Id of the tool that only selects.
 pub const SELECT: &str = "scene.select";
+
+/// The axes that something moves, turns and grows along.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[reflect(Default)]
+pub enum Axes {
+    #[default]
+    World,
+    /// Of the object.
+    Local,
+    /// Y goes out of what is selected in a mesh. They are those of the object if it is an object.
+    Normal,
+    /// To the right of the screen, up and towards the user.
+    View,
+    /// Of the 3D cursor, which looks where the surface under it does.
+    Cursor,
+    /// Of the parent of the object, or of the world if it has none.
+    Parent,
+}
+
+impl Axes {
+    /// Every one, in the order of the list to choose from.
+    pub const ALL: [Self; 6] = [
+        Self::World,
+        Self::Local,
+        Self::Normal,
+        Self::View,
+        Self::Cursor,
+        Self::Parent,
+    ];
+
+    /// Whether they can turn, unlike those of the world.
+    pub fn is_local(self) -> bool {
+        self != Self::World
+    }
+}
 
 /// What the user chose for every tool. It is in the session.
 #[derive(Resource, Clone, Debug, PartialEq)]
@@ -175,8 +244,8 @@ pub const SELECT: &str = "scene.select";
 pub struct ToolSettings {
     /// Id of the current tool.
     pub tool: String,
-    /// Along the axes of the object, instead of those of the world.
-    pub is_local: bool,
+    /// The axes that the handles and the keys X, Y and Z follow.
+    pub axes: Axes,
     /// Whether changes go step by step.
     pub is_snapping: bool,
     /// Whether the axes of a scale written in a panel keep their proportions.
@@ -197,7 +266,7 @@ impl Default for ToolSettings {
     fn default() -> Self {
         Self {
             tool: SELECT.to_owned(),
-            is_local: false,
+            axes: Axes::World,
             is_snapping: false,
             links_scale: false,
             snap: Snap {

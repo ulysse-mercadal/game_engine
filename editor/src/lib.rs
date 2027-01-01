@@ -14,6 +14,7 @@ mod game;
 mod game_input;
 mod guard;
 mod history;
+mod keypad;
 mod libraries;
 mod menus;
 mod messages;

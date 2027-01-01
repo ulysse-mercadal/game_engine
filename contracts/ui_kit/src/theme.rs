@@ -217,6 +217,8 @@ pub mod size {
     /// Right of a field, for the arrow that resets it.
     pub const GUTTER: f32 = 18.0;
     pub const PANEL_MIN: f32 = 250.0;
+    /// A column that only has icons.
+    pub const NARROW_PANEL: f32 = 48.0;
     pub const PANEL_RADIUS: u8 = 8;
     pub const MENU_RADIUS: u8 = 19;
 }

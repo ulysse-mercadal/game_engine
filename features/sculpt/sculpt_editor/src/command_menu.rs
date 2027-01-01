@@ -5,7 +5,7 @@ use crate::sculptor::Sculptor;
 use crate::settings::SculptSettings;
 use crate::target::Target;
 use editor_api::egui::{ScrollArea, Ui, Vec2};
-use editor_api::ui_kit::{Block, Button, Entry, Fold, Icon, Number, menu, tr};
+use editor_api::ui_kit::{Block, Button, Entry, Fold, Icon, Number, menu, shortcut_text, tr};
 use editor_api::{Panel, PanelContext};
 use scene_editor_types::{ViewButton, action_list};
 use sculpt_editor_types::{CommandKind, SculptCommand, sculpt_commands};
@@ -180,7 +180,7 @@ fn chunks(ui: &mut Ui, ctx: &mut PanelContext, commands: &[SculptCommand]) {
 /// * `command` - The command.
 fn entry(ui: &mut Ui, ctx: &mut PanelContext, command: &SculptCommand) {
     let shortcut = command.shortcut;
-    let shortcut = shortcut.map(|shortcut| ui.ctx().format_shortcut(&shortcut));
+    let shortcut = shortcut.map(|shortcut| shortcut_text(ui, &shortcut));
     let entry = Entry::new(tr(command.label)).shortcut(shortcut.unwrap_or_default());
     if entry.show(ui).clicked() {
         run(ui, ctx, command);

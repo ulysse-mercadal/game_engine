@@ -6,7 +6,7 @@ use editor_api::egui::{Id, Ui};
 use editor_api::ui_kit::{Entry, Number, Property, number, tr};
 use editor_api::{Action, ActionContext, ActionError, ActionLook, FieldLook, PanelContext};
 use engine_api::ecs::{Component, Resource};
-use modeling_editor_types::MODELING;
+use modeling_editor_types::{MODELING, ShownHandles};
 use modeling_types::MeshDetails;
 use scene_editor_types::ViewDisplay;
 
@@ -20,6 +20,8 @@ pub struct Display {
     pub details: MeshDetails,
     /// The moving example of the tool that the user holds.
     pub lessons: bool,
+    /// What the user drags to use a tool.
+    pub handles: bool,
 }
 
 /// The sizes to write on what is selected.
@@ -38,6 +40,7 @@ impl Default for Display {
             measures: Measures::default(),
             details: MeshDetails::default(),
             lessons: true,
+            handles: true,
         }
     }
 }
@@ -75,6 +78,8 @@ pub struct ChangeDisplay {
     pub face_normals: Option<bool>,
     /// The moving example of how to use the tool that the user holds.
     pub lessons: Option<bool>,
+    /// What the user drags to use a tool, such as the arrows of the one that moves.
+    pub handles: Option<bool>,
     /// The length of the lines of the normals.
     pub normal_length: Option<f32>,
 }
@@ -104,6 +109,13 @@ const LESSONS: Toggle = Toggle {
     label: "Example of the tool",
     shown: |it| &mut it.lessons,
     asked: |it| &mut it.lessons,
+};
+
+const HANDLES: Toggle = Toggle {
+    name: "handles",
+    label: "Handles of the tools",
+    shown: |it| &mut it.handles,
+    asked: |it| &mut it.handles,
 };
 
 /// The toggles that are together below a title.
@@ -190,7 +202,7 @@ const DIRECTIONS: [Toggle; 3] = [
 
 fn toggles() -> impl Iterator<Item = &'static Toggle> {
     let groups = GROUPS.iter().flat_map(|(_, toggles)| *toggles);
-    [&COUNTS, &LESSONS].into_iter().chain(groups)
+    [&COUNTS, &LESSONS, &HANDLES].into_iter().chain(groups)
 }
 
 impl Toggle {
@@ -229,6 +241,8 @@ impl Action for ChangeDisplay {
         }
         let length = &mut display.details.normal_length;
         *length = self.normal_length.unwrap_or(*length);
+        let handles = display.handles;
+        ctx.session.insert(ShownHandles(handles));
         Ok(())
     }
 }
@@ -307,6 +321,7 @@ impl ViewDisplay for DisplayEntries {
         let mut change = ChangeDisplay::default();
         COUNTS.ui(ui, &mut display, &mut change);
         LESSONS.ui(ui, &mut display, &mut change);
+        HANDLES.ui(ui, &mut display, &mut change);
         Entry::separator(ui);
         for (title, toggles) in GROUPS {
             let mut shown = toggles.iter().map(|it| *(it.shown)(&mut display));

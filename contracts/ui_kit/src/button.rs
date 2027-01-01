@@ -21,6 +21,7 @@ pub enum ButtonKind {
 pub struct Button<'a> {
     label: &'a str,
     icon: Option<Icon>,
+    keys: &'a str,
     kind: ButtonKind,
     fills_width: bool,
     height: f32,
@@ -30,6 +31,9 @@ pub struct Button<'a> {
 const ICON_SPACE: f32 = SMALL + 5.0;
 
 impl<'a> Button<'a> {
+    /// How the keys are written.
+    const KEYS: FontId = FontId::proportional(11.0);
+
     /// A button of the usual size.
     ///
     /// # Arguments
@@ -39,6 +43,7 @@ impl<'a> Button<'a> {
         Self {
             label,
             icon: None,
+            keys: "",
             kind: ButtonKind::Normal,
             fills_width: false,
             height: size::FIELD,
@@ -53,6 +58,16 @@ impl<'a> Button<'a> {
     /// * `icon` - The icon.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Adds its keys after the label.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys` - The name of the keys.
+    pub fn keys(mut self, keys: &'a str) -> Self {
+        self.keys = keys;
         self
     }
 
@@ -88,14 +103,26 @@ impl<'a> Button<'a> {
         self.content_width(ui) + 2.0 * self.padding
     }
 
-    /// How wide the icon and the label are together.
+    /// How wide the icon, the label and the keys are together.
     ///
     /// # Arguments
     ///
     /// * `ui` - Where they will be drawn.
     fn content_width(&self, ui: &Ui) -> f32 {
         let icon = if self.icon.is_some() { ICON_SPACE } else { 0.0 };
-        icon + text_width(ui, self.label, self.font())
+        icon + text_width(ui, self.label, self.font()) + self.keys_width(ui)
+    }
+
+    /// How wide the keys are, with what is between the label and them.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - Where they will be drawn.
+    fn keys_width(&self, ui: &Ui) -> f32 {
+        match self.keys {
+            "" => 0.0,
+            keys => size::GAP + text_width(ui, keys, Self::KEYS),
+        }
     }
 
     fn font(&self) -> FontId {
@@ -122,13 +149,28 @@ impl<'a> Button<'a> {
         let (fill, ink) = self.colors(ui, &response);
         pill(ui, area, fill);
         focus_ring(ui, area, &response);
+        if let Some(icon) = self.icon.filter(|_| area.width() < content) {
+            icon.paint(ui, area.center(), SMALL, ink);
+            return response;
+        }
         let mut inside = Rect::from_center_size(area.center(), vec2(content, area.height()));
         if let Some(icon) = self.icon {
             let center = pos2(inside.left() + SMALL / 2.0, inside.center().y);
             icon.paint(ui, center, SMALL, ink);
             inside.min.x += ICON_SPACE;
         }
-        inside.max.x = inside.max.x.max(area.right() - self.padding);
+        let keys = Rect::from_x_y_ranges(
+            inside.right() - self.keys_width(ui)..=inside.right(),
+            inside.y_range(),
+        );
+        if !self.keys.is_empty() {
+            let faint = Theme::of(ui).muted;
+            line_text(ui, keys, self.keys, Self::KEYS, faint, Align2::RIGHT_CENTER);
+        }
+        inside.max.x = match self.keys {
+            "" => inside.max.x.max(area.right() - self.padding),
+            _ => keys.left(),
+        };
         line_text(
             ui,
             inside,
@@ -250,6 +292,8 @@ pub struct ToolLine<'a> {
 
 impl<'a> ToolLine<'a> {
     const PADDING: f32 = 9.0;
+    /// A line that is not as wide only shows the icon.
+    const NARROW: f32 = 60.0;
 
     /// A line for a tool that the user does not hold.
     ///
@@ -345,6 +389,15 @@ impl<'a> ToolLine<'a> {
             false => (theme.disabled, theme.disabled),
         };
         pill(ui, area, fill);
+        if width < Self::NARROW {
+            self.icon.paint(ui, area.center(), SMALL, ink);
+            if self.opens {
+                let corner = area.right_bottom() - vec2(6.0, 6.0);
+                Icon::ChevronRight.paint(ui, corner, CHEVRON * 0.75, faint);
+            }
+            focus_ring(ui, area, &response);
+            return response;
+        }
         let inside = area.shrink2(vec2(Self::PADDING, 0.0));
         let center = pos2(inside.left() + SMALL / 2.0, inside.center().y);
         self.icon.paint(ui, center, SMALL, ink);

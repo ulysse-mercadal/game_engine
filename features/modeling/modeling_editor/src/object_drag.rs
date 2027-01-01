@@ -2,13 +2,14 @@
 
 use crate::magnet::Stops;
 use crate::motion::{End, Motion};
+use crate::operation_handles::{degrees, distance, factor};
 use crate::targets::{Sight, Targets, with_children};
 use editor_api::egui::{Pos2, Ui};
 use engine_api::ecs::Entity;
 use engine_api::{Batch, SetComponent};
 use glam::{Affine3A, Mat3, Vec3};
-use modeling_editor_types::{Cursor, HeldAxis, Pivot, StartMotion};
-use modeling_types::Gesture;
+use modeling_editor_types::{Cursor, HeldAxis, Pivot, StartMotion, chosen_axes};
+use modeling_types::{Gesture, Limit};
 use scene_editor_types::{ObjectBefore, ObjectChange, ObjectPlace, PlaceObjects, ToolContext};
 use scene_types::{GlobalTransform, Transform};
 use std::collections::HashMap;
@@ -25,11 +26,15 @@ pub enum Kind {
 
 pub struct ObjectDrag {
     kind: Kind,
-    label: &'static str,
     objects: Vec<ObjectBefore>,
     motion: Motion,
     /// Of the main object.
     place: Affine3A,
+    /// What gives the local axes. Sizes are always along those of the object.
+    axes: Affine3A,
+    pivot_kind: Pivot,
+    /// What the mouse gives now, to read beside it.
+    value: Option<String>,
     /// The point that the user chose to turn around, even for a movement.
     pivot: Vec3,
     /// The objects with what is below them, where they were.
@@ -69,38 +74,36 @@ impl ObjectDrag {
     ///
     /// * `ctx` - What the tool can read and change.
     /// * `kind` - What the mouse does.
-    /// * `label` - What the user reads for it, in English.
     /// * `pointer` - Where the mouse is.
-    pub fn start(
-        ctx: &mut ToolContext,
-        kind: Kind,
-        label: &'static str,
-        pointer: Pos2,
-    ) -> Option<Self> {
-        let place = ctx
-            .world
-            .get::<GlobalTransform>(ctx.selection.main()?)?
-            .affine;
+    pub fn start(ctx: &mut ToolContext, kind: Kind, pointer: Pos2) -> Option<Self> {
+        let main = ctx.selection.main()?;
+        let place = ctx.world.get::<GlobalTransform>(main)?.affine;
         let objects = ObjectBefore::of_all(ctx.world, ctx.selection.entities());
         if objects.is_empty() {
             return None;
         }
-        let cursor = ctx.session.get_or_default::<Cursor>().0;
-        let pivot = *ctx.session.get_or_default::<Pivot>();
+        let cursor = ctx.session.get_or_default::<Cursor>().place;
+        let pivot_kind = *ctx.session.get_or_default::<Pivot>();
         let places = objects.iter().map(ObjectBefore::position);
         let active = Some(place.translation.into());
-        let pivot = pivot.around(places.clone(), active, cursor);
+        let pivot = pivot_kind.around(places.clone(), active, cursor);
         let center = match kind {
             Kind::Move => Pivot::Middle.around(places, None, cursor),
             Kind::Turn | Kind::Resize => pivot,
         };
+        let axes = match kind {
+            Kind::Resize => place,
+            Kind::Move | Kind::Turn => chosen_axes(ctx, main, &place, None),
+        };
         let moving = with_children(ctx.world, objects.iter().map(|it| it.entity));
         Some(Self {
             kind,
-            label,
             objects,
             motion: Motion::new(center, pointer),
             place,
+            axes,
+            pivot_kind,
+            value: None,
             pivot,
             moving,
             targets: None,
@@ -113,6 +116,9 @@ impl ObjectDrag {
     ///
     /// * `asked` - What the handle does.
     pub fn held_by(mut self, asked: &StartMotion) -> Self {
+        if asked.center.is_some() {
+            self.pivot_kind = Pivot::Middle;
+        }
         self.motion = self.motion.held_by(asked);
         self
     }
@@ -127,15 +133,24 @@ impl ObjectDrag {
         self
     }
 
-    /// Where an object goes with a gesture. Objects that grow also go away from the center.
+    /// Where an object goes with a gesture. Objects that grow also go away from the center, unless each one is alone.
     ///
     /// # Arguments
     ///
     /// * `object` - The object, as it was.
     /// * `gesture` - The gesture.
     fn after(&self, object: &ObjectBefore, gesture: &Gesture) -> Transform {
-        let new = object.after(change(self.kind, gesture, &self.place));
-        if self.kind != Kind::Resize {
+        let is_alone = self.pivot_kind == Pivot::Each;
+        let own = Gesture {
+            center: if is_alone {
+                object.position()
+            } else {
+                gesture.center
+            },
+            ..*gesture
+        };
+        let new = object.after(change(self.kind, &own, &self.place));
+        if self.kind != Kind::Resize || is_alone {
             return new;
         }
         let away = object.position() - gesture.center;
@@ -169,11 +184,12 @@ impl ObjectDrag {
         let is_local = is_local || self.kind == Kind::Resize;
         let end = ui.input(|input| {
             self.motion
-                .follow(input, ctx.projection, &self.place, is_local)
+                .follow(input, ctx.projection, &self.axes, is_local)
         });
         let steps = stops.map(|stops| stops.steps);
-        let gesture = self.motion.gesture(ctx.projection, &self.place, steps);
+        let gesture = self.motion.gesture(ctx.projection, &self.axes, steps);
         let gesture = self.stopped(ctx, gesture, stops);
+        self.value = Some(value(self.kind, &gesture));
         let new = self.objects.iter();
         let new = new.map(|it| (it.entity, self.after(it, &gesture)));
         let new: Vec<(Entity, Transform)> = new.collect();
@@ -227,9 +243,9 @@ impl ObjectDrag {
         self.targets.as_ref()?.found()
     }
 
-    /// What the user reads for it, in English.
-    pub fn label(&self) -> &'static str {
-        self.label
+    /// What the mouse gives now, to read beside it.
+    pub fn value(&self) -> Option<String> {
+        self.value.clone()
     }
 
     /// What the mouse does.
@@ -242,9 +258,9 @@ impl ObjectDrag {
         &self.motion
     }
 
-    /// Where the main object was at the start.
-    pub fn place(&self) -> &Affine3A {
-        &self.place
+    /// What gives the local axes.
+    pub fn axes(&self) -> &Affine3A {
+        &self.axes
     }
 }
 
@@ -284,11 +300,30 @@ fn change(kind: Kind, gesture: &Gesture, place: &Affine3A) -> ObjectChange {
     }
 }
 
+/// What a gesture gives, to read.
+///
+/// # Arguments
+///
+/// * `kind` - What the mouse does.
+/// * `gesture` - The gesture.
+fn value(kind: Kind, gesture: &Gesture) -> String {
+    match kind {
+        Kind::Move => {
+            let offset = gesture.offset(None);
+            distance(match gesture.limit {
+                Some(Limit::Axis(axis)) => offset.dot(axis),
+                _ => offset.length(),
+            })
+        }
+        Kind::Turn => degrees(gesture.turn().1),
+        Kind::Resize => factor(gesture.typed.unwrap_or(gesture.scale)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use glam::Quat;
-    use modeling_types::Limit;
 
     #[test]
     fn an_object_grows_along_its_own_axis() {

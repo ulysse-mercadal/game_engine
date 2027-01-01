@@ -4,9 +4,10 @@ use crate::cursor::{CursorPlace, PlaceCursor};
 use crate::own_tool::OwnTool;
 use crate::state::Modeling;
 use editor_api::egui::{
-    Color32, Modifiers, Painter, PointerButton, Pos2, Response, Shape, Stroke, Ui, vec2,
+    Color32, Modifiers, Painter, PointerButton, Pos2, Response, Shape, Stroke, Ui, Vec2, vec2,
 };
 use editor_api::ui_kit::{is_pressed_on, view};
+use glam::Vec3;
 use modeling_editor_types::Cursor;
 use scene_editor_types::ToolContext;
 
@@ -66,15 +67,39 @@ pub fn follow_mouse(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
     let Some(pointer) = pointer.filter(|_| state.cursor_button.is_some()) else {
         return;
     };
-    let known = ctx.session.get_or_default::<Cursor>().0;
-    let point = (ctx.surface)(pointer);
-    let point = point.or_else(|| ctx.projection.level_with(pointer, known));
+    let known = ctx.session.get_or_default::<Cursor>().place;
+    let on_surface = (ctx.surface)(pointer);
+    let point = on_surface.or_else(|| ctx.projection.level_with(pointer, known));
     if let Some(point) = point.filter(|point| *point != known) {
         ctx.commands.act(&PlaceCursor {
             to: CursorPlace::Point,
             point,
+            normal: on_surface.map_or(Vec3::ZERO, |point| normal_at(ctx, pointer, point)),
         });
     }
+}
+
+/// Where the surface under the mouse looks, from the places around it. It has no length if nothing is around.
+///
+/// # Arguments
+///
+/// * `ctx` - What the tool can read.
+/// * `pointer` - The place on the screen.
+/// * `point` - The surface there.
+fn normal_at(ctx: &ToolContext, pointer: Pos2, point: Vec3) -> Vec3 {
+    const NEAR: f32 = 1.5;
+    let along = |step: Vec2| {
+        let sides = [step, -step].into_iter();
+        let ways = sides.filter_map(|side| {
+            let way = (ctx.surface)(pointer + side)? - point;
+            Some(if side == step { way } else { -way })
+        });
+        ways.min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+    };
+    let right = along(vec2(NEAR, 0.0));
+    let down = along(vec2(0.0, NEAR));
+    let normal = right.zip(down).map(|(right, down)| down.cross(right));
+    normal.map_or(Vec3::ZERO, Vec3::normalize_or_zero)
 }
 
 /// Draws the cursor over the image.
@@ -84,7 +109,7 @@ pub fn follow_mouse(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling) {
 /// * `ui` - The view.
 /// * `ctx` - What the tool can read.
 pub fn draw(ui: &Ui, ctx: &mut ToolContext) {
-    let place = ctx.session.get_or_default::<Cursor>().0;
+    let place = ctx.session.get_or_default::<Cursor>().place;
     if let Some(center) = ctx.projection.point(place) {
         mark(&ui.painter_at(ctx.view.rect), center);
     }

@@ -2,7 +2,7 @@ use crate::brush_panel::missing_field;
 use crate::settings::SculptSettings;
 use crate::target::{Target, kept_faces};
 use editor_api::egui::{ScrollArea, Ui};
-use editor_api::ui_kit::{Block, Button, Icon, Theme, caption, tr};
+use editor_api::ui_kit::{Block, Button, Icon, Theme, caption, shortcut_text, tr};
 use editor_api::{ActionSettings, Panel, PanelContext, WorldView};
 use engine_api::Extensions;
 use engine_api::ecs::{ComponentDescriptor, Entity, Value};
@@ -160,7 +160,7 @@ impl Panel for RemakePanel {
             for remake in remakes(ctx) {
                 let shown = remake.shown;
                 let id = ui.scope_id().with(shown.operation);
-                let shortcut = shown.shortcut.map(|it| ui.ctx().format_shortcut(&it));
+                let shortcut = shown.shortcut.map(|it| shortcut_text(ui, &it));
                 let shortcut = shortcut.unwrap_or_default();
                 let block = Block::new(id, shown.icon, tr(shown.label));
                 let block = block.status(&shortcut, Theme::of(ui).muted);

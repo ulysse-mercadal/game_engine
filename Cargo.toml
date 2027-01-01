@@ -255,6 +255,7 @@ gltf = { version = "1.4", default-features = false, features = ["utils", "names"
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libloading = "0.9.1"
+log = "0.4"
 manifold-rust = "0.19"
 rayon = "1.12"
 schemars = "1.2"

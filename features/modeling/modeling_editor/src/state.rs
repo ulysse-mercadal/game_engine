@@ -105,7 +105,35 @@ pub struct Awaited {
     pub result: Domain,
 }
 
+/// The operation that a key started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Running {
+    /// The id of the operation.
+    pub operation: &'static str,
+    /// What the user reads for the way to do it, in English. `None` for an operation on objects.
+    pub label: Option<&'static str>,
+}
+
 impl Modeling {
+    /// The operation that follows the mouse since the user pressed a key, or since they chose it in a menu. `None`
+    /// while they pull a handle or use a tool.
+    pub fn running(&self) -> Option<Running> {
+        let drag = self.drag.as_ref().filter(|drag| !drag.motion().is_held());
+        if let Some(drag) = drag {
+            let choice = drag.choice();
+            return Some(Running {
+                operation: choice.look.id(),
+                label: Some(choice.entry.label),
+            });
+        }
+        let drag = self.object_drag.as_ref();
+        let drag = drag.filter(|drag| !drag.motion().is_held())?;
+        Some(Running {
+            operation: drag.kind().operation(),
+            label: None,
+        })
+    }
+
     /// Selects smaller elements if the operation that just ended leaves none of those that the user
     /// selects.
     ///

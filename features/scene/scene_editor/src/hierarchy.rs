@@ -5,8 +5,8 @@ use editor_api::egui::{
     Align, Id, Key, KeyboardShortcut, Label, Rect, Response, RichText, ScrollArea, Sense, Ui,
 };
 use editor_api::ui_kit::{
-    Entry, Icon, RowResponse, Theme, TreeRow, Written, context_menu, icon_button, search, tr,
-    write_over,
+    Entry, Icon, RowResponse, Theme, TreeRow, Written, context_menu, icon_button, search,
+    shortcut_text, tr, write_over,
 };
 use editor_api::{Panel, PanelContext, WorldView, is_shortcut_pressed};
 use engine_api::ecs::{ChildOf, Entity, SceneNumber};
@@ -484,7 +484,11 @@ fn move_to(ctx: &mut PanelContext, objects: &[Entity], parent: Option<Entity>) {
     let objects = objects.iter().copied();
     let objects: Vec<_> = objects.filter(|object| Some(*object) != parent).collect();
     if !objects.is_empty() {
-        ctx.commands.act(&MoveObjects { objects, parent });
+        ctx.commands.act(&MoveObjects {
+            objects,
+            parent,
+            ..MoveObjects::default()
+        });
     }
 }
 
@@ -578,7 +582,7 @@ fn menu(ui: &mut Ui, world: WorldView, entities: &[Entity]) -> Option<Choice> {
 /// * `ui` - Any part of the window.
 /// * `shortcut` - The shortcut.
 fn keys(ui: &Ui, shortcut: &KeyboardShortcut) -> String {
-    ui.ctx().format_shortcut(shortcut)
+    shortcut_text(ui, shortcut)
 }
 
 /// Entities are shown as they are in the file, then those that were never saved. The order

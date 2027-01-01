@@ -18,7 +18,7 @@ fn steps() -> FieldLook {
 fn extrude_repeat() -> OperationLook {
     let entry = OperationEntry::new("Repeat the extrusion", &menus::EXTRUDE)
         .way_of(EXTRUDE)
-        .handle(MotionHandle::Pull)
+        .handle(MotionHandle::Stem)
         .by_mouse(&["offset"]);
     OperationLook::new("mesh.extrude_repeat")
         .field(steps())

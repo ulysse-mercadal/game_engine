@@ -5,7 +5,7 @@ use editor_api::egui::{Color32, Pos2, Rgba, Shape, Ui};
 use editor_api::ui_kit::{Theme, view};
 use engine_api::ecs::{ChildOf, Entity};
 use scene_editor_types::{Projection, ViewMarks, distance_to_line};
-use scene_types::Hidden;
+use scene_types::{Hidden, LeftOut};
 
 /// How far from a line the mouse can be, in points.
 const REACH: f32 = 6.0;
@@ -34,9 +34,10 @@ impl Marks {
         let marks = marks.filter_map(|it| it.call(|it| it.marks(ctx.world, selected)));
         let children = |entity| ctx.world.sources::<ChildOf>(entity);
         let hidden = Hidden::spread(&ctx.world.query(), children);
-        let marks = marks
-            .flatten()
-            .filter(|mark| !hidden.contains(&mark.entity));
+        let left_out = ctx.session.get::<LeftOut>();
+        let is_left_out = |it: &Entity| left_out.is_some_and(|left_out| left_out.0.contains(it));
+        let is_hidden = |it: &Entity| hidden.contains(it) || is_left_out(it);
+        let marks = marks.flatten().filter(|mark| !is_hidden(&mark.entity));
         let marks = marks.map(|mark| {
             let lines = mark.lines.iter();
             let lines = lines.filter_map(|ends| projection.line(*ends));

@@ -1,7 +1,7 @@
 use editor_api::egui::{Sense, Ui, UiBuilder, vec2};
 use editor_api::ui_kit::{Icon, LARGE, Number, Theme, check_box, number, size, tool_choice, tr};
 use editor_api::{ActionContext, ToolbarPart};
-use scene_editor_types::ToolSettings;
+use scene_editor_types::{Axes, ToolSettings};
 
 /// Whether handles follow the world or the object.
 pub struct AxesChoice;
@@ -15,11 +15,14 @@ impl ToolbarPart for AxesChoice {
         const NAMES: [&str; 2] = ["World", "Local"];
         const ICONS: [Icon; 2] = [Icon::World, Icon::Transform];
         let settings = ctx.session.get_or_default::<ToolSettings>();
-        let current = usize::from(settings.is_local);
+        let current = usize::from(settings.axes.is_local());
         let (icon, names) = (ICONS[current], NAMES.map(tr));
         if let Some(chosen) = tool_choice(ui, icon, tr("Axes of the tools"), names[current], &names)
         {
-            settings.is_local = chosen == 1;
+            settings.axes = match chosen {
+                1 => Axes::Local,
+                _ => Axes::World,
+            };
         }
     }
 }

@@ -20,7 +20,7 @@ use editor_api::{
 use engine_api::Manifest;
 use hierarchy::Hierarchy;
 use scene_editor_types::{
-    ViewBoxes, ViewButtons, ViewDisplays, ViewModes, ViewOverlays, ViewTools,
+    ViewBoxes, ViewButtons, ViewDisplays, ViewMenuParts, ViewModes, ViewOverlays, ViewTools,
 };
 use scene_types::{DRAWN_OBJECTS, IMAGE_MEMORY};
 use tools::ToolButtons;
@@ -49,6 +49,7 @@ impl EditorPlugin for SceneEditor {
         registrar.extension_point::<ViewOverlays>();
         registrar.extension_point::<ViewButtons>();
         registrar.extension_point::<ViewDisplays>();
+        registrar.extension_point::<ViewMenuParts>();
         registrar.extension_point::<ViewBoxes>();
         registrar.extension_point::<ViewTools>();
         registrar.provide::<ToolbarParts>(Box::new(ToolButtons));

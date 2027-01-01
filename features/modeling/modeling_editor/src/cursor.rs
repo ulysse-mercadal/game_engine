@@ -3,18 +3,22 @@
 use crate::state::Modeling;
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
+use editor_api::egui::{Key, KeyboardShortcut, Modifiers};
 use editor_api::ui_kit::{Icon, tr};
 use editor_api::{
     Action, ActionContext, ActionError, ActionLook, EditorRegistrar, FieldLook, WorldView,
 };
 use engine_api::ecs::{Component, Entity};
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Quat, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{Cursor, MenuAction, MenuActions, WorkOn, active_place, menus};
 use scene_editor_types::{ToolSettings, ancestors, place_objects};
 use scene_types::{GlobalTransform, Transform};
 use serde_json::json;
 use std::collections::HashMap;
+
+/// Puts the cursor back at the center of the world.
+const TO_CENTER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::C);
 
 /// Adds the actions and their lines in the menus.
 ///
@@ -23,7 +27,9 @@ use std::collections::HashMap;
 /// * `registrar` - The one of the plugin.
 pub fn register(registrar: &mut EditorRegistrar) {
     let point = FieldLook::new("point", "Place").unit("m").decimals(3);
-    registrar.action(ActionLook::<PlaceCursor>::new("Place the cursor").field(point));
+    let normal = FieldLook::new("normal", "Normal").decimals(3);
+    let look = ActionLook::<PlaceCursor>::new("Place the cursor");
+    registrar.action(look.field(point).field(normal));
     registrar.action(ActionLook::<SnapObjects>::new("Snap objects"));
     let objects = [
         ("Selection to the cursor", SnapTo::Cursor, false),
@@ -57,6 +63,10 @@ pub fn register(registrar: &mut EditorRegistrar) {
         ];
         for (menu, work_on) in menus {
             let line = MenuAction::new(label, menu, action.clone()).icon(Icon::Gizmo);
+            let line = match to {
+                CursorPlace::Origin => line.shortcut(TO_CENTER),
+                _ => line,
+            };
             registrar.provide::<MenuActions>(Box::new(line.only_on(work_on)));
         }
     }
@@ -89,6 +99,9 @@ pub struct PlaceCursor {
     pub to: CursorPlace,
     /// The point of the world, when it is given.
     pub point: Vec3,
+    /// Where the surface at this point looks, for the Y axis of the cursor. The cursor follows the axes of the world
+    /// without it.
+    pub normal: Vec3,
 }
 
 impl Action for PlaceCursor {
@@ -104,7 +117,7 @@ impl Action for PlaceCursor {
             CursorPlace::Point => self.point,
             CursorPlace::Origin => Vec3::ZERO,
             CursorPlace::Grid => {
-                let place = ctx.session.get_or_default::<Cursor>().0;
+                let place = ctx.session.get_or_default::<Cursor>().place;
                 on_grid(place, grid_step(ctx))
             }
             CursorPlace::Selection | CursorPlace::Active => place_of(ctx, self.to)?,
@@ -112,7 +125,15 @@ impl Action for PlaceCursor {
         if !place.is_finite() {
             return Err(ActionError::new(tr("The place is not a number")));
         }
-        ctx.session.insert(Cursor(place));
+        let turn = match self.to {
+            CursorPlace::Point => {
+                let up = self.normal.try_normalize();
+                up.map_or(Quat::IDENTITY, |up| Quat::from_rotation_arc(Vec3::Y, up))
+            }
+            CursorPlace::Origin => Quat::IDENTITY,
+            _ => ctx.session.get_or_default::<Cursor>().turn,
+        };
+        ctx.session.insert(Cursor { place, turn });
         ctx.answer = json!({ "place": place });
         Ok(())
     }
@@ -223,7 +244,7 @@ impl Action for SnapObjects {
         let last = &objects[objects.len() - 1..];
         let point = match self.to {
             SnapTo::Active => center_of(ctx.world, last).ok_or_else(no_place)?,
-            _ => ctx.session.get_or_default::<Cursor>().0,
+            _ => ctx.session.get_or_default::<Cursor>().place,
         };
         let target = |place: Vec3| match self.to {
             SnapTo::Grid => on_grid(place, step),

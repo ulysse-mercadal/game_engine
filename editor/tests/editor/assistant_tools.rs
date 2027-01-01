@@ -784,7 +784,7 @@ fn the_settings_of_an_ai_are_not_kept_for_the_user() {
     session.window.run_steps(3);
     let window = &session.window;
     let button = window.get_by_role_and_label(Role::ComboBox, "Influence");
-    assert_eq!(button.value().unwrap_or_default(), "");
+    assert_eq!(button.value().unwrap(), "Non");
 }
 
 #[test]

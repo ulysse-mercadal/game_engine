@@ -34,8 +34,17 @@ pub fn looks() -> Vec<OperationLook> {
         OperationLook::new("mesh.select_interior")
             .field(adds())
             .entry(entry("Faces inside")),
-        sides.entry(entry("Faces by number of sides")),
-        edges.entry(entry("Vertices by number of edges").leaves(Domain::Vertex)),
+        sides
+            .entry(entry("Faces by number of sides"))
+            .entry(counted(
+                "Faces with more than 4 sides",
+                "More",
+                ("sides", 4),
+            ))
+            .entry(counted("Triangles", "Equal", ("sides", 3))),
+        edges
+            .entry(entry("Vertices by number of edges").leaves(Domain::Vertex))
+            .entry(counted("Poles", "Different", ("edges", 4)).leaves(Domain::Vertex)),
         OperationLook::new("mesh.select_ungrouped")
             .field(adds())
             .entry(entry("Vertices without a group").leaves(Domain::Vertex)),
@@ -55,6 +64,22 @@ pub fn looks() -> Vec<OperationLook> {
 /// * `label` - What the user reads.
 fn entry(label: &'static str) -> OperationEntry {
     OperationEntry::new(label, &menus::SELECT_BY)
+}
+
+/// An entry that looks for a number.
+///
+/// # Arguments
+///
+/// * `label` - What the user reads.
+/// * `compare` - How the number must be.
+/// * `wanted` - The setting that has the number, with it.
+fn counted(
+    label: &'static str,
+    compare: &'static str,
+    wanted: (&'static str, u32),
+) -> OperationEntry {
+    let (name, number) = wanted;
+    entry(label).with("compare", compare).with(name, number)
 }
 
 /// How a number must be.
@@ -93,7 +118,7 @@ const OF_VERTICES: &[(&str, &str)] = &[
 /// The traits that edges can have in common.
 const OF_EDGES: &[(&str, &str)] = &[
     ("Length", "Length"),
-    ("Direction", "Direction"),
+    ("Direction", "Direction of the edge"),
     ("Faces", "Number of faces"),
     ("Angle", "Angle between the faces"),
     ("Crease", "Crease"),

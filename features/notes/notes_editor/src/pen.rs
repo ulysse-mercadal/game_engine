@@ -2,7 +2,7 @@ use crate::actions::DrawNote;
 use crate::lessons;
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Ui};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::Vec3;
@@ -77,9 +77,6 @@ impl MeshTool for PenTool {
 
     fn ui(&self, ui: &mut Ui, ctx: &mut MeshToolContext) -> ToolStep {
         let drawn = ctx.tool.session.remove::<Drawn>();
-        if drawn.is_some() {
-            ctx.hint(ui, tr(self.name()), tr(self.help()));
-        }
         let pressed = ctx.press(ui, drawn.is_some());
         let Some(mut drawn) = drawn else {
             let Some(start) = pressed else {
@@ -125,17 +122,6 @@ impl PenTool {
             Self::Free => "Draw a note",
             Self::Straight => "Straight note",
             Self::Polygon => "Polygon note",
-        }
-    }
-
-    /// What tells how to use the tool, in English.
-    fn help(self) -> &'static str {
-        match self {
-            Self::Free => "Drag to draw on what is under the mouse. Escape cancels.",
-            Self::Straight => "Drag from an end to the other one. Escape cancels.",
-            Self::Polygon => {
-                "Click to add corners, on the first one to close the line. Enter ends, Escape cancels."
-            }
         }
     }
 
@@ -254,7 +240,7 @@ fn place(ctx: &mut ToolContext, pointer: Pos2, depth: Option<Vec3>) -> Option<Ve
     if let Some(place) = (ctx.surface)(pointer) {
         return Some(place);
     }
-    let depth = depth.unwrap_or_else(|| ctx.session.get_or_default::<Cursor>().0);
+    let depth = depth.unwrap_or_else(|| ctx.session.get_or_default::<Cursor>().place);
     ctx.projection.level_with(pointer, depth)
 }
 

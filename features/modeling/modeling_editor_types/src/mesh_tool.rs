@@ -2,11 +2,11 @@ use crate::{Drawn, Gizmo, Handle, Lesson, Operate, ToolFamily, ToolSection, Work
 use edit_mesh_types::{Domain, EditMesh};
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, KeyboardShortcut, Pos2, Ui};
-use editor_api::ui_kit::{Icon, Theme, is_pressed_on};
+use editor_api::ui_kit::{Icon, is_pressed_on};
 use engine_api::ResourceMap;
 use engine_api::ecs::{Entity, Resource, Value};
 use glam::{Affine3A, Vec3};
-use scene_editor_types::{Projection, ToolContext, view_hint};
+use scene_editor_types::{Projection, ToolContext};
 use std::sync::Arc;
 
 engine_api::extension_point! {
@@ -266,18 +266,6 @@ impl MeshToolContext<'_, '_> {
     /// * `key` - The key.
     pub fn is_pressed(&self, ui: &Ui, key: Key) -> bool {
         self.has_keys && ui.input(|input| input.modifiers.is_none() && input.key_pressed(key))
-    }
-
-    /// Tells what the user can do, at the bottom of the view.
-    ///
-    /// # Arguments
-    ///
-    /// * `ui` - The view.
-    /// * `text` - What happens, in the language of the user.
-    /// * `help` - The keys and the buttons to use, in the language of the user.
-    pub fn hint(&self, ui: &mut Ui, text: &str, help: &str) {
-        let ink = Theme::of(ui).muted;
-        view_hint(ui, self.tool.view.rect, text, help, ink);
     }
 }
 

@@ -1,9 +1,10 @@
 use bevy_reflect::Reflect;
 use bevy_reflect::std_traits::ReflectDefault;
-use engine_api::ecs::{Component, Entity, Query, With, World};
+use engine_api::ecs::{Component, Entity, Query, Resource, With, World};
 use glam::camera::rh::view::look_to_quat;
 use glam::{Affine3A, Mat3, Quat, Vec3};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// What the editor shows for an entity. Several can have the same.
 #[derive(Component, Reflect, Clone, Debug, Default, PartialEq, Eq)]
@@ -37,6 +38,12 @@ impl Hidden {
         found
     }
 }
+
+/// Objects that a view does not draw, for the user to only see the other ones. Nothing changes in the scene, and those
+/// that are added later are drawn. It is in the settings of the view, and in the session of the editor.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[resource(id = "scene.left_out")]
+pub struct LeftOut(pub Arc<HashSet<Entity>>);
 
 /// Position, rotation and scale, relative to the parent if there is one. An object
 /// looks towards -Z, and Y is up.

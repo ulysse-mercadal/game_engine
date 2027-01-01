@@ -5,16 +5,17 @@ use crate::drag::Drag;
 use crate::operations::Choice;
 use crate::state::{Edited, Modeling};
 use edit_mesh_types::{Domain, EditMesh};
-use editor_api::egui::{Ui, vec2};
+use editor_api::egui::Ui;
+use editor_api::ui_kit::tr;
 use editor_api::{FieldKind, FieldLook};
 use engine_api::ecs::{Resource, Value};
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Mat3, Vec3};
 use mesh_tools_types::Selection;
 use modeling_editor_types::{
-    Cursor, Gizmo, Handle, MeshToolContext, MotionHandle, Pivot, Sketch, Target, ToolStep, along,
+    Cursor, Gizmo, Handle, MeshToolContext, MotionHandle, Pivot, Sketch, Target, ToolStep,
     readable_length, use_handles,
 };
-use scene_editor_types::{Projection, ToolContext, ToolSettings};
+use scene_editor_types::{Projection, ToolContext};
 use std::sync::Arc;
 
 /// Where the handles of the last frame were. Going through a large mesh at each frame would be slow. It is in
@@ -46,7 +47,6 @@ pub struct Anchor {
     center: Vec3,
     /// Where the selection looks.
     normal: Vec3,
-    has_faces: bool,
     /// The middle of each selected edge, or each selected vertex if there is no edge. Only for
     /// [`MotionHandle::Closest`].
     places: Vec<Vec3>,
@@ -66,7 +66,7 @@ impl Around {
         if settings.is_none_or(|settings| settings.get("center").is_none()) {
             return Self::Selection;
         }
-        let cursor = ctx.session.get_or_default::<Cursor>().0;
+        let cursor = ctx.session.get_or_default::<Cursor>().place;
         Self::Pivot {
             pivot: *ctx.session.get_or_default::<Pivot>(),
             selects,
@@ -96,7 +96,6 @@ impl Anchor {
                 } => pivot.in_mesh(mesh, selects, cursor),
             },
             normal: selection.normal(mesh),
-            has_faces: selection.faces.contains(&true),
             places: match kind {
                 MotionHandle::Closest => places(mesh, &selection),
                 _ => Vec::new(),
@@ -110,77 +109,54 @@ impl Anchor {
     }
 }
 
-/// How an image shows the handles.
-#[derive(Clone, Copy)]
-pub struct Seen<'a> {
-    pub projection: &'a Projection,
-    /// Whether they are along the axes of the object.
-    pub is_local: bool,
-    /// Their size, where 1 is the one of the view.
-    pub size: f32,
-}
-
-/// The handles of an operation.
+/// The handles of an operation, along the axes of the world.
 ///
 /// # Arguments
 ///
-/// * `seen` - How to show them.
+/// * `projection` - How the image shows the world.
+/// * `size` - Their size, where 1 is the one of the view.
 /// * `kind` - What to show.
 /// * `place` - Where the object of the mesh is.
 /// * `anchor` - Where the handles are in the mesh.
-pub fn handles(seen: Seen, kind: MotionHandle, place: &Affine3A, anchor: &Anchor) -> Vec<Handle> {
+pub fn handles(
+    projection: &Projection,
+    size: f32,
+    kind: MotionHandle,
+    place: &Affine3A,
+    anchor: &Anchor,
+) -> Vec<Handle> {
+    const BUTTON: f32 = 11.0;
     let in_world = |it: &Vec3| place.transform_point3(*it);
-    let forward = seen.projection.forward();
+    let forward = projection.forward();
     let depth = |it: &Vec3| it.dot(forward);
     let places = anchor.places.iter().map(in_world);
     let closest = places.min_by(|a, b| depth(a).total_cmp(&depth(b)));
     let center = closest.unwrap_or_else(|| in_world(&anchor.center));
-    let Some(unit) = seen.projection.length_at(center) else {
+    let Some(unit) = projection.length_at(center) else {
         return Vec::new();
     };
     let gizmo = Gizmo {
         center,
-        place: *place,
+        axes: *place,
+        object: None,
         eye: -forward,
-        unit: unit * seen.size,
-        is_local: seen.is_local,
-        grows_local: seen.is_local,
+        unit: unit * size,
+        is_local: false,
     };
     match kind {
         MotionHandle::Move => gizmo.handles_of(Some("mesh.move")),
-        MotionHandle::Pull => {
-            let out = place.transform_vector3(anchor.normal);
-            let out = out.try_normalize().filter(|_| anchor.has_faces);
-            let mut handles = gizmo.handles_of(Some("mesh.move"));
-            let out = out.filter(|out| !is_on_axis(&gizmo, *out));
-            handles.extend(out.and_then(|out| gizmo.arrow(out, None)));
-            handles
-        }
-        MotionHandle::Out => {
-            let out = place.transform_vector3(anchor.normal).try_normalize();
-            let arrow = out.and_then(|out| gizmo.arrow(out, None));
-            vec![arrow.unwrap_or_else(|| gizmo.middle())]
+        MotionHandle::Stem => {
+            let out = Mat3::from(place.matrix3).inverse().transpose() * anchor.normal;
+            vec![gizmo.stem(out.normalize_or(Vec3::Y), BUTTON * size)]
         }
         MotionHandle::Size => {
             let mut circle = gizmo.circle();
             circle.motion.is_straight = true;
             vec![circle]
         }
-        MotionHandle::Middle | MotionHandle::Closest => vec![gizmo.middle()],
+        MotionHandle::Middle | MotionHandle::Closest => vec![gizmo.middle("mesh.move")],
         MotionHandle::AlongEdge => Vec::new(),
     }
-}
-
-/// Whether one of the arrows of the axes already goes in a direction or in the opposite one.
-///
-/// # Arguments
-///
-/// * `gizmo` - What has the arrows.
-/// * `way` - The direction, of length 1.
-fn is_on_axis(gizmo: &Gizmo, way: Vec3) -> bool {
-    const SAME: f32 = 0.999;
-    let mut axes = (0..3).map(|axis| along(axis, gizmo.is_local).direction(axis, &gizmo.place));
-    axes.any(|axis| axis.dot(way).abs() > SAME)
 }
 
 /// The middle of each selected edge, or each selected vertex if there is no edge.
@@ -202,7 +178,8 @@ fn places(mesh: &EditMesh, selection: &Selection) -> Vec<Vec3> {
     vertices.map(|vertex| mesh.position(vertex)).collect()
 }
 
-/// Shows the handles of the operation that the user holds, and starts it when they press one.
+/// Shows the [stem](MotionHandle::Stem) of the operation that the user holds, and starts it when they press it. The
+/// other operations start wherever they press.
 ///
 /// # Arguments
 ///
@@ -217,7 +194,8 @@ pub fn use_operation(
     edited: &Edited,
 ) -> ToolStep {
     let choice = state.held_operation.as_ref();
-    let Some((choice, kind)) = choice.and_then(|it| Some((it, it.entry.handle?))) else {
+    let kind = MotionHandle::Stem;
+    let Some(choice) = choice.filter(|choice| choice.entry.handle == Some(kind)) else {
         return ToolStep::Waits;
     };
     let around = Around::of(ctx, choice, edited, state.selects);
@@ -231,13 +209,8 @@ pub fn use_operation(
         around,
         anchor: Anchor::of(&edited.mesh, around, kind),
     });
-    let seen = Seen {
-        projection: ctx.projection,
-        is_local: ctx.session.get_or_default::<ToolSettings>().is_local,
-        size: 1.0,
-    };
     let anchor = known.anchor.as_ref();
-    let handles = anchor.map(|anchor| handles(seen, kind, &edited.place, anchor));
+    let handles = anchor.map(|it| handles(ctx.projection, 1.0, kind, &edited.place, it));
     let mut handles = handles.unwrap_or_default();
     ctx.session.insert(known);
     for handle in &mut handles {
@@ -251,30 +224,18 @@ pub fn use_operation(
     use_handles(ui, &mut ctx, &handles)
 }
 
-/// Shows the value that the user gives by pulling a handle, and the edge that an operation slides along.
+/// Shows the edge that an operation slides along.
 ///
 /// # Arguments
 ///
 /// * `ui` - The view.
 /// * `ctx` - Where the user works.
 /// * `drag` - The operation.
-pub fn show_pulled(ui: &Ui, ctx: &ToolContext, drag: &Drag) {
-    let motion = drag.motion();
-    if !motion.is_held() {
-        return;
-    }
+pub fn show_edge(ui: &Ui, ctx: &ToolContext, drag: &Drag) {
     let edited = drag.before();
     let on_edge = on_edge(drag.choice(), drag.settings(), &edited.mesh, &edited.place);
     if let Some(on_edge) = on_edge {
         on_edge.show(&Sketch::new(ui, ctx, Sketch::DRAWN));
-    }
-    if let Some(text) = value(drag.choice(), drag.settings()) {
-        const ABOVE: f32 = 26.0;
-        let view = ctx.view.rect;
-        let pointer = Some(motion.pointer()).filter(|pointer| view.contains(*pointer));
-        let pointer = pointer.or_else(|| ui.input(|input| input.pointer.latest_pos()));
-        let place = pointer.unwrap_or(view.center()) - vec2(0.0, ABOVE);
-        Sketch::new(ui, ctx, Sketch::STILL).text_on_screen(place, &text);
     }
 }
 
@@ -326,14 +287,43 @@ pub fn on_edge(
     })
 }
 
-/// What the mouse gives now to the operation, to read beside it. For a size, it is the factor of the
-/// axis that changes the most.
+/// What the mouse gives now to the operation, to read beside it, with how many pieces the wheel gives. For a
+/// size, it is the factor of the axis that changes the most.
 ///
 /// # Arguments
 ///
 /// * `choice` - The operation.
 /// * `settings` - Its settings now.
 pub fn value(choice: &Choice, settings: &Value) -> Option<String> {
+    let value = by_mouse(choice, settings)?;
+    Some(match pieces(settings) {
+        Some(pieces) => format!("{value} · {pieces}"),
+        None => value,
+    })
+}
+
+/// How many cuts or segments an operation makes, to read. `None` if it makes none.
+///
+/// # Arguments
+///
+/// * `settings` - Its settings.
+pub fn pieces(settings: &Value) -> Option<String> {
+    let count = |name| settings.get(name).and_then(Value::as_u64);
+    let (count, name) = match (count("cuts"), count("segments")) {
+        (Some(1), _) => (1, "cut"),
+        (Some(cuts), _) => (cuts, "cuts"),
+        (None, segments) => (segments?, "seg."),
+    };
+    Some(format!("{count} {}", tr(name)))
+}
+
+/// What the mouse gives to the first setting that it changes.
+///
+/// # Arguments
+///
+/// * `choice` - The operation.
+/// * `settings` - Its settings now.
+fn by_mouse(choice: &Choice, settings: &Value) -> Option<String> {
     let name = *choice.entry.by_mouse.first()?;
     let mut fields = choice.look.settings.fields.iter();
     let look = fields.find(|field| field.name == name)?;
@@ -346,20 +336,55 @@ pub fn value(choice: &Choice, settings: &Value) -> Option<String> {
     if let [x, _, _, _, y, _, _, _, z] = numbers[..] {
         let factors = [x, y, z].into_iter();
         let most = factors.max_by(|a, b| (a - 1.0).abs().total_cmp(&(b - 1.0).abs()))?;
-        return Some(readable(most as f32, look));
+        return Some(factor(most as f32));
     }
     let [x, y, z] = numbers[..] else {
         return None;
     };
     let offset = Vec3::new(x as f32, y as f32, z as f32);
+    Some(readable(along_axis(offset), look))
+}
+
+/// How much something grows, to read.
+///
+/// # Arguments
+///
+/// * `factor` - The number.
+pub fn factor(factor: f32) -> String {
+    format!("× {factor:.3}")
+}
+
+/// An angle, to read.
+///
+/// # Arguments
+///
+/// * `angle` - In radians.
+pub fn degrees(angle: f32) -> String {
+    format!("{:.1}°", angle.to_degrees())
+}
+
+/// A distance that can go backwards, to read.
+///
+/// # Arguments
+///
+/// * `distance` - In meters.
+pub fn distance(distance: f32) -> String {
+    let sign = if distance < 0.0 { "-" } else { "" };
+    format!("{sign}{}", readable_length(distance.abs()))
+}
+
+/// How far a movement goes, along its axis if it follows one.
+///
+/// # Arguments
+///
+/// * `offset` - The movement.
+fn along_axis(offset: Vec3) -> f32 {
     let along = offset.abs().max_position();
     let is_on_axis = offset.length() - offset[along].abs() < 1e-5;
-    let length = if is_on_axis {
-        offset[along]
-    } else {
-        offset.length()
-    };
-    Some(readable(length, look))
+    match is_on_axis {
+        true => offset[along],
+        false => offset.length(),
+    }
 }
 
 /// A number with its unit.
@@ -369,10 +394,9 @@ pub fn value(choice: &Choice, settings: &Value) -> Option<String> {
 /// * `number` - The number, as the operation has it.
 /// * `look` - What it means.
 fn readable(number: f32, look: &FieldLook) -> String {
-    let sign = if number < 0.0 { "-" } else { "" };
     match look.kind {
-        FieldKind::Angle => format!("{:.1}°", number.to_degrees()),
-        _ if look.unit == "m" => format!("{sign}{}", readable_length(number.abs())),
+        FieldKind::Angle => degrees(number),
+        _ if look.unit == "m" => distance(number),
         _ => format!("{number:.3}"),
     }
 }

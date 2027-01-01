@@ -1,4 +1,6 @@
-use editor_api::egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke, Ui, vec2};
+use editor_api::egui::{
+    Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2,
+};
 use glam::Vec3;
 use scene_editor_types::{Projection, ToolContext};
 
@@ -104,6 +106,42 @@ impl<'a> Sketch<'a> {
         self.fill(vec![end, base + side, base - side], self.color);
     }
 
+    /// Draws a thick line with a square at its end.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - Its ends.
+    pub fn lever(&self, ends: [Vec3; 2]) {
+        const HALF: f32 = 6.0;
+        if let Some([start, end]) = self.projection.line(ends) {
+            let line = Stroke::new(2.5, self.color);
+            self.painter.line_segment([start, end], line);
+            let square = Rect::from_center_size(end, Vec2::splat(2.0 * HALF));
+            self.painter.rect_filled(square, 0.0, self.color);
+        }
+    }
+
+    /// Draws a thick line with a round button at its end, that has a plus sign.
+    ///
+    /// # Arguments
+    ///
+    /// * `ends` - Its ends.
+    /// * `radius` - The size of the button, in points of the screen.
+    pub fn stem(&self, ends: [Vec3; 2], radius: f32) {
+        const SIGN: f32 = 0.45;
+        const INK: Color32 = Color32::from_rgb(18, 18, 18);
+        let Some([start, end]) = self.projection.line(ends) else {
+            return;
+        };
+        self.painter
+            .line_segment([start, end], Stroke::new(3.0, self.color));
+        self.painter.circle_filled(end, radius, self.color);
+        for arm in [vec2(radius * SIGN, 0.0), vec2(0.0, radius * SIGN)] {
+            let line = [end - arm, end + arm];
+            self.painter.line_segment(line, Stroke::new(2.0, INK));
+        }
+    }
+
     /// Fills a flat shape without hollows, and lets what is behind be seen.
     ///
     /// # Arguments
@@ -142,6 +180,22 @@ impl<'a> Sketch<'a> {
         }
     }
 
+    /// Draws a small square.
+    ///
+    /// # Arguments
+    ///
+    /// * `place` - Where its middle is.
+    /// * `half` - Half of its side, in points of the screen.
+    pub fn square(&self, place: Vec3, half: f32) {
+        if let Some(center) = self.projection.point(place) {
+            let border = Color32::from_black_alpha(140);
+            for (half, color) in [(half + 1.0, border), (half, self.color)] {
+                let square = Rect::from_center_size(center, Vec2::splat(2.0 * half));
+                self.painter.rect_filled(square, 0.0, color);
+            }
+        }
+    }
+
     /// Writes something beside a point.
     ///
     /// # Arguments
@@ -152,6 +206,30 @@ impl<'a> Sketch<'a> {
         if let Some(center) = self.projection.point(place) {
             self.text_on_screen(center, text);
         }
+    }
+
+    /// Writes something above the mouse, on its right. It stays in the view.
+    ///
+    /// # Arguments
+    ///
+    /// * `mouse` - Where the mouse is.
+    /// * `text` - What to write.
+    pub fn beside_mouse(&self, mouse: Pos2, text: &str) {
+        const AWAY: Vec2 = vec2(18.0, -22.0);
+        const INSIDE: Vec2 = vec2(9.0, 5.0);
+        const MARGIN: f32 = 4.0;
+        const FILL: Color32 = Color32::from_rgba_premultiplied(11, 11, 13, 224);
+        let font = FontId::proportional(12.5);
+        let layout = self
+            .painter
+            .layout_no_wrap(text.to_owned(), font, self.color);
+        let size = layout.size() + 2.0 * INSIDE;
+        let view = self.painter.clip_rect().shrink(MARGIN);
+        let corner = mouse + AWAY - vec2(0.0, size.y / 2.0);
+        let last = (view.max - size).max(view.min);
+        let area = Rect::from_min_size(corner.clamp(view.min, last), size);
+        self.painter.rect_filled(area, size.y / 2.0, FILL);
+        self.painter.galley(area.min + INSIDE, layout, self.color);
     }
 
     /// Writes something on the screen.

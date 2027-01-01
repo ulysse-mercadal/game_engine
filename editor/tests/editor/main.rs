@@ -13,6 +13,7 @@ mod eyedropper;
 mod game;
 mod materials;
 mod modeling;
+mod modeling_view;
 mod network;
 mod object_tools;
 mod painting;
@@ -39,13 +40,13 @@ mod workspaces;
 
 use assets::open_models;
 use editor::{Editor, Project};
-use editor_api::Request;
-use editor_api::egui::accesskit::Role;
+use editor_api::egui::accesskit::{Role, Toggled};
 use editor_api::egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Theme, TouchPhase,
     Vec2, pos2, vec2,
 };
 use editor_api::ui_kit::tr;
+use editor_api::{KeypadKey, Request};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_wgpu::wgpu::PollType;
@@ -537,7 +538,7 @@ fn a_key_opens_the_ways_to_draw() {
         menu.value().expect("the menu shows the mode")
     };
     let over = pos2(695.0, 397.0);
-    for label in ["Solide", "Fil de fer", "Éclairé"] {
+    for label in ["Solide", "Fil de fer", "Rendu"] {
         let before = shown(&window);
         window.hover_at(over);
         for key in [Key::Num1, Key::Num2, Key::Num3] {
@@ -574,9 +575,9 @@ fn two_fingers_turn_around_the_scene() {
     scroll(&mut window, MouseWheelUnit::Line, Modifiers::NONE);
     scroll(&mut window, MouseWheelUnit::Point, Modifiers::SHIFT);
     scroll(&mut window, MouseWheelUnit::Point, Modifiers::COMMAND);
-    assert_eq!(camera(&window), "Face");
+    assert_eq!(camera(&mut window), Camera::Side("De face"));
     scroll(&mut window, MouseWheelUnit::Point, Modifiers::NONE);
-    assert_eq!(camera(&window), "Orthographique");
+    assert_eq!(camera(&mut window), Camera::Flat);
     no_message(&window);
 }
 
@@ -599,7 +600,7 @@ fn a_drag_with_alt_turns_around_the_scene() {
         window.event_modifiers(moved, Modifiers::ALT);
         window.run_steps(1);
     }
-    assert_eq!(camera(&window), "Orthographique");
+    assert_eq!(camera(&mut window), Camera::Flat);
 }
 
 /// From the front, X goes to the right.
@@ -613,7 +614,7 @@ fn the_axes_in_the_corner_turn_the_view() {
     look_from_the_front(&mut window);
     let end = axes(&window) + Vec2::new(22.0, 0.0);
     click_at(&mut window, end);
-    assert_eq!(camera(&window), "Droite");
+    assert_eq!(camera(&mut window), Camera::Side("De droite"));
     let start = axes(&window);
     window.hover_at(start);
     window.drag_at(start);
@@ -622,7 +623,7 @@ fn the_axes_in_the_corner_turn_the_view() {
     window.run_steps(1);
     window.drop_at(start + Vec2::new(30.0, 10.0));
     window.run_steps(1);
-    assert_eq!(camera(&window), "Orthographique");
+    assert_eq!(camera(&mut window), Camera::Flat);
     no_message(&window);
 }
 
@@ -634,12 +635,11 @@ fn moving_the_view_leaves_the_camera_of_the_game() {
         *world.get::<Transform>(find(world, "Camera")).unwrap()
     };
     let before = place(&window);
-    window.get_by_role_and_label(Role::ComboBox, "Vue").click();
-    window.run_steps(3);
-    click(&mut window, "Caméra du jeu");
+    open_view_menu(&mut window);
+    window.get_by_label("Caméra du jeu").click();
     window.hover_at(pos2(695.0, 397.0));
     window.run_steps(3);
-    assert_eq!(camera(&window), "Caméra du jeu");
+    assert_eq!(camera(&mut window), Camera::Game);
     window.event(Event::MouseWheel {
         unit: MouseWheelUnit::Line,
         delta: Vec2::new(0.0, 1.0),
@@ -648,7 +648,7 @@ fn moving_the_view_leaves_the_camera_of_the_game() {
         modifiers: Modifiers::NONE,
     });
     window.run_steps(3);
-    assert_eq!(camera(&window), "Perspective");
+    assert_eq!(camera(&mut window), Camera::Free);
     assert_eq!(place(&window), before);
     no_message(&window);
 }
@@ -662,14 +662,13 @@ fn looking_at_an_object_leaves_the_camera_of_the_game() {
         window.state_mut().selection().select_all([cube]);
         window.run_steps(1);
         for entry in ["Caméra du jeu", entry] {
-            window.get_by_role_and_label(Role::ComboBox, "Vue").click();
+            open_view_menu(&mut window);
+            window.get_by_label(entry).click();
             window.run_steps(3);
-            click(&mut window, entry);
         }
-        assert_eq!(camera(&window), "Perspective", "{entry}");
+        assert_eq!(camera(&mut window), Camera::Free, "{entry}");
     }
-    window.get_by_role_and_label(Role::ComboBox, "Vue").click();
-    window.run_steps(3);
+    open_view_menu(&mut window);
     click(&mut window, "Cadrer la sélection");
     window.state_mut().selection().select_all([]);
     click_at(&mut window, pos2(695.0, 397.0));
@@ -732,7 +731,7 @@ fn the_grid_is_behind_glass_that_is_drawn_solid() {
             ..Material::default()
         };
         add_box(&mut window, glass, Vec3::ZERO);
-        for (mode, is_seen) in [("Éclairé", true), ("Solide", false)] {
+        for (mode, is_seen) in [("Rendu", true), ("Solide", false)] {
             choose_line(&mut window, "Rendu", mode);
             let [with, without] = [(); 2].map(|()| {
                 window.hover_at(pos2(695.0, 5.0));
@@ -749,26 +748,73 @@ fn the_grid_is_behind_glass_that_is_drawn_solid() {
     }
 }
 
-/// The name of the camera that the view shows.
+/// How the scene is seen.
+#[derive(Debug, PartialEq)]
+enum Camera {
+    Game,
+    Side(&'static str),
+    /// Without perspective, from anywhere.
+    Flat,
+    Free,
+}
+
+/// The camera that the view shows, as its menu tells.
 ///
 /// # Arguments
 ///
 /// * `window` - The window.
-fn camera(window: &Window) -> String {
-    let menu = window.get_by_role_and_label(Role::ComboBox, "Vue");
-    menu.value().expect("the menu shows the camera")
+fn camera(window: &mut Window) -> Camera {
+    const SIDES: [&str; 6] = [
+        "De face",
+        "De dos",
+        "De droite",
+        "De gauche",
+        "De dessus",
+        "De dessous",
+    ];
+    open_view_menu(window);
+    let is_on = |window: &Window, line: &str| {
+        let line = window.get_by_label(line);
+        line.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    let (is_game, is_flat) = (
+        is_on(window, "Caméra du jeu"),
+        is_on(window, "Sans perspective"),
+    );
+    let sides = window.get_by_role_and_label(Role::Button, "Regarder");
+    window.hover_at(sides.rect().center());
+    window.run_steps(20);
+    let side = SIDES.into_iter().find(|side| is_on(window, side));
+    for _ in 0..2 {
+        press(window, Modifiers::NONE, Key::Escape);
+    }
+    match (is_game, side) {
+        (true, _) => Camera::Game,
+        (false, Some(side)) => Camera::Side(side),
+        (false, None) if is_flat => Camera::Flat,
+        (false, None) => Camera::Free,
+    }
 }
 
-/// Chooses the camera that looks from the front.
+/// Opens the menu of where the scene is seen from.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+fn open_view_menu(window: &mut Window) {
+    window.get_by_role_and_label(Role::Button, "Vue").click();
+    window.run_steps(3);
+}
+
+/// Looks at the scene from the front, with the numeric keypad.
 ///
 /// # Arguments
 ///
 /// * `window` - The window.
 fn look_from_the_front(window: &mut Window) {
-    window.get_by_role_and_label(Role::ComboBox, "Vue").click();
-    window.run_steps(3);
-    click(window, "Face");
-    assert_eq!(camera(window), "Face");
+    window.hover_at(pos2(695.0, 397.0));
+    press_keypad(window, Modifiers::NONE, KeypadKey::Digit(1));
+    assert_eq!(camera(window), Camera::Side("De face"));
 }
 
 /// The crates are still in the middle, and can be selected there.

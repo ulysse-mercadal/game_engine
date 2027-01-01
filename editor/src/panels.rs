@@ -102,6 +102,7 @@ pub struct PanelSlot {
     pub title: String,
     pub icon: Icon,
     pub is_full: bool,
+    pub can_be_narrow: bool,
     pub takes_files: bool,
     /// `None` if it is only in the workspaces that name it.
     pub place: Option<Place>,
@@ -511,6 +512,7 @@ impl Installed {
                 title: registered.panel.title().to_owned(),
                 icon: registered.panel.icon(),
                 is_full: registered.panel.is_full(),
+                can_be_narrow: registered.panel.can_be_narrow(),
                 takes_files: registered.panel.takes_files(),
                 place: registered.place,
                 view: View::default(),

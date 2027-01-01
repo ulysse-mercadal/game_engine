@@ -3,9 +3,9 @@
 use crate::edit_mode::start;
 use crate::keys::pressed_at;
 use crate::object_drag::{Kind, ObjectDrag};
-use crate::object_entries::{OBJECT_ENTRIES, ObjectAction};
 use crate::operations::{Choice, choices};
 use crate::state::{Edited, Modeling};
+use crate::wrap::mouse;
 use editor_api::egui::Ui;
 use modeling_editor_types::{HeldTool, StartMotion, ToolChoices};
 use scene_editor_types::ToolContext;
@@ -34,11 +34,9 @@ pub fn start_asked(ui: &Ui, ctx: &mut ToolContext, state: &mut Modeling, edited:
         return;
     }
     let kind = Kind::of(asked.operation);
-    let mut entries = OBJECT_ENTRIES.iter();
-    let entry = entries.find(|entry| kind.map(ObjectAction::Follow) == Some(entry.action));
-    let pointer = ui.input(|input| input.pointer.latest_pos());
-    if let Some(((kind, entry), pointer)) = kind.zip(entry).zip(pointer) {
-        let drag = ObjectDrag::start(ctx, kind, entry.label, pointer);
+    let pointer = mouse(ui.ctx());
+    if let Some((kind, pointer)) = kind.zip(pointer) {
+        let drag = ObjectDrag::start(ctx, kind, pointer);
         state.object_drag = drag.map(|drag| drag.held_by(&asked));
     }
 }

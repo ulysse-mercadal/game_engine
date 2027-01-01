@@ -109,19 +109,9 @@ impl Area {
     ///
     /// * `ui` - The view.
     /// * `area` - Where the view is in the window.
-    /// * `picker` - What finds the elements in the view.
-    /// * `edited` - The mesh that the user changes.
-    /// * `domain` - The kind of the elements to select.
-    /// * `commands` - What changes the selection.
-    pub fn follow(
-        self,
-        ui: &Ui,
-        area: Rect,
-        picker: &Picker,
-        edited: &Edited,
-        domain: Domain,
-        commands: &mut Commands,
-    ) -> Option<Self> {
+    /// * `select` - Selects what is in a part of the view. It gets what to do with it, and the stroke that it is a part
+    ///   of for a brush.
+    pub fn follow(self, ui: &Ui, area: Rect, select: &mut Select) -> Option<Self> {
         let is_left = ui.input(|input| {
             input.pointer.secondary_pressed()
                 || [Key::Escape, Key::Enter]
@@ -130,12 +120,7 @@ impl Area {
         });
         let pointer = ui.input(|input| input.pointer.latest_pos());
         let pointer = pointer.filter(|_| !is_left)?;
-        let mut finder = Finder {
-            picker,
-            edited,
-            domain,
-            commands,
-        };
+        let mut finder = Finder { select };
         match self {
             Self::Box { start, mode } => finder.follow_box(ui, area, pointer, start, mode),
             Self::Lasso { line, mode } => finder.follow_lasso(ui, area, pointer, line, mode),
@@ -184,29 +169,39 @@ fn wheel(event: &Event) -> f32 {
     }
 }
 
-/// Finds the elements in an area, and selects them.
-struct Finder<'a, 'b> {
-    picker: &'a Picker<'b>,
-    edited: &'a Edited,
+/// Selects what is in a part of the view, see [`Area::follow`].
+type Select<'a> = dyn FnMut(Zone, Mode, Option<Id>) + 'a;
+
+/// Selects the elements of a mesh in a part of the view.
+///
+/// # Arguments
+///
+/// * `picker` - What finds the elements in the view.
+/// * `edited` - The mesh that the user changes.
+/// * `domain` - The kind of the elements to select.
+/// * `commands` - What changes the selection.
+/// * `found` - The part of the view, what happens to the elements that are there, and what is painted now if it is with
+///   a brush.
+pub fn select_elements(
+    picker: &Picker,
+    edited: &Edited,
     domain: Domain,
-    commands: &'a mut Commands,
+    commands: &mut Commands,
+    found: (Zone, Mode, Option<Id>),
+) {
+    let (zone, mode, stroke) = found;
+    let found = picker.inside(domain, zone);
+    if let Some(selection) = selected(&edited.mesh, domain, &found, mode) {
+        write(commands, edited, &selection, stroke);
+    }
+}
+
+/// Follows an area with the mouse, and selects what is in it.
+struct Finder<'a, 'b> {
+    select: &'a mut Select<'b>,
 }
 
 impl Finder<'_, '_> {
-    /// Selects what is in a part of the view.
-    ///
-    /// # Arguments
-    ///
-    /// * `zone` - The part of the view.
-    /// * `mode` - What happens to the elements that are found.
-    /// * `stroke` - What is painted now, if it is with a brush.
-    fn select(&mut self, zone: Zone, mode: Mode, stroke: Option<Id>) {
-        let found = self.picker.inside(self.domain, zone);
-        if let Some(selection) = selected(&self.edited.mesh, self.domain, &found, mode) {
-            write(self.commands, self.edited, &selection, stroke);
-        }
-    }
-
     /// Draws a box from where the button is pressed, and selects what is inside once it is
     /// released. Returns the box while it goes on.
     ///
@@ -241,7 +236,7 @@ impl Finder<'_, '_> {
             let start = Some(start);
             return Some(Area::Box { start, mode });
         }
-        self.select(Zone::Box(shape), mode, None);
+        (self.select)(Zone::Box(shape), mode, None);
         None
     }
 
@@ -271,7 +266,7 @@ impl Finder<'_, '_> {
             draw_loop(ui, area, &points);
             return Some(Area::Lasso { line: points, mode });
         }
-        self.select(Zone::Lasso(&points), mode, None);
+        (self.select)(Zone::Lasso(&points), mode, None);
         None
     }
 
@@ -288,7 +283,7 @@ impl Finder<'_, '_> {
     fn paint(&mut self, ui: &Ui, pointer: Pos2, radius: f32, mode: Mode, stroke: Option<Id>) -> Id {
         let frame = ui.ctx().cumulative_frame_nr();
         let stroke = stroke.unwrap_or_else(|| Id::unique(("brush", frame)));
-        self.select(Zone::Circle(pointer, radius), mode, Some(stroke));
+        (self.select)(Zone::Circle(pointer, radius), mode, Some(stroke));
         stroke
     }
 }

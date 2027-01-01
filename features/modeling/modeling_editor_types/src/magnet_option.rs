@@ -2,7 +2,7 @@ use editor_api::ActionContext;
 use editor_api::egui::Ui;
 
 engine_api::extension_point! {
-    /// Lines at the end of the window of the magnet, while it is on.
+    /// Lines at the end of the menu of the magnet, while it is on.
     pub MagnetOptions("modeling.magnet_options"): dyn MagnetOption
 }
 
@@ -12,7 +12,7 @@ pub trait MagnetOption: Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `ui` - The window.
+    /// * `ui` - The menu.
     /// * `ctx` - What the line can read and change.
     fn ui(&self, ui: &mut Ui, ctx: &mut ActionContext);
 }

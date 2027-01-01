@@ -4,7 +4,7 @@ use crate::work_plane::WorkPlane;
 use edit_mesh_types::EditMesh;
 use editor_api::ActionSettings;
 use editor_api::egui::{Key, Modifiers, Pos2, Ui};
-use editor_api::ui_kit::{Icon, tr};
+use editor_api::ui_kit::Icon;
 use engine_api::ResourceMap;
 use engine_api::ecs::Resource;
 use glam::{Affine3A, EulerRot, Mat3, Vec3};
@@ -79,11 +79,6 @@ impl MeshTool for DrawTool {
         let Some(mut drawn) = drawn else {
             return start(ui, ctx);
         };
-        let help = tr(
-            "Release or click to accept, Escape cancels. Shift for equal sides, Alt from the center, Ctrl for the \
-             steps.",
-        );
-        ctx.hint(ui, tr(drawn.shape.label), help);
         let is_given_up =
             ui.input(|input| input.key_pressed(Key::Escape) || input.pointer.secondary_pressed());
         if is_given_up {

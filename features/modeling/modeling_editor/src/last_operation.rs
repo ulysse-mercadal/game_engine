@@ -3,7 +3,7 @@ use crate::operations::{choices, replace};
 use crate::state::Modeling;
 use edit_mesh_types::EditMesh;
 use editor_api::egui::{Id, Ui};
-use editor_api::ui_kit::{Block, Theme, tr};
+use editor_api::ui_kit::{Block, Theme, swap_fold, tr};
 use editor_api::{ActionSettings, Level, PanelContext, WorldView};
 use engine_api::ecs::{ComponentDescriptor, Resource, Value};
 use inspector_editor_types::{About, edit_value};
@@ -51,6 +51,20 @@ impl ViewBox for LastOperationBox {
     }
 }
 
+/// Where it is remembered whether the settings are open.
+fn last_id() -> Id {
+    Id::unique("last operation")
+}
+
+/// Opens the settings of the last operation, or closes them.
+///
+/// # Arguments
+///
+/// * `ui` - Any part of the window.
+pub fn fold_last(ui: &Ui) {
+    swap_fold(ui, last_id());
+}
+
 /// What the user changes in the settings of the last operation. It is done in the background. While the mouse is
 /// held, the result is only shown. It is in the session, and is forgotten once the settings are not on the screen
 /// anymore, such as after an undo.
@@ -84,7 +98,7 @@ impl Adjusting {
             return;
         };
         let title = tr(last.label);
-        let mut block = Block::new(Id::unique("last operation"), last.icon(), title);
+        let mut block = Block::new(last_id(), last.icon(), title);
         if self.running.is_some() {
             block = block.status("…", Theme::of(ui).muted);
         }

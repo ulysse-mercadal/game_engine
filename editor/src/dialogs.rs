@@ -2,7 +2,6 @@
 
 use crate::Editor;
 use crate::bridge::Bridge;
-use crate::menus::shortcut_text;
 use crate::project_files::shown;
 use crate::scenes::{Next, SceneFile, name_problem};
 use editor_api::egui::{
@@ -10,7 +9,7 @@ use editor_api::egui::{
 };
 use editor_api::ui_kit::{
     Button, ButtonKind, Entry, Icon, Theme, check_box, error_details, icon_button, line_text,
-    semibold, size, text, text_being_written, tr, tr_with,
+    semibold, shortcut_text, size, text, text_being_written, tr, tr_with,
 };
 use engine::PluginState;
 use serde_json::json;

@@ -1,7 +1,7 @@
-use editor_api::ui_kit::tr;
 use editor_api::{Lens, Viewpoint};
 use glam::{Affine3A, EulerRot, Quat, Vec2, Vec3, Vec3Swizzles};
-use std::f32::consts::FRAC_PI_2;
+use scene_editor_types::Side;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 /// An eye that turns around a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,33 +14,19 @@ pub struct Orbit {
     pub is_orthographic: bool,
 }
 
-/// A plan that looks along an axis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Front,
-    Right,
-    Top,
-}
-
-impl Side {
-    pub const ALL: [Self; 3] = [Self::Front, Self::Right, Self::Top];
-
-    /// What the user reads.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Front => tr("Front"),
-            Self::Right => tr("Right"),
-            Self::Top => tr("Top"),
-        }
-    }
-
-    /// Around the vertical axis, and above the horizon.
-    fn angles(self) -> [f32; 2] {
-        match self {
-            Self::Front => [0.0, 0.0],
-            Self::Right => [FRAC_PI_2, 0.0],
-            Self::Top => [0.0, FRAC_PI_2],
-        }
+/// How the eye is turned to look from a side: around the vertical axis, and above the horizon.
+///
+/// # Arguments
+///
+/// * `side` - The side.
+fn angles(side: Side) -> [f32; 2] {
+    match side {
+        Side::Front => [0.0, 0.0],
+        Side::Back => [PI, 0.0],
+        Side::Right => [FRAC_PI_2, 0.0],
+        Side::Left => [-FRAC_PI_2, 0.0],
+        Side::Top => [0.0, FRAC_PI_2],
+        Side::Bottom => [0.0, -FRAC_PI_2],
     }
 }
 
@@ -116,8 +102,17 @@ impl Orbit {
     ///
     /// * `side` - The side.
     pub fn look_from(&mut self, side: Side) {
-        [self.yaw, self.pitch] = side.angles();
+        [self.yaw, self.pitch] = angles(side);
         self.is_orthographic = true;
+    }
+
+    /// Goes back to an eye that sees far things smaller. One that looks from a side turns, to see three of them.
+    pub fn look_freely(&mut self) {
+        if self.side().is_some() {
+            let usual = Self::default();
+            (self.yaw, self.pitch) = (usual.yaw, usual.pitch);
+        }
+        self.is_orthographic = false;
     }
 
     /// Goes where another eye is, to turn from there. It stays level. One that looks straight up or
@@ -146,9 +141,9 @@ impl Orbit {
 
     /// `None` in perspective, or if the user turned since.
     pub fn side(&self) -> Option<Side> {
-        let angles = [self.yaw, self.pitch];
+        let own = [self.yaw, self.pitch];
         let mut sides = Side::ALL.into_iter().filter(|_| self.is_orthographic);
-        sides.find(|side| side.angles() == angles)
+        sides.find(|side| angles(*side) == own)
     }
 
     /// Where the eye is, and how it sees.

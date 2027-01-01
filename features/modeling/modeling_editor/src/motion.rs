@@ -1,8 +1,8 @@
 //! What the user does with the mouse, the wheel and the keys once an operation started.
 
-use crate::wrap::Wrap;
+use crate::wrap::{self, Wrap};
 use editor_api::egui::{
-    Event, InputState, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Ui, Vec2,
+    Event, InputState, Key, MouseWheelUnit, PointerButton, Pos2, Rect, Ui, Vec2, vec2,
 };
 use glam::{Affine3A, Mat3, Vec3};
 use modeling_editor_types::{HeldAxis, StartMotion};
@@ -28,6 +28,8 @@ pub struct Motion {
     start: Pos2,
     /// Where the mouse would be if it really went slower with Shift.
     pointer: Pos2,
+    /// How the user moved the mouse in this frame.
+    moved: Vec2,
     /// How far the mouse jumped to come back from the other side of the view.
     jumped: Vec2,
     /// How much it turned around the center.
@@ -59,6 +61,7 @@ impl Motion {
             center,
             start: pointer,
             pointer,
+            moved: Vec2::ZERO,
             jumped: Vec2::ZERO,
             angle: 0.0,
             limit: None,
@@ -155,19 +158,19 @@ impl Motion {
     ///
     /// * `input` - What the user did.
     /// * `projection` - How the view shows the world.
-    /// * `object` - Where the object is, which gives the local axes.
-    /// * `is_local` - Whether the first axis that the user holds to is one of the object.
+    /// * `axes` - What gives the local axes.
+    /// * `is_local` - Whether the first axis that the user holds to is a local one.
     pub fn follow(
         &mut self,
         input: &InputState,
         projection: &Projection,
-        object: &Affine3A,
+        axes: &Affine3A,
         is_local: bool,
     ) -> Option<End> {
         let speed = if input.modifiers.shift { PRECISE } else { 1.0 };
-        let seen = input.pointer.delta();
-        let moved = self.wrap.without_jump(seen);
-        self.jumped += seen - moved;
+        let moved = self.wrap.moved(input);
+        self.moved = moved;
+        self.jumped += input.pointer.delta() - moved;
         self.move_by(moved * speed, projection);
         self.has_moved |= input.pointer.is_decidedly_dragging();
         self.write(&input.events);
@@ -194,7 +197,7 @@ impl Motion {
                 _ => {}
             }
         }
-        self.aim(input, projection, object, is_local);
+        self.aim(input, projection, axes, is_local);
         let is_pressed = |key| input.key_pressed(key);
         if input.pointer.secondary_pressed() || is_pressed(Key::Escape) {
             return Some(End::Cancel);
@@ -217,7 +220,16 @@ impl Motion {
     /// * `ui` - The view.
     /// * `view` - Where the view is in the window.
     pub fn keep_inside(&mut self, ui: &Ui, view: Rect) {
-        self.wrap.keep_inside(ui, view);
+        self.jumped += self.wrap.keep_inside(ui, view, self.moved);
+    }
+
+    /// Where the user sees the mouse.
+    ///
+    /// # Arguments
+    ///
+    /// * `ui` - The view.
+    pub fn mouse(&self, ui: &Ui) -> Pos2 {
+        wrap::mouse(ui.ctx()).unwrap_or(self.pointer)
     }
 
     /// Moves the pointer, and changes the angle by how much it turned around the center.
@@ -250,13 +262,13 @@ impl Motion {
     ///
     /// * `input` - What the user did.
     /// * `projection` - How the view shows the world.
-    /// * `object` - Where the object is, which gives the local axes.
-    /// * `is_local` - Whether the axis is one of the object.
+    /// * `axes` - What gives the local axes.
+    /// * `is_local` - Whether the axis is a local one.
     fn aim(
         &mut self,
         input: &InputState,
         projection: &Projection,
-        object: &Affine3A,
+        axes: &Affine3A,
         is_local: bool,
     ) {
         if input.pointer.button_pressed(PointerButton::Middle) && !self.is_held {
@@ -266,7 +278,7 @@ impl Motion {
             return;
         }
         self.is_aiming = input.pointer.middle_down();
-        let axis = self.nearest_axis(projection, object, is_local);
+        let axis = self.nearest_axis(projection, axes, is_local);
         self.limit = axis.map(|axis| HeldAxis {
             axis,
             is_plane: input.modifiers.shift,
@@ -279,12 +291,12 @@ impl Motion {
     /// # Arguments
     ///
     /// * `projection` - How the view shows the world.
-    /// * `object` - Where the object is, which gives the local axes.
-    /// * `is_local` - Whether the axes are those of the object.
+    /// * `axes` - What gives the local axes.
+    /// * `is_local` - Whether the axes are the local ones.
     fn nearest_axis(
         &self,
         projection: &Projection,
-        object: &Affine3A,
+        axes: &Affine3A,
         is_local: bool,
     ) -> Option<usize> {
         /// How long the part of each axis that is compared would be if it was seen from the side, in points.
@@ -300,13 +312,13 @@ impl Motion {
                 is_plane: false,
                 is_local,
             };
-            let end = self.center + axis.direction(axis.axis, object) * step;
+            let end = self.center + axis.direction(axis.axis, axes) * step;
             let line = projection.point(end)? - center;
             let length = line.length();
             (length > SHORTEST).then(|| (line.dot(moved) / length).abs())
         };
-        let axes = (0..3).filter_map(|axis| Some((axis, along(axis)?)));
-        let nearest = axes.max_by(|a, b| a.1.total_cmp(&b.1));
+        let seen = (0..3).filter_map(|axis| Some((axis, along(axis)?)));
+        let nearest = seen.max_by(|a, b| a.1.total_cmp(&b.1));
         let nearest = nearest.filter(|_| moved.length() > 1.0);
         nearest.map(|(axis, _)| axis)
     }
@@ -318,7 +330,7 @@ impl Motion {
     ///
     /// * `axis` - The axis: X, Y or Z.
     /// * `is_plane` - Whether to hold to the two other axes instead.
-    /// * `is_local` - Whether the first system is the one of the object.
+    /// * `is_local` - Whether the first system is the local one.
     fn hold(&mut self, axis: usize, is_plane: bool, is_local: bool) {
         let new = HeldAxis {
             axis,
@@ -377,18 +389,22 @@ impl Motion {
     /// # Arguments
     ///
     /// * `projection` - How the view shows the world.
-    /// * `object` - Where the object is, which gives the local axes.
+    /// * `axes` - What gives the local axes.
     /// * `steps` - The steps to follow. `None` to move freely.
     pub fn gesture(
         &self,
         projection: &Projection,
-        object: &Affine3A,
+        axes: &Affine3A,
         steps: Option<Snap>,
     ) -> Gesture {
+        /// Closer to the center than this, the mouse has no distance to compare: it goes up or to the right.
+        const CLOSEST: f32 = 12.0;
+        /// How far it then goes for something to be twice as large.
+        const DOUBLES: f32 = 100.0;
         let center = projection.point(self.center).unwrap_or(self.start);
         let length = projection.length_at(self.center).unwrap_or(0.0);
-        let axes = AXES.map(|axis| projection.direction(axis));
-        let of_screen = |line: usize| Vec3::from(axes.map(|axis| axis[line]));
+        let seen = AXES.map(|axis| projection.direction(axis));
+        let of_screen = |line: usize| Vec3::from(seen.map(|axis| axis[line]));
         let in_world = |way: Vec2| (of_screen(0) * way.x - of_screen(1) * way.y) * length;
         let distance = (self.pointer - center).length();
         let distance_before = (self.start - center).length();
@@ -401,10 +417,13 @@ impl Motion {
             start: self.center + in_world(self.start - center),
             moved: in_world(self.pointer - self.start),
             away: away * length,
-            scale: distance / distance_before.max(1.0),
+            scale: match distance_before < CLOSEST {
+                true => 1.0 + (self.pointer - self.start).dot(vec2(1.0, -1.0)) / DOUBLES,
+                false => distance / distance_before,
+            },
             angle: self.angle,
             view: -projection.ray(center).direction.normalize_or(Vec3::NEG_Z),
-            limit: self.limit.map(|limit| limit.of(object)),
+            limit: self.limit.map(|limit| limit.of(axes)),
             typed: self.typed.parse().ok(),
             scrolled: self.scrolled as i32,
             object: Mat3::IDENTITY,
@@ -464,15 +483,15 @@ impl Motion {
     ///
     /// # Arguments
     ///
-    /// * `object` - Where the object is, which gives the local axes.
-    pub fn held_axes(&self, object: &Affine3A) -> Vec<(usize, [Vec3; 2])> {
+    /// * `axes` - What gives the local axes.
+    pub fn held_axes(&self, axes: &Affine3A) -> Vec<(usize, [Vec3; 2])> {
         const FAR: f32 = 1000.0;
         let Some(limit) = self.limit else {
             return Vec::new();
         };
-        let axes = (0..3).filter(|axis| (*axis == limit.axis) != limit.is_plane);
-        let lines = axes.map(|axis| {
-            let direction = limit.direction(axis, object) * FAR;
+        let held = (0..3).filter(|axis| (*axis == limit.axis) != limit.is_plane);
+        let lines = held.map(|axis| {
+            let direction = limit.direction(axis, axes) * FAR;
             (axis, [self.center - direction, self.center + direction])
         });
         lines.collect()
@@ -566,7 +585,7 @@ fn digit(key: Key) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use editor_api::egui::{Rect, pos2, vec2};
+    use editor_api::egui::{Rect, pos2};
     use editor_api::{Lens, Viewpoint};
     use glam::Quat;
 

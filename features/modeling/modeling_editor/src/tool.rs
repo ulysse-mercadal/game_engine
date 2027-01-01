@@ -7,22 +7,25 @@ use crate::display::Display;
 use crate::drag::Followed;
 use crate::edit_mode::{self, click, edit, first_possible, start};
 use crate::handle::start_asked;
-use crate::held_tool::{Tool, use_tools};
+use crate::held_tool::{NEXT_WAY_TO_SELECT, Tool, use_tools};
 use crate::hint::{show_motion, show_target};
 use crate::in_edit;
 use crate::keys::{self, is_pressed};
 use crate::magnet::stops;
 use crate::mesh_actions::SetMode;
 use crate::next_motion::{self, start_next};
+use crate::object_area;
 use crate::object_drag::Kind;
 use crate::object_entries::ObjectAction;
 use crate::object_mode::{self, change_objects, run_on_objects};
 use crate::objects;
-use crate::operation_handles::show_pulled;
+use crate::operation_handles::show_edge;
 use crate::pick::Picker;
 use crate::readout;
 use crate::search::SEARCH;
 use crate::state::Modeling;
+use crate::view_keys;
+use crate::wrap::show_locked;
 use editor_api::egui::{
     Area, Id, Key, KeyboardShortcut, Modifiers, Order, PointerButton, Sense, Ui,
 };
@@ -73,7 +76,7 @@ impl ViewTool for ModelingTool {
         let is_editing = state.edited(ctx.world, ctx.selection.main()).is_some();
         let (work_on, mut keys) = match is_editing {
             true => (WorkOn::Mesh, edit_mode::keys_of(ctx, state.selects)),
-            false => (WorkOn::Objects, object_mode::keys_of(ctx.extensions)),
+            false => (WorkOn::Objects, object_mode::keys_of(ctx)),
         };
         let mut add = |shortcuts: &[KeyboardShortcut], label| {
             let shortcuts = shortcuts.iter();
@@ -87,9 +90,12 @@ impl ViewTool for ModelingTool {
         }
         add(ADD.shortcuts, ADD.label);
         add(&[SEARCH], "Search");
+        let next = KeyboardShortcut::new(Modifiers::NONE, NEXT_WAY_TO_SELECT);
+        add(&[next], "Next way to select");
         for tool in Tool::all(ctx.world, ctx.extensions, work_on) {
             add(&tool.look.shortcuts, tool.look.label);
         }
+        keys.extend(view_keys::keys_of(is_editing));
         keys
     }
 
@@ -136,6 +142,7 @@ impl ViewTool for ModelingTool {
         state.scale = ui.pixels_per_point();
         readout::show(ui, ctx, &state);
         let is_taken = update(ui, ctx, &mut state);
+        show_locked(ui, state.has_motion() || state.next_motion.is_some());
         if state.is_busy() {
             ctx.commands.hold_shortcuts();
             shield(ui);
@@ -194,7 +201,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
     }
     if std::mem::take(&mut state.moves_copies) {
         let action = ObjectAction::Follow(Kind::Move);
-        run_on_objects(ui, ctx, state, action, "Duplicate");
+        run_on_objects(ui, ctx, state, action);
     }
     if !state.is_tool_busy {
         cursor_tool::follow_mouse(ui, ctx, state);
@@ -212,6 +219,7 @@ fn update(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         start_asked(ui, ctx, state, edited.as_ref());
         return true;
     }
+    view_keys::read(ui, ctx, state, edited.as_ref(), is_over);
     let step = use_tools(ui, ctx, state, edited.as_ref(), is_over);
     if step != ToolStep::Waits {
         start_asked(ui, ctx, state, edited.as_ref());
@@ -269,11 +277,11 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         return false;
     }
     next_motion::read_keys(ui, ctx, state);
-    let is_local = ctx.session.get_or_default::<ToolSettings>().is_local;
+    let is_local = ctx.session.get_or_default::<ToolSettings>().axes.is_local();
     let stops = stops(ui, ctx.session);
     if let Some(drag) = state.object_drag.take() {
         show_target(ui, ctx, drag.target());
-        show_motion(ui, ctx, drag.motion(), drag.label(), drag.place(), None);
+        show_motion(ui, ctx, drag.motion(), drag.axes(), Ok(drag.value()));
         state.object_drag = drag.follow(ui, ctx, stops, is_local);
     }
     let again = state.drag.as_ref();
@@ -283,10 +291,9 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
         let edited = drag.give_up();
         start(ui, ctx, state, &edited, choice);
     } else if let Some(drag) = state.drag.take() {
-        let (motion, label) = (drag.motion(), drag.label());
         show_target(ui, ctx, drag.target());
-        show_motion(ui, ctx, motion, label, drag.place(), drag.error());
-        show_pulled(ui, ctx, &drag);
+        show_motion(ui, ctx, drag.motion(), drag.axes(), drag.value());
+        show_edge(ui, ctx, &drag);
         let (cage, sees_through) = (&mut state.cage, state.sees_through);
         match drag.follow(ui, ctx, cage, sees_through, stops, is_local) {
             Followed::GoesOn(drag) => state.drag = Some(drag),
@@ -297,12 +304,21 @@ fn go_on(ui: &mut Ui, ctx: &mut ToolContext, state: &mut Modeling) -> bool {
             }
         }
     }
-    if let Some(area) = state.area.take()
-        && let Some(edited) = state.edited(ctx.world, ctx.selection.main())
-    {
-        let picker = Picker::new(&mut state.cage, &edited, ctx.projection, state.sees_through);
-        let (view, domain) = (ctx.view.rect, state.selects);
-        state.area = area.follow(ui, view, &picker, &edited, domain, ctx.commands);
+    if let Some(area) = state.area.take() {
+        let view = ctx.view.rect;
+        state.area = match state.edited(ctx.world, ctx.selection.main()) {
+            Some(edited) => {
+                let (projection, domain) = (ctx.projection, state.selects);
+                let picker = Picker::new(&mut state.cage, &edited, projection, state.sees_through);
+                area.follow(ui, view, &mut |zone, mode, stroke| {
+                    let found = (zone, mode, stroke);
+                    area::select_elements(&picker, &edited, domain, ctx.commands, found);
+                })
+            }
+            None => area.follow(ui, view, &mut |zone, mode, _| {
+                object_area::select(ctx, zone, mode);
+            }),
+        };
     }
     if let Some(area::Area::Brush { radius, .. }) = &state.area {
         state.circle = *radius;

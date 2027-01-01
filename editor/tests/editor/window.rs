@@ -6,7 +6,7 @@ use editor_api::egui::accesskit::Role;
 use editor_api::egui::{Event, Key, Modifiers, PointerButton, Pos2, Ui, Vec2};
 use editor_api::ui_kit::{Icon, Language, size};
 use editor_api::{
-    ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, Panel, PanelContext, Place,
+    ComponentLook, EditorPlugin, EditorRegistrar, FieldLook, KeypadKey, Panel, PanelContext, Place,
     ViewRequest, WorldView,
 };
 use egui_kittest::Harness;
@@ -566,6 +566,41 @@ pub fn workspace_name(window: &Window) -> String {
 /// * `key` - The key.
 pub fn press(window: &mut Window, modifiers: Modifiers, key: Key) {
     window.key_press_modifiers(modifiers, key);
+    window.run_steps(3);
+}
+
+/// Presses a key of the numeric keypad.
+///
+/// # Arguments
+///
+/// * `window` - The window.
+/// * `modifiers` - The keys to hold.
+/// * `key` - The key to press.
+pub fn press_keypad(window: &mut Window, modifiers: Modifiers, key: KeypadKey) {
+    let digits = [
+        Key::Num0,
+        Key::Num1,
+        Key::Num2,
+        Key::Num3,
+        Key::Num4,
+        Key::Num5,
+        Key::Num6,
+        Key::Num7,
+        Key::Num8,
+        Key::Num9,
+    ];
+    let event = |pressed| Event::Key {
+        key: match key {
+            KeypadKey::Digit(digit) => digits[usize::from(digit)],
+            KeypadKey::Point => Key::Period,
+        },
+        physical_key: Some(key.mark()),
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    window.event_modifiers(event(true), modifiers);
+    window.event_modifiers(event(false), modifiers);
     window.run_steps(3);
 }
 

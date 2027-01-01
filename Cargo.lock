@@ -1905,6 +1905,7 @@ dependencies = [
  "light",
  "light_editor",
  "light_types",
+ "log",
  "mask_modifier",
  "mask_modifier_editor",
  "material",
@@ -2031,6 +2032,7 @@ dependencies = [
  "weighted_normals_modifier_editor",
  "weld_modifier",
  "weld_modifier_editor",
+ "winit",
  "wireframe_modifier",
  "wireframe_modifier_editor",
 ]

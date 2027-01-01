@@ -9,16 +9,13 @@ use editor_api::{Action, ActionContext, ActionError, ActionLook, EditorRegistrar
 use engine_api::ecs::{Component, Entity};
 use engine_api::{CommandError, SetComponent};
 use glam::Affine3A;
-use modeling_editor_types::{
-    InSteps, ModifierBinding, OperationMenu, RightClick, Steps, ancestors, menus,
-};
+use modeling_editor_types::{InSteps, ModifierBinding, OperationMenu, Steps, ancestors, menus};
 use modeling_types::is_shared;
 use scene_types::Transform;
 
 const MENU: OperationMenu = OperationMenu::new("object_tools.apply", "Apply", 14)
     .opened_with(&[shortcut(Modifiers::COMMAND, Key::A)])
-    .inside(&menus::OBJECT)
-    .at_right_click(RightClick::new(31));
+    .inside(&menus::OBJECT);
 
 /// Adds the tool.
 ///
@@ -32,7 +29,7 @@ pub fn register(registrar: &mut EditorRegistrar) {
         .field(FieldLook::new("scale", "Size"));
     registrar.action(look);
     let lines = [
-        ("Position", [true, false, false]),
+        ("Place", [true, false, false]),
         ("Rotation", [false, true, false]),
         ("Size", [false, false, true]),
         ("Rotation and size", [false, true, true]),

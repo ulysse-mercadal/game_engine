@@ -184,6 +184,8 @@ pub struct MoveObjects {
     pub objects: Vec<Entity>,
     /// The object to put them below, or none for the root.
     pub parent: Option<Entity>,
+    /// Whether they also leave each other. Without it, those below another one of them stay below it.
+    pub takes_apart: bool,
 }
 
 impl Action for MoveObjects {
@@ -202,6 +204,10 @@ impl Action for MoveObjects {
 
     fn run(self, ctx: &mut ActionContext) -> Result<(), ActionError> {
         let objects = ctx.objects(&self.objects)?;
+        let objects = match self.takes_apart {
+            true => objects,
+            false => edits::without_children(ctx.world, &objects),
+        };
         edits::move_to(ctx.world, ctx.commands, &objects, self.parent);
         Ok(())
     }

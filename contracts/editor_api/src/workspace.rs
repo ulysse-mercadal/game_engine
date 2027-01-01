@@ -208,6 +208,13 @@ impl Workspace {
         self
     }
 
+    /// The panel that the others are around, if there is one.
+    pub fn center(&self) -> Option<&'static str> {
+        let mut panels = self.panels.iter();
+        let center = panels.find(|panel| panel.place == Place::Center)?;
+        Some(center.id)
+    }
+
     /// Whether something made for a workspace, such as a tool or a part of the toolbar, can
     /// be used in this one.
     ///

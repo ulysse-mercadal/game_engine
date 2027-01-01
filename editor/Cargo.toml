@@ -23,6 +23,7 @@ gamepads.workspace = true
 glam.workspace = true
 image.workspace = true
 plugin_host.workspace = true
+log.workspace = true
 pollster.workspace = true
 project.workspace = true
 raw-window-handle.workspace = true
@@ -34,6 +35,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sys-locale.workspace = true
 thiserror.workspace = true
+winit.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda.workspace = true

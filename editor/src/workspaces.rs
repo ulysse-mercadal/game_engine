@@ -29,6 +29,15 @@ impl Workspaces {
         }
     }
 
+    /// Where the panels of a workspace are. `None` if it was never open.
+    ///
+    /// # Arguments
+    ///
+    /// * `workspace` - The workspace.
+    pub fn layout_of(&self, workspace: &Workspace) -> Option<&Layout> {
+        self.layouts.get(workspace.id)
+    }
+
     /// Where the panels of a workspace are. It is empty the first time, until
     /// `Layout::add_missing` fills it.
     ///

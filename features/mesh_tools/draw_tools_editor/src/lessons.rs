@@ -35,6 +35,10 @@ pub const SHAPE: Lesson = Lesson {
             effect: "Equal sides",
         },
         KeyHelp {
+            keys: &[KeyPart::Alt],
+            effect: "From the center",
+        },
+        KeyHelp {
             keys: &[KeyPart::Command],
             effect: "Goes by steps",
         },

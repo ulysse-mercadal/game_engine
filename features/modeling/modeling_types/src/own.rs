@@ -3,6 +3,7 @@ use engine_api::ecs::{Entity, Query, World};
 use engine_api::{Assets, Batch, Command, CommandError, Extensions, RemoveComponent, SetComponent};
 use scene_types::{Mesh, MeshInstance, Name};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Where new meshes are saved, in the folder of the assets.
 const FOLDER: &str = "meshes";
@@ -73,18 +74,31 @@ pub struct OwnMeshes(pub Vec<Entity>);
 
 impl Command for OwnMeshes {
     fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
+        let assets = world.resource::<Assets>();
+        let meshes = self.0.into_iter().filter_map(|object| {
+            let old = world.get::<EditableMesh>(object)?;
+            let mesh = assets.as_deref()?.get::<StoredMesh>(&old.path)?;
+            Some((object, mesh.0.clone()))
+        });
+        let meshes = meshes.collect();
+        drop(assets);
+        Box::new(GiveMeshes(meshes)).apply(world)
+    }
+
+    fn targets(&self) -> Vec<Entity> {
+        self.0.clone()
+    }
+}
+
+/// Gives objects a mesh each, that nothing else changes, instead of the one they have.
+pub struct GiveMeshes(pub Vec<(Entity, Arc<EditMesh>)>);
+
+impl Command for GiveMeshes {
+    fn apply(self: Box<Self>, world: &mut World) -> Result<Box<dyn Command>, CommandError> {
         let mut taken: Vec<String> = Vec::new();
         let mut changes: Vec<Box<dyn Command>> = Vec::new();
-        for object in self.0 {
+        for (object, mesh) in self.0 {
             let assets = world.resource::<Assets>();
-            let old = world.get::<EditableMesh>(object);
-            let stored = old.zip(assets.as_deref()).and_then(|(old, assets)| {
-                let mesh = assets.get::<StoredMesh>(&old.path)?;
-                Some(mesh.0.clone())
-            });
-            let Some(mesh) = stored else {
-                continue;
-            };
             let name = world.get::<Name>(object).map(|name| name.0.clone());
             let path = free_path(assets.as_deref(), &name.unwrap_or_default(), &taken);
             taken.push(path.clone());
@@ -98,7 +112,7 @@ impl Command for OwnMeshes {
     }
 
     fn targets(&self) -> Vec<Entity> {
-        self.0.clone()
+        self.0.iter().map(|(object, _)| *object).collect()
     }
 }
 

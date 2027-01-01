@@ -5,7 +5,18 @@ use engine_api::ecs::{ChildOf, Entity};
 use engine_api::{Assets, Extensions};
 use glam::{BVec3, Vec3};
 use scene_editor_types::{MeshShapes, Ray};
-use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Layers, Material, Mesh, MeshInstance};
+use scene_types::{
+    DrawnMeshes, GlobalTransform, Hidden, Layers, LeftOut, Material, Mesh, MeshInstance,
+};
+
+/// The objects that a view shows, besides those that are hidden in the scene.
+#[derive(Clone, Default)]
+pub struct Seen {
+    /// The names of the layers. Empty for all of them.
+    pub layers: Vec<String>,
+    /// Those that it does not show.
+    pub left_out: LeftOut,
+}
 
 /// The closest object on the way of a ray.
 ///
@@ -13,15 +24,10 @@ use scene_types::{DrawnMeshes, GlobalTransform, Hidden, Layers, Material, Mesh, 
 ///
 /// * `world` - The scene.
 /// * `extensions` - What the plugins bring to the editor.
-/// * `layers` - The names of the layers that the view shows, or nothing for all of them.
+/// * `seen` - What the view shows.
 /// * `ray` - The ray.
-pub fn pick(
-    world: WorldView,
-    extensions: &Extensions,
-    layers: &[String],
-    ray: Ray,
-) -> Option<Entity> {
-    hit(world, extensions, layers, ray).map(|(entity, _)| entity)
+pub fn pick(world: WorldView, extensions: &Extensions, seen: &Seen, ray: Ray) -> Option<Entity> {
+    hit(world, extensions, seen, ray).map(|(entity, _)| entity)
 }
 
 /// The closest object on the way of a ray, with its distance.
@@ -33,12 +39,12 @@ pub fn pick(
 ///
 /// * `world` - The scene.
 /// * `extensions` - What the plugins bring to the editor.
-/// * `layers` - The names of the layers that the view shows, or nothing for all of them.
+/// * `seen` - What the view shows.
 /// * `ray` - The ray.
 pub fn hit(
     world: WorldView,
     extensions: &Extensions,
-    layers: &[String],
+    seen: &Seen,
     ray: Ray,
 ) -> Option<(Entity, f32)> {
     let assets = world.resource::<Assets>()?;
@@ -51,8 +57,9 @@ pub fn hit(
     let children = |it| world.sources::<ChildOf>(it);
     let hidden = Hidden::spread(&world.query(), children);
     let known = Layers::new(&world.query(), children);
-    let shown = known.mask(layers);
-    let is_visible = |it: Entity| !hidden.contains(&it) && known.of(it) & shown != 0;
+    let shown = known.mask(&seen.layers);
+    let is_hidden = |it: Entity| hidden.contains(&it) || seen.left_out.0.contains(&it);
+    let is_visible = |it: Entity| !is_hidden(it) && known.of(it) & shown != 0;
     let visible = instances
         .iter()
         .chain(computed)
@@ -84,13 +91,15 @@ pub fn hit(
 /// # Arguments
 ///
 /// * `world` - The scene.
-pub fn all_drawn(world: WorldView) -> Vec<Entity> {
+/// * `left_out` - Those that the view does not show.
+pub fn all_drawn(world: WorldView, left_out: &LeftOut) -> Vec<Entity> {
     let hidden = Hidden::spread(&world.query(), |it| world.sources::<ChildOf>(it));
     let instances = world.query::<(Entity, &MeshInstance)>();
     let computed = world.query::<(Entity, &DrawnMeshes)>();
     let instances = instances.iter().map(|(entity, _)| entity);
     let drawn = instances.chain(computed.iter().map(|(entity, _)| entity));
-    drawn.filter(|it| !hidden.contains(it)).collect()
+    let is_hidden = |it: &Entity| hidden.contains(it) || left_out.0.contains(it);
+    drawn.filter(|it| !is_hidden(it)).collect()
 }
 
 /// The center and the radius of a sphere around several objects. `None` if none of them has
@@ -318,7 +327,12 @@ mod tests {
     ///
     /// * `world` - The scene.
     fn pick_ahead(world: &World) -> Option<Entity> {
-        pick(WorldView::new(world), &Extensions::default(), &[], FORWARD)
+        pick(
+            WorldView::new(world),
+            &Extensions::default(),
+            &Seen::default(),
+            FORWARD,
+        )
     }
 
     #[test]
@@ -403,7 +417,11 @@ mod tests {
         let picked = |layers: &[&str]| {
             let layers: Vec<_> = layers.iter().map(|&layer| layer.to_owned()).collect();
             let view = WorldView::new(&world);
-            pick(view, &Extensions::default(), &layers, FORWARD)
+            let seen = Seen {
+                layers,
+                ..Seen::default()
+            };
+            pick(view, &Extensions::default(), &seen, FORWARD)
         };
         assert_eq!(picked(&[]), Some(near));
         assert_eq!(picked(&["game"]), Some(far));
