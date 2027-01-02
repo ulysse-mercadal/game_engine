@@ -8,8 +8,11 @@ use engine_api::ecs::Component;
 use engine_api::{LogicPlugin, LogicRegistrar, Manifest, export_plugin};
 use glam::{Quat, Vec3};
 use modeling_types::{Modifier, ModifierError, Places, provide_modifier};
-use outline::outline;
+use outline::{Side, outline};
 use std::f32::consts::TAU;
+
+/// How much has to go through a surface to tell its sides, as a part of what goes through its parts.
+const FLAT: f32 = 1e-4;
 
 #[derive(Default)]
 struct ScrewPlugin;
@@ -38,7 +41,7 @@ pub struct Screw {
     pub steps: u32,
     /// How far it goes along the axis.
     pub height: f32,
-    /// Turns the faces to the other side.
+    /// Turns the faces to the other side. They look away from the axis, or out of the shape that a closed line makes.
     pub flips: bool,
 }
 
@@ -73,11 +76,13 @@ impl Default for Screw {
 }
 
 impl Modifier for Screw {
+    const REVISION: u32 = 2;
+
     /// After a full turn without any height, the last step is the first one. Without
     /// any height, a vertex on the axis turns on itself and stays a single one.
     fn apply(&self, mesh: &EditMesh, _: &Places) -> Result<EditMesh, ModifierError> {
         let steps = self.steps.max(1);
-        let edges = outline(mesh);
+        let edges = self.sides(mesh);
         let elements = edges.len().max(mesh.count(Domain::Vertex));
         if elements.max(1).saturating_mul(steps as usize) > LARGEST {
             return Err(ModifierError::too_large());
@@ -109,14 +114,57 @@ impl Modifier for Screw {
                 let [a, b] = ends.map(|end| end as usize);
                 builder.edge([ring[0][a], ring[0][b]], Mix::copy(*edge));
                 builder.edge([ring[1][a], ring[1][b]], Mix::copy(*edge));
-                let mut corners = [ring[0][a], ring[0][b], ring[1][b], ring[1][a]];
-                if self.flips != (self.angle < 0.0) {
-                    corners.reverse();
-                }
+                let corners = [ring[0][a], ring[0][b], ring[1][b], ring[1][a]];
                 let corners = corners.map(|vertex| (vertex, Mix::nothing()));
                 builder.face(corners, Mix::nothing());
             }
         }
         Ok(builder.finish())
+    }
+}
+
+impl Screw {
+    /// The edges to turn, in the order of their ends that makes the faces look to the right side.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    fn sides(&self, mesh: &EditMesh) -> Vec<Side> {
+        let lines = outline(mesh).into_iter().map(|mut line| {
+            if self.looks_inside(mesh, &line) != self.flips {
+                line.iter_mut().for_each(|(_, ends)| ends.reverse());
+            }
+            line
+        });
+        lines.flatten().collect()
+    }
+
+    /// Whether the faces that a line makes would look to the axis, or into the shape that it makes if it is closed. This
+    /// is how much goes through the surface between the line and the axis when both move: what goes in comes out through
+    /// the faces.
+    ///
+    /// # Arguments
+    ///
+    /// * `mesh` - The mesh.
+    /// * `line` - The edges of the line.
+    fn looks_inside(&self, mesh: &EditMesh, line: &[Side]) -> bool {
+        let axis = self.axis.direction();
+        let motion = |place: Vec3| axis.cross(place) * self.angle + axis * self.height;
+        let through = |corners: [Vec3; 3]| {
+            let [a, b, c] = corners;
+            (b - a).cross(c - a).dot(motion((a + b + c) / 3.0))
+        };
+        let parts = line.iter().flat_map(|(_, ends)| {
+            let [a, b] = ends.map(|end| mesh.position(end));
+            let [on_a, on_b] = [a, b].map(|place| place.project_onto_normalized(axis));
+            [through([a, b, on_b]), through([a, on_b, on_a])]
+        });
+        let (sum, most) = parts.fold((0.0, 0.0), |(sum, most), part| {
+            (sum + part, most + part.abs())
+        });
+        match sum.abs() > FLAT * most {
+            true => sum < 0.0,
+            false => self.angle < 0.0,
+        }
     }
 }
