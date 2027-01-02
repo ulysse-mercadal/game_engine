@@ -3,7 +3,7 @@
 use crate::common::{membership, selected, with_selection};
 use crate::cut::cut_edges;
 use crate::duplicate::copy_selected;
-use crate::extrude::{Extrude, Pulled, pull};
+use crate::extrude::{Extrude, Pulled, pull, turned_along};
 use crate::patchwork::Patchwork;
 use crate::transform::turn;
 use bevy_reflect::Reflect;
@@ -18,6 +18,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 const MOST_STEPS: u32 = 1000;
 /// How close to the axis a vertex does not turn, in meters.
 const CLOSE: f32 = 1e-5;
+/// The turn that tells where a vertex starts to go, in radians.
+const SMALL_TURN: f32 = 0.1;
 
 /// Extrudes the selection several times, by the same distance each time.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -54,6 +56,7 @@ impl Operation for ExtrudeRepeat {
             is_closed: false,
             place: |step, place| place + self.offset * step as f32,
             stays: |_| false,
+            motion: |_| self.offset,
         };
         path.sweep(mesh)
     }
@@ -116,6 +119,8 @@ impl Operation for Spin {
             Affine3A::from_mat3_translation(turn, self.center - turn * self.center + raised)
         });
         let places: Vec<_> = places.collect();
+        let ahead = turn(axis, SMALL_TURN, self.stretch) - turn(axis, -SMALL_TURN, self.stretch);
+        let raised = axis * self.height * 2.0 * SMALL_TURN.sin() / TAU;
         let has_height = self.height != 0.0;
         let is_full = !has_height && (self.angle.abs() - TAU).abs() < 1e-4;
         let path = Path {
@@ -126,6 +131,7 @@ impl Operation for Spin {
                 let from_axis = (place - self.center).cross(axis);
                 !has_height && from_axis.length() < CLOSE
             },
+            motion: |place| (ahead * (place - self.center) + raised) * self.angle.signum(),
         };
         let last = places.len() - usize::from(is_full);
         match self.copies {
@@ -166,7 +172,7 @@ fn copies(mesh: &EditMesh, places: &[Affine3A]) -> Result<EditMesh, OperationErr
 }
 
 /// Where a selection goes when it is extruded several times.
-struct Path<P, S> {
+struct Path<P, S, M> {
     /// How many times it is extruded.
     steps: u32,
     /// Whether the end is the start.
@@ -175,9 +181,11 @@ struct Path<P, S> {
     place: P,
     /// Tells whether a vertex never moves, from where it is.
     stays: S,
+    /// Gives where a point starts to go, from where it is. Only the direction and the lengths compared to each other count.
+    motion: M,
 }
 
-impl<P: Fn(u32, Vec3) -> Vec3, S: Fn(Vec3) -> bool> Path<P, S> {
+impl<P: Fn(u32, Vec3) -> Vec3, S: Fn(Vec3) -> bool, M: Fn(Vec3) -> Vec3> Path<P, S, M> {
     /// Extrudes the selection of a mesh along the path: it is extruded once, then the edges that go
     /// from the start to the end are cut at each step.
     ///
@@ -189,11 +197,14 @@ impl<P: Fn(u32, Vec3) -> Vec3, S: Fn(Vec3) -> bool> Path<P, S> {
     ///
     /// Fails if nothing is selected, or if there would be too many elements.
     fn sweep(&self, mesh: &EditMesh) -> Result<EditMesh, OperationError> {
-        let vertices = selected(mesh)?.elements(Domain::Vertex).count();
+        let selection = selected(mesh)?;
+        let vertices = selection.elements(Domain::Vertex).count();
         if vertices.saturating_mul(self.steps as usize) > LARGEST {
             return Err(OperationError::too_large());
         }
-        let Pulled { mesh, ends } = pull(mesh, Vec3::ZERO)?;
+        let motion = |face| (self.motion)(mesh.face_center(face));
+        let mesh = turned_along(mesh, &selection, motion);
+        let Pulled { mesh, ends } = pull(&mesh, Vec3::ZERO)?;
         let start = match self.is_closed {
             true => {
                 let is_end = membership(mesh.count(Domain::Face), ends);
