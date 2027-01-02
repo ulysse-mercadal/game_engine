@@ -3,6 +3,7 @@
 use crate::common::selected;
 use crate::merge::merge_with_others;
 use crate::other_side::Symmetry;
+use crate::symmetry::looking_outside;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, Topology, names};
 use engine_api::ecs::Component;
@@ -154,7 +155,33 @@ fn move_vertices(
             (new, moved)
         }
     };
+    let new = match place.matrix3.determinant() < 0.0 {
+        true => mirrored(&new, &moved, spread)?,
+        false => new,
+    };
     Ok(merged(new, &moved, merge_closer_than))
+}
+
+/// A mesh once its vertices went through a mirror, with faces that still look outside. Faces that only moved in part
+/// stay as they are.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `moved` - Whether each vertex went through the mirror.
+/// * `spread` - How the vertices around followed.
+///
+/// # Errors
+///
+/// Fails if the details of the mesh are not for it.
+fn mirrored(mesh: &EditMesh, moved: &[bool], spread: Spread) -> Result<EditMesh, OperationError> {
+    let is_moved = |vertex: u32| moved[vertex as usize];
+    let faces: Vec<_> = mesh
+        .faces()
+        .map(|face| face.vertices().all(is_moved))
+        .collect();
+    let is_whole = spread.radius <= 0.0 && !moved.contains(&false);
+    looking_outside(mesh, &faces, is_whole)
 }
 
 /// Merges vertices that moved with those that they are now close to.
@@ -226,6 +253,10 @@ fn move_pieces(
                 }
             })?
         }
+    };
+    let new = match place(Vec3::ZERO).matrix3.determinant() < 0.0 {
+        true => mirrored(&new, &moved, spread)?,
+        false => new,
     };
     Ok(merged(new, &moved, merge_closer_than))
 }

@@ -61,7 +61,7 @@ impl Operation for Bridge {
         }
         let mut first = first.clone();
         let mut second = match lines.are_closed {
-            true => self.facing(mesh, &first, second),
+            true => self.facing(mesh, &topology, &first, second),
             false => self.along(mesh, &first, second),
         };
         let votes = [&first, &second].map(|line| with_its_faces(mesh, &topology, line));
@@ -184,14 +184,22 @@ impl Bridge {
 
     /// The second line, in the order that makes the shortest links, then turned by
     /// `twist` vertices. The distance between both lines does not count, so that two of
-    /// them around the same axis are easy to match.
+    /// them around the same axis are easy to match. When both have faces, it goes the way that lets the new faces look to
+    /// the same side as all of them.
     ///
     /// # Arguments
     ///
     /// * `mesh` - The mesh.
+    /// * `topology` - The topology of `mesh`.
     /// * `first` - The vertices of the first line.
     /// * `second` - The vertices of the second line. There are as many.
-    fn facing(&self, mesh: &EditMesh, first: &[u32], second: &[u32]) -> Vec<u32> {
+    fn facing(
+        &self,
+        mesh: &EditMesh,
+        topology: &Topology,
+        first: &[u32],
+        second: &[u32],
+    ) -> Vec<u32> {
         let count = second.len();
         let mut reversed = second.to_vec();
         reversed.reverse();
@@ -207,7 +215,14 @@ impl Bridge {
             });
             links.sum::<f32>()
         };
-        let choices = [second, &reversed].into_iter();
+        let votes = [first, second].map(|ring| with_its_faces(mesh, topology, ring).signum());
+        let is_allowed = |is_turned: bool| match votes[0] * votes[1] {
+            0 => true,
+            agree => is_turned == (agree > 0),
+        };
+        let choices = [(second, false), (&reversed[..], true)].into_iter();
+        let choices = choices.filter(|(_, is_turned)| is_allowed(*is_turned));
+        let choices = choices.map(|(ring, _)| ring);
         let choices = choices.flat_map(|ring| (0..count).map(move |start| (ring, start)));
         let best = choices.min_by(|a, b| length(a.0, a.1).total_cmp(&length(b.0, b.1)));
         let (ring, start) = best.expect("a line has vertices");

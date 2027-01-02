@@ -1364,3 +1364,67 @@ fn a_side_without_length_does_not_remove_the_thickness() {
         assert!(direction.length() > 0.9, "{direction}");
     }
 }
+
+/// The holes are side by side in the same sheet, so the new faces make a handle over it. The shortest links would go
+/// through each other and turn half of the faces over.
+#[test]
+fn a_handle_looks_to_the_same_side_as_the_sheet() {
+    let mut sheet = grid(5);
+    let holes = [6, 8].map(|face| sheet.face(face).vertices().collect::<Vec<_>>());
+    for vertex in holes.concat() {
+        sheet.positions_mut()[vertex as usize].y += 0.5;
+    }
+    let handle = Bridge::default()
+        .apply(&select_faces(sheet, &[6, 8]))
+        .unwrap();
+    assert_eq!(counts(&handle)[2], 25 - 2 + 4);
+    let topology = Topology::new(&handle);
+    for edge in 0..handle.count(Domain::Edge) as u32 {
+        if let [one, other] = topology.edge_corners(edge) {
+            assert_ne!(handle.corner_vertex(*one), handle.corner_vertex(*other));
+        }
+    }
+}
+
+/// The height is written below 0 in the panel, or drawn that way.
+#[test]
+fn what_goes_down_looks_outside_too() {
+    for height in [2.0, -2.0] {
+        let cylinder = AddCylinder {
+            height,
+            ..AddCylinder::default()
+        };
+        let cone = AddCone {
+            height,
+            ..AddCone::default()
+        };
+        let shapes = [
+            cylinder.apply(&EditMesh::default()),
+            cone.apply(&EditMesh::default()),
+        ];
+        for shape in shapes.map(Result::unwrap) {
+            assert_ball(&shape);
+            assert!(volume(&shape) > 0.1, "{}", volume(&shape));
+        }
+    }
+}
+
+/// The faces on both sides of these edges ask for opposite ways, and the ones of the grid do not come in order.
+#[test]
+fn a_line_inside_of_a_surface_leaves_faces_that_all_turn_the_same_way() {
+    let flat = grid(3);
+    for start in 0..4 {
+        let edges: Vec<_> = (start..flat.count(Domain::Edge) as u32)
+            .step_by(4)
+            .collect();
+        let pulled = pull(Vec3::Y)
+            .apply(&select_edges(flat.clone(), &edges))
+            .unwrap();
+        let topology = Topology::new(&pulled);
+        for edge in 0..pulled.count(Domain::Edge) as u32 {
+            if let [one, other] = topology.edge_corners(edge) {
+                assert_ne!(pulled.corner_vertex(*one), pulled.corner_vertex(*other));
+            }
+        }
+    }
+}

@@ -1,10 +1,12 @@
 //! The smallest convex shape around the selection.
 
 use crate::common::{agreeing_with_faces, selected, with_selection};
+use crate::fill::turned_like_neighbors;
 use crate::patchwork;
 use bevy_reflect::Reflect;
-use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
+use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology, newell_normal};
 use engine_api::ecs::Component;
+use glam::Vec3;
 use mesh_tools_types::{Around, CrossedLines, Kept, Selection, flatten, hull};
 use modeling_types::{Operation, OperationError};
 use std::collections::HashSet;
@@ -38,16 +40,19 @@ impl Operation for ConvexHull {
         let vertices: Vec<_> = selection.elements(Domain::Vertex).collect();
         let points: Vec<_> = vertices.iter().map(|it| mesh.position(*it)).collect();
         let on_mesh = |point: u32| vertices[point as usize];
+        let topology = Topology::new(mesh);
         let faces: Vec<Vec<u32>> = match hull(&points) {
             Around::Solid(sides) => sides.iter().map(|it| it.map(on_mesh).to_vec()).collect(),
-            Around::Flat(line) => vec![line.into_iter().map(on_mesh).collect()],
+            Around::Flat(line) => {
+                let line = line.into_iter().map(on_mesh).collect();
+                vec![turned_as_before(mesh, &topology, &selection, line)]
+            }
             Around::Nothing => {
                 return Err(OperationError::new(
                     "the selection has to be larger than a line",
                 ));
             }
         };
-        let topology = Topology::new(mesh);
         let faces: Vec<_> = faces
             .iter()
             .map(|face| as_before(mesh, &topology, &selection, face))
@@ -66,6 +71,33 @@ impl Operation for ConvexHull {
             takes,
         )))
     }
+}
+
+/// Turns a flat shape where the faces that it replaces look, or like the faces around it if there is none. Returns its
+/// vertices in the right order.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `topology` - The topology of `mesh`.
+/// * `selection` - What is selected.
+/// * `line` - The vertices around the shape.
+fn turned_as_before(
+    mesh: &EditMesh,
+    topology: &Topology,
+    selection: &Selection,
+    mut line: Vec<u32>,
+) -> Vec<u32> {
+    let faces = selection.elements(Domain::Face);
+    let looks: Vec3 = faces.map(|face| mesh.face_area_normal(face)).sum();
+    if looks == Vec3::ZERO {
+        return turned_like_neighbors(mesh, topology, line);
+    }
+    let normal = newell_normal(line.iter().map(|vertex| mesh.position(*vertex)));
+    if normal.dot(looks) < 0.0 {
+        line.reverse();
+    }
+    line
 }
 
 /// A new face, with what it is made from.

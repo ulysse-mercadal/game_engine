@@ -266,15 +266,21 @@ fn pull_edges(
     new: &[Option<u32>],
 ) {
     let mesh = builder.source();
-    let along_lines = along_wires(mesh, topology, selection);
+    let along_lines = along_lines(mesh, topology, selection);
     for edge in selection.elements(Domain::Edge) {
-        let mut faces = topology.edge_faces(edge);
-        if faces.any(|face| selection.faces[face as usize]) {
+        if has_selected_face(topology, selection, edge) {
             continue;
         }
         let ends = match topology.edge_corners(edge) {
-            [corner, ..] => [topology.next(*corner), *corner]
-                .map(|corner| (mesh.corner_vertex(corner), Some(corner))),
+            corners @ [first, ..] => {
+                let ends = |corner: u32| [topology.next(corner), corner];
+                let goes_along = |corner: &&u32| {
+                    let ends = ends(**corner).map(|corner| mesh.corner_vertex(corner));
+                    along_lines.contains(&ends)
+                };
+                let corner = corners.iter().find(goes_along).unwrap_or(first);
+                ends(*corner).map(|corner| (mesh.corner_vertex(corner), Some(corner)))
+            }
             [] => {
                 let [a, b] = mesh.edges()[edge as usize];
                 let is_turned = along_lines.contains(&[b, a]);
@@ -298,22 +304,48 @@ fn pull_edges(
     }
 }
 
-/// The ends of the selected edges that have no face. Those of the same line all go the same way along it.
+/// Whether a face next to an edge is selected.
+///
+/// # Arguments
+///
+/// * `topology` - The topology of the mesh.
+/// * `selection` - What is selected.
+/// * `edge` - The edge.
+fn has_selected_face(topology: &Topology, selection: &Selection, edge: u32) -> bool {
+    let mut faces = topology.edge_faces(edge);
+    faces.any(|face| selection.faces[face as usize])
+}
+
+/// The ends of the selected edges without any selected face, as the faces that they leave behind go along them. Those
+/// of the same line all go the same way, that the faces at the border of the mesh ask for.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
 /// * `topology` - The topology of `mesh`.
 /// * `selection` - What is selected.
-fn along_wires(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> HashSet<[u32; 2]> {
-    let is_wire =
-        |edge: u32| selection.edges[edge as usize] && topology.edge_corners(edge).is_empty();
+fn along_lines(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> HashSet<[u32; 2]> {
+    let is_alone =
+        |edge: u32| selection.edges[edge as usize] && !has_selected_face(topology, selection, edge);
+    let asked = |[from, to]: [u32; 2]| {
+        let corners = topology.vertex_corners(from).iter();
+        let sides = corners.flat_map(|it| [(*it, 1), (topology.previous(*it), -1)]);
+        let is_border = |corner: u32| topology.edge_corners(mesh.corner_edge(corner)).len() == 1;
+        let votes = sides.map(|(corner, vote)| {
+            let ends = [corner, topology.next(corner)].map(|it| mesh.corner_vertex(it));
+            i32::from(is_border(corner) && ends.contains(&from) && ends.contains(&to)) * vote
+        });
+        votes.sum::<i32>()
+    };
     let mut along = HashSet::new();
-    for line in chains(mesh, topology, is_wire) {
-        along.extend(line.vertices.windows(2).map(|ends| [ends[0], ends[1]]));
-        if let ([first, .., last], true) = (&line.vertices[..], line.is_closed) {
-            along.insert([*last, *first]);
+    for line in chains(mesh, topology, is_alone) {
+        let mut vertices = line.vertices;
+        if line.is_closed {
+            vertices.push(vertices[0]);
         }
+        let sides = vertices.windows(2).map(|ends| [ends[0], ends[1]]);
+        let is_turned = sides.clone().map(asked).sum::<i32>() > 0;
+        along.extend(sides.map(|[from, to]| if is_turned { [to, from] } else { [from, to] }));
     }
     along
 }
@@ -440,8 +472,7 @@ impl<'a> Region<'a> {
     ///
     /// * `edge` - The edge.
     fn has_selected_face(&self, edge: u32) -> bool {
-        let mut faces = self.topology.edge_faces(edge);
-        faces.any(|face| self.selection.faces[face as usize])
+        has_selected_face(self.topology, self.selection, edge)
     }
 
     /// Whether an edge stays. Those between two faces that leave are gone.

@@ -94,14 +94,19 @@ impl Shape {
             *position = place.transform_point3(*position);
         }
         if place.matrix3.determinant() < 0.0 {
-            let mut start = 0;
-            for face in &mut self.faces {
-                self.uv[start..start + face.len()].reverse();
-                start += face.len();
-                face.reverse();
-            }
+            self.turn_over();
         }
         self
+    }
+
+    /// Makes the faces look to the other side.
+    fn turn_over(&mut self) {
+        let mut start = 0;
+        for face in &mut self.faces {
+            self.uv[start..start + face.len()].reverse();
+            start += face.len();
+            face.reverse();
+        }
     }
 
     /// Adds the shape to a mesh, and selects it.
@@ -471,7 +476,7 @@ impl Operation for AddCone {
 ///
 /// * `bottom` - The radius of the lower end.
 /// * `top` - The radius of the upper end.
-/// * `height` - How far both ends are from each other.
+/// * `height` - How far both ends are from each other. Below 0, the one at the bottom comes above the other.
 /// * `vertices` - How many vertices go around it.
 fn tube(bottom: f32, top: f32, height: f32, vertices: u32) -> Shape {
     let count = vertices.clamp(3, MAX_SIDES);
@@ -519,6 +524,9 @@ fn tube(bottom: f32, top: f32, height: f32, vertices: u32) -> Shape {
             .iter()
             .map(|it| end(Vec3::new(it.x, 0.0, -it.z), 0.5));
         shape.face(low.iter().copied().zip(points).rev());
+    }
+    if height < 0.0 {
+        shape.turn_over();
     }
     shape
 }

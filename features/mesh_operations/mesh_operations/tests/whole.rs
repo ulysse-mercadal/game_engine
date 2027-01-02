@@ -489,3 +489,22 @@ fn details_stay_outside_of_a_part_that_is_mirrored() {
         assert_eq!(inside, 0, "of {}", offsets.len());
     }
 }
+
+#[test]
+fn a_flat_hull_looks_like_what_was_there() {
+    let hull_of = |mesh| ConvexHull::default().apply(&mesh).unwrap();
+    for face in 0..6 {
+        let some = hull_of(select(cube(), Domain::Face, |it| it == face));
+        assert_closed(&some);
+        let faces: Vec<Vec<u32>> = cube().faces().map(|it| it.vertices().collect()).collect();
+        let others = (0..).zip(faces).filter(|(it, _)| *it != face);
+        let others: Vec<_> = others.map(|(_, face)| face).collect();
+        let open = EditMesh::new(cube().positions().to_vec(), &others, &[]).unwrap();
+        let corners: Vec<_> = cube().face(face).vertices().collect();
+        let lid = hull_of(select(open, Domain::Vertex, |it| corners.contains(&it)));
+        assert_closed(&lid);
+    }
+    let mut turned = all(grid(3));
+    turned = Flip.apply(&turned).unwrap();
+    assert!(hull_of(turned).face_normal(0).y < 0.0);
+}

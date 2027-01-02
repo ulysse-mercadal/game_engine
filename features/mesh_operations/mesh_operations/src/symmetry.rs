@@ -326,16 +326,38 @@ impl Operation for MirrorSelected {
             MirrorPlace::Selection => selection.center(mesh)[axis],
             MirrorPlace::Origin => 0.0,
         };
-        let mut mesh = turned(mesh, &selection.faces);
+        let mut mesh = mesh.clone();
         let mut offset = Vec3::ZERO;
         offset[axis] = 2.0 * middle;
         let place = Affine3A::from_mat3_translation(reflection(self.axis), offset);
         mesh.transform(place, |vertex| selection.vertices[vertex as usize]);
-        if selection.vertices.contains(&false) {
-            turn_details_out(&mut mesh, &selection.faces)?;
-        }
-        Ok(mesh)
+        let has_details_out = !selection.vertices.contains(&false);
+        looking_outside(&mesh, &selection.faces, has_details_out)
     }
+}
+
+/// A mesh once a mirror moved some of its faces: they look inside, and this makes them look outside again.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `faces` - Whether the mirror moved each face.
+/// * `has_details_out` - Whether the details of these faces are on the right side already, as
+///   [`EditMesh::transform`] does when the whole mesh moves.
+///
+/// # Errors
+///
+/// Fails if the details of the mesh are not for it.
+pub(crate) fn looking_outside(
+    mesh: &EditMesh,
+    faces: &[bool],
+    has_details_out: bool,
+) -> Result<EditMesh, OperationError> {
+    let mut mesh = turned(mesh, faces);
+    if !has_details_out {
+        turn_details_out(&mut mesh, faces)?;
+    }
+    Ok(mesh)
 }
 
 /// Puts the details of some faces on the other side of the surface. Those of a face that is turned over stay on the
