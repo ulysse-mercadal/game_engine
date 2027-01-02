@@ -232,3 +232,20 @@ pub fn edge(mesh: &EditMesh, a: u32, b: u32) -> u32 {
     let is_it = |ends: &[u32; 2]| *ends == [a, b] || *ends == [b, a];
     mesh.edges().iter().position(is_it).unwrap() as u32
 }
+
+/// A number below another one, that looks like chance and that is the same each time.
+///
+/// # Arguments
+///
+/// * `seed` - Any number. It changes, for the next call to give something else.
+/// * `count` - The other one.
+///
+/// # Panics
+///
+/// Panics if `count` is 0.
+pub fn chance(seed: &mut u64, count: usize) -> usize {
+    *seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mixed = (*seed ^ (*seed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((mixed ^ (mixed >> 31)) % count as u64) as usize
+}

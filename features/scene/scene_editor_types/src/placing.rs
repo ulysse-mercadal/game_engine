@@ -113,7 +113,7 @@ pub struct PlaceObjects {
 #[derive(Reflect, Clone, Debug)]
 pub struct ObjectPlace {
     pub object: Entity,
-    /// From its parent if it has one.
+    /// From its parent if it has one. An object is not turned and keeps the size of its mesh if this does not say so.
     pub transform: Transform,
 }
 
