@@ -1,4 +1,5 @@
 use crate::common::{region_border, selected, selected_faces, with_selection};
+use crate::faces::turned;
 use crate::loops::chain::chains;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
@@ -6,6 +7,7 @@ use engine_api::ecs::Component;
 use glam::Vec3;
 use mesh_tools_types::{Selection, groups};
 use modeling_types::{Gesture, Operation, OperationError};
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 /// Pulls what is selected out of the mesh, and fills the space behind it. Edges become faces,
@@ -146,6 +148,7 @@ pub(crate) fn pull(mesh: &EditMesh, offset: Vec3) -> Result<Pulled, OperationErr
 /// * `offset` - How far they go, in meters.
 /// * `keeps_faces` - Whether the faces are also left where they were.
 fn pull_out(mesh: &EditMesh, selection: &Selection, offset: Vec3, keeps_faces: bool) -> Pulled {
+    let mesh = &*turned_along(mesh, selection, |_| offset);
     let topology = Topology::new(mesh);
     let region = Region::new(mesh, &topology, selection, keeps_faces);
     let mut builder = MeshBuilder::new(mesh);
@@ -202,6 +205,45 @@ fn pull_out(mesh: &EditMesh, selection: &Selection, offset: Vec3, keeps_faces: b
     Pulled {
         mesh: with_selection(mesh, &selection),
         ends: ends_of_shape,
+    }
+}
+
+/// The mesh with the selected faces ready to be pulled: those that have nothing around them look where they go.
+/// They close the shape that they leave behind, so its faces would all look inside otherwise. Faces that do not
+/// go more to one of their sides than to the other stay as they are.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is pulled.
+/// * `motion` - Where each face starts to go, of any length.
+pub(crate) fn turned_along<'a>(
+    mesh: &'a EditMesh,
+    selection: &Selection,
+    motion: impl Fn(u32) -> Vec3,
+) -> Cow<'a, EditMesh> {
+    /// The share of the whole below which a sum is only what is lost when numbers are rounded.
+    const NOTHING: f32 = 1e-5;
+    if !selection.faces.contains(&true) {
+        return Cow::Borrowed(mesh);
+    }
+    let topology = Topology::new(mesh);
+    let region = Region::new(mesh, &topology, selection, false);
+    let mut sums = vec![[0.0; 2]; selection.faces.len()];
+    for face in (0..selection.faces.len() as u32).filter(|face| region.is_kept(*face)) {
+        let (normal, motion) = (mesh.face_area_normal(face), motion(face));
+        let [forward, whole] = &mut sums[region.group[face as usize] as usize];
+        *forward += normal.dot(motion);
+        *whole += normal.length() * motion.length();
+    }
+    let turns = region.group.iter().map(|group| {
+        let [forward, whole] = sums[*group as usize];
+        forward < -whole * NOTHING
+    });
+    let turns: Vec<_> = turns.collect();
+    match turns.contains(&true) {
+        true => Cow::Owned(turned(mesh, &turns)),
+        false => Cow::Borrowed(mesh),
     }
 }
 
