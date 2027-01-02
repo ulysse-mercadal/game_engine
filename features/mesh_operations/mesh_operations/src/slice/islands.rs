@@ -10,7 +10,7 @@ const ON_LINE: f32 = 1e-4;
 
 /// The parts that lines cut a face into, as the vertices around each one. Closed lines that touch
 /// the others at one vertex at most get links to them, for no part to have a hole. They are left out
-/// if nothing can link them.
+/// if nothing can link them, and what was left out does not come back as a link.
 ///
 /// # Arguments
 ///
@@ -19,6 +19,7 @@ const ON_LINE: f32 = 1e-4;
 /// * `place` - Gives where a vertex is seen.
 pub fn parts(around: &Around, mut lines: Lines, place: impl Fn(u32) -> Vec2) -> Vec<Vec<u32>> {
     link(around, &mut lines, &place);
+    let mut left_out = HashSet::new();
     loop {
         let parts = Tracer::new(around, &lines, &place).parts();
         let Some((shared, inside, outside)) = parts.iter().find_map(|part| loop_of(part)) else {
@@ -26,7 +27,10 @@ pub fn parts(around: &Around, mut lines: Lines, place: impl Fn(u32) -> Vec2) -> 
         };
         let view = View::new(around, &lines, &place);
         let length = |[a, b]: [u32; 2]| place(a).distance(place(b));
-        let cost = |link: [u32; 2]| length(link) - length([link[0], shared]);
+        let cost = |link: [u32; 2]| match left_out.contains(&sorted(link)) {
+            true => f32::INFINITY,
+            false => length(link) - length([link[0], shared]),
+        };
         if let Some(link) = view.best(&inside, &outside, cost) {
             lines.add(link);
             continue;
@@ -39,8 +43,19 @@ pub fn parts(around: &Around, mut lines: Lines, place: impl Fn(u32) -> Vec2) -> 
         if removed.is_empty() {
             return Vec::new();
         }
-        removed.into_iter().for_each(|edge| lines.remove(edge));
+        removed.iter().for_each(|edge| lines.remove(*edge));
+        left_out.extend(removed.into_iter().map(sorted));
     }
+}
+
+/// The ends of a line, the lowest first.
+///
+/// # Arguments
+///
+/// * `ends` - The ends.
+fn sorted(ends: [u32; 2]) -> [u32; 2] {
+    let [a, b] = ends;
+    [a.min(b), a.max(b)]
 }
 
 /// The first vertex that is twice around a part, with the vertices between both times and the others.
@@ -154,7 +169,8 @@ impl<P: Fn(u32) -> Vec2> View<P> {
         distances.fold(f32::INFINITY, f32::min)
     }
 
-    /// The cheapest line from one of some vertices to one of others that crosses nothing.
+    /// The cheapest line from one of some vertices to one of others that crosses nothing. Those with no finite cost are
+    /// left out.
     ///
     /// # Arguments
     ///
@@ -169,7 +185,8 @@ impl<P: Fn(u32) -> Vec2> View<P> {
     ) -> Option<[u32; 2]> {
         let pairs = some.iter();
         let pairs = pairs.flat_map(|one| others.iter().map(move |other| [*one, *other]));
-        let mut costs: Vec<_> = pairs.map(|pair| (cost(pair), pair)).collect();
+        let costs = pairs.map(|pair| (cost(pair), pair));
+        let mut costs: Vec<_> = costs.filter(|(cost, _)| cost.is_finite()).collect();
         costs.sort_by(|a, b| a.0.total_cmp(&b.0));
         let is_free = |pair: &[u32; 2]| !self.walls.iter().any(|wall| self.meet(*pair, *wall));
         costs.into_iter().map(|(_, pair)| pair).find(is_free)
@@ -194,5 +211,39 @@ impl<P: Fn(u32) -> Vec2> View<P> {
         };
         let is_same = wall.iter().all(|end| line.contains(end));
         crosses || is_same || wall.into_iter().zip([c, d]).any(is_on_line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use edit_mesh_types::Mix;
+
+    /// Lines that end close to each other on the sides of a face in the shape of an L leave no room for a link. What is
+    /// left out then must not come back as one.
+    #[test]
+    fn a_line_that_nothing_can_link_is_left_out_once() {
+        let places = [
+            (0.0, 0.0),
+            (1.4985, 0.0),
+            (1.5015, 0.0),
+            (3.0, 0.0),
+            (3.0, 1.0),
+            (1.002, 1.0),
+            (1.0, 1.0),
+            (1.0, 1.002),
+            (1.0, 3.0),
+            (0.500_5, 3.0),
+            (0.499_5, 3.0),
+            (0.0, 3.0),
+            (1.492_5, 0.018),
+        ];
+        let around: Around = (0..12).map(|vertex| (vertex, Mix::copy(vertex))).collect();
+        let mut lines = Lines::default();
+        for end in [1, 2, 5, 10] {
+            lines.add([end, 12]);
+        }
+        let parts = parts(&around, lines, |vertex| places[vertex as usize].into());
+        assert!(parts.iter().all(|part| loop_of(part).is_none()));
     }
 }
