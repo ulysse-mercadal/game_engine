@@ -49,6 +49,7 @@ pub struct LeftOut(pub Arc<HashSet<Entity>>);
 /// looks towards -Z, and Y is up.
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq)]
 #[component(id = "scene.transform", always_active)]
+#[reflect(Default)]
 pub struct Transform {
     /// Its place, in meters.
     pub translation: Vec3,

@@ -286,7 +286,7 @@ fn a_flat_face_alone_becomes_a_box() {
     for offset in [Vec3::Y, Vec3::NEG_Y] {
         let extruded = pull(offset).apply(&mesh).unwrap();
         assert_ball(&extruded);
-        close(volume(&extruded), offset.y);
+        close(volume(&extruded), 1.0);
     }
 }
 
@@ -343,6 +343,74 @@ fn the_faces_behind_a_wire_all_turn_the_same_way() {
         };
         assert_even(&spin.apply(&wire).unwrap());
     }
+}
+
+/// A sheet has nothing behind it, so what is pulled out of it makes a closed shape on either side.
+#[test]
+fn a_sheet_makes_a_shape_that_looks_outside_whatever_the_way() {
+    let sheet = select_all(grid(2));
+    for way in [1.0, -1.0] {
+        let offset = Vec3::Y * way;
+        let even = ExtrudeAlongNormals {
+            distance: way,
+            is_even: true,
+        };
+        let repeat = ExtrudeRepeat { steps: 3, offset };
+        let keeps = Extrude {
+            keeps_faces: true,
+            ..pull(offset)
+        };
+        let all = [
+            pull(offset).apply(&sheet),
+            keeps.apply(&sheet),
+            ExtrudeManifold { offset }.apply(&sheet),
+            even.apply(&sheet),
+        ];
+        for mesh in all.map(Result::unwrap) {
+            assert_ball(&mesh);
+            close(volume(&mesh), 4.0);
+            let heights = mesh.positions().iter().map(|it| it.y * way);
+            close(heights.fold(f32::MIN, f32::max), 1.0);
+        }
+        let repeated = repeat.apply(&sheet).unwrap();
+        assert_ball(&repeated);
+        close(volume(&repeated), 12.0);
+    }
+}
+
+/// The sheet is 1 meter away from the axis, and as wide as 2 meters.
+#[test]
+fn a_sheet_that_turns_makes_a_shape_that_looks_outside() {
+    let sheet = select_all(grid(2));
+    let stretches = [None, Some(Mat3::from_diagonal(Vec3::new(-1.0, 1.0, 2.0)))];
+    for angle in [PI, -PI, TAU, -TAU] {
+        for (stretch, steps) in stretches.into_iter().flat_map(|it| [(it, 3), (it, 24)]) {
+            for height in [0.0, 1.0] {
+                let spin = Spin {
+                    steps,
+                    angle,
+                    axis: Vec3::X,
+                    center: Vec3::NEG_Z,
+                    height,
+                    stretch,
+                    ..Spin::default()
+                };
+                let mesh = spin.apply(&sheet).unwrap();
+                assert_closed(&mesh);
+                assert!(volume(&mesh) > 1.0, "{spin:?} gives {}", volume(&mesh));
+            }
+        }
+    }
+}
+
+/// The side that is pulled looks at the matter that it leaves, so it stays as it is.
+#[test]
+fn a_face_that_is_pushed_inside_does_not_turn() {
+    let top = face_towards(&cube(), Vec3::Y);
+    let mesh = select_faces(cube(), &[top]);
+    let pit = pull(Vec3::NEG_Y).apply(&mesh).unwrap();
+    assert_ball(&pit);
+    close(volume(&pit), 4.0);
 }
 
 #[test]
@@ -1294,5 +1362,69 @@ fn a_side_without_length_does_not_remove_the_thickness() {
     let topology = edit_mesh_types::Topology::new(&mesh);
     for direction in mesh_tools_types::thickness_directions(&mesh, &topology, |_| true) {
         assert!(direction.length() > 0.9, "{direction}");
+    }
+}
+
+/// The holes are side by side in the same sheet, so the new faces make a handle over it. The shortest links would go
+/// through each other and turn half of the faces over.
+#[test]
+fn a_handle_looks_to_the_same_side_as_the_sheet() {
+    let mut sheet = grid(5);
+    let holes = [6, 8].map(|face| sheet.face(face).vertices().collect::<Vec<_>>());
+    for vertex in holes.concat() {
+        sheet.positions_mut()[vertex as usize].y += 0.5;
+    }
+    let handle = Bridge::default()
+        .apply(&select_faces(sheet, &[6, 8]))
+        .unwrap();
+    assert_eq!(counts(&handle)[2], 25 - 2 + 4);
+    let topology = Topology::new(&handle);
+    for edge in 0..handle.count(Domain::Edge) as u32 {
+        if let [one, other] = topology.edge_corners(edge) {
+            assert_ne!(handle.corner_vertex(*one), handle.corner_vertex(*other));
+        }
+    }
+}
+
+/// The height is written below 0 in the panel, or drawn that way.
+#[test]
+fn what_goes_down_looks_outside_too() {
+    for height in [2.0, -2.0] {
+        let cylinder = AddCylinder {
+            height,
+            ..AddCylinder::default()
+        };
+        let cone = AddCone {
+            height,
+            ..AddCone::default()
+        };
+        let shapes = [
+            cylinder.apply(&EditMesh::default()),
+            cone.apply(&EditMesh::default()),
+        ];
+        for shape in shapes.map(Result::unwrap) {
+            assert_ball(&shape);
+            assert!(volume(&shape) > 0.1, "{}", volume(&shape));
+        }
+    }
+}
+
+/// The faces on both sides of these edges ask for opposite ways, and the ones of the grid do not come in order.
+#[test]
+fn a_line_inside_of_a_surface_leaves_faces_that_all_turn_the_same_way() {
+    let flat = grid(3);
+    for start in 0..4 {
+        let edges: Vec<_> = (start..flat.count(Domain::Edge) as u32)
+            .step_by(4)
+            .collect();
+        let pulled = pull(Vec3::Y)
+            .apply(&select_edges(flat.clone(), &edges))
+            .unwrap();
+        let topology = Topology::new(&pulled);
+        for edge in 0..pulled.count(Domain::Edge) as u32 {
+            if let [one, other] = topology.edge_corners(edge) {
+                assert_ne!(pulled.corner_vertex(*one), pulled.corner_vertex(*other));
+            }
+        }
     }
 }

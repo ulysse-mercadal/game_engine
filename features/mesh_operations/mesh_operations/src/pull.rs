@@ -1,7 +1,7 @@
 //! Other ways to extrude what is selected.
 
 use crate::common::{selected_faces, with_selection};
-use crate::extrude::{along_normal, pull};
+use crate::extrude::{along_normal, pull, turned_along};
 use crate::slide::finite;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
@@ -109,10 +109,13 @@ impl Operation for ExtrudeAlongNormals {
         let distance = finite(self.distance)?;
         let faces = selected_faces(mesh)?.faces;
         let faces = Selection::of_faces(mesh, |face| faces[face as usize]);
-        let mut pulled = pull(&with_selection(mesh.clone(), &faces), Vec3::ZERO)?.mesh;
-        let selection = Selection::of(&pulled);
+        let mesh = with_selection(mesh.clone(), &faces);
+        let straight = pull(&mesh, Vec3::ZERO)?.mesh;
+        let selection = Selection::of(&straight);
         let is_pulled = |face: u32| selection.faces[face as usize];
-        let ways = thickness_directions(&pulled, &Topology::new(&pulled), is_pulled);
+        let ways = thickness_directions(&straight, &Topology::new(&straight), is_pulled);
+        let turned = turned_along(&mesh, &faces, |face| mesh.face_normal(face) * distance);
+        let mut pulled = pull(&turned, Vec3::ZERO)?.mesh;
         let positions = pulled.positions_mut();
         for vertex in selection.elements(Domain::Vertex) {
             let way = match self.is_even {

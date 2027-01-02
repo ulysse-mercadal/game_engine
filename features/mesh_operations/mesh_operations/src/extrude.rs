@@ -1,4 +1,5 @@
 use crate::common::{region_border, selected, selected_faces, with_selection};
+use crate::faces::turned;
 use crate::loops::chain::chains;
 use bevy_reflect::Reflect;
 use edit_mesh_types::{Domain, EditMesh, MeshBuilder, Mix, Topology};
@@ -6,6 +7,7 @@ use engine_api::ecs::Component;
 use glam::Vec3;
 use mesh_tools_types::{Selection, groups};
 use modeling_types::{Gesture, Operation, OperationError};
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 /// Pulls what is selected out of the mesh, and fills the space behind it. Edges become faces,
@@ -146,6 +148,7 @@ pub(crate) fn pull(mesh: &EditMesh, offset: Vec3) -> Result<Pulled, OperationErr
 /// * `offset` - How far they go, in meters.
 /// * `keeps_faces` - Whether the faces are also left where they were.
 fn pull_out(mesh: &EditMesh, selection: &Selection, offset: Vec3, keeps_faces: bool) -> Pulled {
+    let mesh = &*turned_along(mesh, selection, |_| offset);
     let topology = Topology::new(mesh);
     let region = Region::new(mesh, &topology, selection, keeps_faces);
     let mut builder = MeshBuilder::new(mesh);
@@ -205,6 +208,45 @@ fn pull_out(mesh: &EditMesh, selection: &Selection, offset: Vec3, keeps_faces: b
     }
 }
 
+/// The mesh with the selected faces ready to be pulled: those that have nothing around them look where they go.
+/// They close the shape that they leave behind, so its faces would all look inside otherwise. Faces that do not
+/// go more to one of their sides than to the other stay as they are.
+///
+/// # Arguments
+///
+/// * `mesh` - The mesh.
+/// * `selection` - What is pulled.
+/// * `motion` - Where each face starts to go, of any length.
+pub(crate) fn turned_along<'a>(
+    mesh: &'a EditMesh,
+    selection: &Selection,
+    motion: impl Fn(u32) -> Vec3,
+) -> Cow<'a, EditMesh> {
+    /// The share of the whole below which a sum is only what is lost when numbers are rounded.
+    const NOTHING: f32 = 1e-5;
+    if !selection.faces.contains(&true) {
+        return Cow::Borrowed(mesh);
+    }
+    let topology = Topology::new(mesh);
+    let region = Region::new(mesh, &topology, selection, false);
+    let mut sums = vec![[0.0; 2]; selection.faces.len()];
+    for face in (0..selection.faces.len() as u32).filter(|face| region.is_kept(*face)) {
+        let (normal, motion) = (mesh.face_area_normal(face), motion(face));
+        let [forward, whole] = &mut sums[region.group[face as usize] as usize];
+        *forward += normal.dot(motion);
+        *whole += normal.length() * motion.length();
+    }
+    let turns = region.group.iter().map(|group| {
+        let [forward, whole] = sums[*group as usize];
+        forward < -whole * NOTHING
+    });
+    let turns: Vec<_> = turns.collect();
+    match turns.contains(&true) {
+        true => Cow::Owned(turned(mesh, &turns)),
+        false => Cow::Borrowed(mesh),
+    }
+}
+
 /// Pulls the edges and the vertices that are selected without a face. An edge leaves a
 /// face behind it, turned like the first one that already uses the edge, or like those of the
 /// edges before it in the same line. A vertex leaves an edge.
@@ -224,15 +266,21 @@ fn pull_edges(
     new: &[Option<u32>],
 ) {
     let mesh = builder.source();
-    let along_lines = along_wires(mesh, topology, selection);
+    let along_lines = along_lines(mesh, topology, selection);
     for edge in selection.elements(Domain::Edge) {
-        let mut faces = topology.edge_faces(edge);
-        if faces.any(|face| selection.faces[face as usize]) {
+        if has_selected_face(topology, selection, edge) {
             continue;
         }
         let ends = match topology.edge_corners(edge) {
-            [corner, ..] => [topology.next(*corner), *corner]
-                .map(|corner| (mesh.corner_vertex(corner), Some(corner))),
+            corners @ [first, ..] => {
+                let ends = |corner: u32| [topology.next(corner), corner];
+                let goes_along = |corner: &&u32| {
+                    let ends = ends(**corner).map(|corner| mesh.corner_vertex(corner));
+                    along_lines.contains(&ends)
+                };
+                let corner = corners.iter().find(goes_along).unwrap_or(first);
+                ends(*corner).map(|corner| (mesh.corner_vertex(corner), Some(corner)))
+            }
             [] => {
                 let [a, b] = mesh.edges()[edge as usize];
                 let is_turned = along_lines.contains(&[b, a]);
@@ -256,22 +304,48 @@ fn pull_edges(
     }
 }
 
-/// The ends of the selected edges that have no face. Those of the same line all go the same way along it.
+/// Whether a face next to an edge is selected.
+///
+/// # Arguments
+///
+/// * `topology` - The topology of the mesh.
+/// * `selection` - What is selected.
+/// * `edge` - The edge.
+fn has_selected_face(topology: &Topology, selection: &Selection, edge: u32) -> bool {
+    let mut faces = topology.edge_faces(edge);
+    faces.any(|face| selection.faces[face as usize])
+}
+
+/// The ends of the selected edges without any selected face, as the faces that they leave behind go along them. Those
+/// of the same line all go the same way, that the faces at the border of the mesh ask for.
 ///
 /// # Arguments
 ///
 /// * `mesh` - The mesh.
 /// * `topology` - The topology of `mesh`.
 /// * `selection` - What is selected.
-fn along_wires(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> HashSet<[u32; 2]> {
-    let is_wire =
-        |edge: u32| selection.edges[edge as usize] && topology.edge_corners(edge).is_empty();
+fn along_lines(mesh: &EditMesh, topology: &Topology, selection: &Selection) -> HashSet<[u32; 2]> {
+    let is_alone =
+        |edge: u32| selection.edges[edge as usize] && !has_selected_face(topology, selection, edge);
+    let asked = |[from, to]: [u32; 2]| {
+        let corners = topology.vertex_corners(from).iter();
+        let sides = corners.flat_map(|it| [(*it, 1), (topology.previous(*it), -1)]);
+        let is_border = |corner: u32| topology.edge_corners(mesh.corner_edge(corner)).len() == 1;
+        let votes = sides.map(|(corner, vote)| {
+            let ends = [corner, topology.next(corner)].map(|it| mesh.corner_vertex(it));
+            i32::from(is_border(corner) && ends.contains(&from) && ends.contains(&to)) * vote
+        });
+        votes.sum::<i32>()
+    };
     let mut along = HashSet::new();
-    for line in chains(mesh, topology, is_wire) {
-        along.extend(line.vertices.windows(2).map(|ends| [ends[0], ends[1]]));
-        if let ([first, .., last], true) = (&line.vertices[..], line.is_closed) {
-            along.insert([*last, *first]);
+    for line in chains(mesh, topology, is_alone) {
+        let mut vertices = line.vertices;
+        if line.is_closed {
+            vertices.push(vertices[0]);
         }
+        let sides = vertices.windows(2).map(|ends| [ends[0], ends[1]]);
+        let is_turned = sides.clone().map(asked).sum::<i32>() > 0;
+        along.extend(sides.map(|[from, to]| if is_turned { [to, from] } else { [from, to] }));
     }
     along
 }
@@ -398,8 +472,7 @@ impl<'a> Region<'a> {
     ///
     /// * `edge` - The edge.
     fn has_selected_face(&self, edge: u32) -> bool {
-        let mut faces = self.topology.edge_faces(edge);
-        faces.any(|face| self.selection.faces[face as usize])
+        has_selected_face(self.topology, self.selection, edge)
     }
 
     /// Whether an edge stays. Those between two faces that leave are gone.

@@ -5820,6 +5820,7 @@ dependencies = [
  "engine_api",
  "glam",
  "mesh_testing",
+ "mesh_tools_types",
  "modeling_types",
 ]
 

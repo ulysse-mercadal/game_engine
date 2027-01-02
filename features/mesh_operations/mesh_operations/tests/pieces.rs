@@ -1,9 +1,9 @@
 //! What turns or grows each piece of the selection around its own middle.
 
 use edit_mesh_types::{Domain, EditMesh};
-use glam::{Mat3, Vec3};
-use mesh_operations::{Resize, Rotate, SetNormals, Spread};
-use mesh_testing::{all, cube};
+use glam::{Affine3A, Mat3, Vec3};
+use mesh_operations::{Resize, Rotate, SetNormals, Spread, Symmetry};
+use mesh_testing::{all, assert_closed, cube, select, volume};
 use mesh_tools_types::{Fade, Selection};
 use modeling_types::Operation;
 use std::f32::consts::FRAC_PI_2;
@@ -135,4 +135,48 @@ fn nothing_turns_without_a_selection() {
         ..Rotate::default()
     };
     assert!(turn.apply(&cube()).is_err());
+}
+
+/// As `S`, `X`, `-1` does.
+#[test]
+fn what_goes_through_its_center_looks_outside() {
+    let two = cube().joined(&cube(), Affine3A::from_translation(Vec3::X * 4.0));
+    for (factors, is_each_alone) in [
+        (Vec3::new(-1.0, 1.0, 1.0), false),
+        (Vec3::new(1.0, -2.0, 1.0), true),
+        (Vec3::splat(-1.0), true),
+    ] {
+        let resize = Resize {
+            factors: Mat3::from_diagonal(factors),
+            is_each_alone,
+            ..Resize::default()
+        };
+        let size = 16.0 * factors.element_product().abs();
+        let whole = resize.apply(&all(two.clone())).unwrap();
+        assert_closed(&whole);
+        assert!((volume(&whole) - size).abs() < 1e-3);
+        let one = select(two.clone(), Domain::Vertex, |vertex| vertex < 8);
+        let one = resize.apply(&one).unwrap();
+        assert!((volume(&one) - 8.0 - size / 2.0).abs() < 1e-3);
+    }
+}
+
+/// The other side follows through the same mirror.
+#[test]
+fn the_other_side_looks_outside_too() {
+    let mut two = cube().joined(&cube(), Affine3A::from_translation(Vec3::X * 4.0));
+    let places = two.positions_mut().iter_mut();
+    places.for_each(|place| place.x -= 2.0);
+    let resize = Resize {
+        factors: Mat3::from_diagonal(Vec3::new(1.0, -1.0, 1.0)),
+        symmetry: Symmetry {
+            x: true,
+            ..Symmetry::default()
+        },
+        ..Resize::default()
+    };
+    let one = select(two, Domain::Vertex, |vertex| vertex < 8);
+    let both = resize.apply(&one).unwrap();
+    assert_closed(&both);
+    assert!((volume(&both) - 16.0).abs() < 1e-3);
 }
